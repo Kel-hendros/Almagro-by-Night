@@ -20,8 +20,11 @@
 
   var TAG = "soundtrack";
   // Bump the version here, in sandbox.html and in index.html when soundtrack files change.
-  var SANDBOX_URL = "features/soundtrack/sandbox.html?v=20261129";
-  var HELLO_TIMEOUT_MS = 20000;
+  var SANDBOX_URL = "features/soundtrack/sandbox.html?v=20261130";
+  // The sandbox page is tiny (Strudel and samples load later, under LOAD_TIMEOUT_MS):
+  // its handshake is near-instant, so a missing one means the frame is blocked.
+  // Fail after 8 s instead of leaving the user 20 s without an answer.
+  var HELLO_TIMEOUT_MS = 8000;
   var LOAD_TIMEOUT_MS = 60000;
   var VALIDATE_TIMEOUT_MS = 20000;
   var MAX_TEXT = 300;
@@ -335,6 +338,13 @@
     return send("clearOnce").catch(function () {});
   }
 
+  /** Forget one-shot errors (a band was ended or relaunched). */
+  function clearOnceErrors() {
+    if (!Object.keys(onceErrors).length) return;
+    onceErrors = Object.create(null);
+    emit();
+  }
+
   function setOnceListener(cb) {
     onceListener = cb;
   }
@@ -392,6 +402,7 @@
     setLoops: setLoops,
     playOnce: playOnce,
     clearOnce: clearOnce,
+    clearOnceErrors: clearOnceErrors,
     setOnceListener: setOnceListener,
     stop: stop,
     reset: reset,

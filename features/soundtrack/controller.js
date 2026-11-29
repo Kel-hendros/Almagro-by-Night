@@ -31,6 +31,8 @@
     selectedId: null,
     joined: false,
     joining: false,
+    loaded: false, // first bands + layers load finished (until then the band state is unknown)
+    audioWanted: false, // the user asked to listen: only then do audio problems matter to them
   };
 
   // band: { chronicleId, name, role, live, playing, updatedAt, startedAt, layers }
@@ -103,6 +105,7 @@
     var sel = state.bands[state.selectedId];
     return {
       connected: state.connected,
+      ready: state.connected && state.loaded,
       bands: availableBands().map(function (b) {
         return { chronicleId: b.chronicleId, name: b.name, role: b.role };
       }),
@@ -111,8 +114,12 @@
       joining: state.joining,
       volume: state.volume,
       playerId: state.playerId,
-      audioError: st.state === "error" ? st.error : "",
-      suspended: state.joined && st.suspended,
+      // A failed engine load (e.g. a narrator validating a score) is not the
+      // listener's problem unless they asked to listen. A suspended context
+      // only counts once the engine is ready: a freshly (re)created sandbox
+      // starts suspended while it loads.
+      audioError: st.state === "error" && state.audioWanted ? st.error : "",
+      suspended: state.joined && st.state === "ready" && st.suspended,
     };
   }
 
@@ -340,6 +347,7 @@
 
     var wasJoined = state.joined;
     state.joined = false;
+    state.audioWanted = false;
     state.selectedId = null;
     if (wasJoined) ns.engine.reset();
 
@@ -364,6 +372,7 @@
     if (state.selectedId === chronicleId) return true;
     // Another chronicle: do not let the previous band's scores live on.
     if (state.joined) {
+      state.audioWanted = true;
       ns.engine.reset();
       // Still inside the user's click: recreate the sandbox and unlock audio
       // now, so one-shots of a silent band are not dropped (no frame to play in).
@@ -396,6 +405,7 @@
     var band = state.bands[state.selectedId];
     if (!band || !isAvailable(band) || state.joining) return false;
     state.joining = true;
+    state.audioWanted = true;
     // Synchronous part of the click: create the sandbox and queue the audio
     // unlock before any await, so it is as close to the user gesture as possible.
     ns.engine.prime();
@@ -429,6 +439,7 @@
 
   function pause() {
     state.joined = false;
+    state.audioWanted = false;
     ns.engine.clearOnce();
     ns.engine.stop();
     scheduleTrack();
@@ -662,6 +673,7 @@
         else processLayerEvent(ev[1]);
       });
     }
+    state.loaded = true;
     afterStateChange();
     if (reloadQueued) {
       reloadQueued = false;
@@ -769,6 +781,8 @@
     try {
       var wasLive = isAvailable(band);
       var row = await ns.service.launch(chronicleId);
+      // A one-shot error from the previous run must not reappear on this one.
+      if (!wasLive) ns.engine.clearOnceErrors();
       applyBandRow(row);
       afterStateChange();
       if (!wasLive) {
@@ -797,6 +811,7 @@
   async function endBand(chronicleId) {
     var band = requireNarrator(chronicleId);
     await ns.service.end(chronicleId);
+    ns.engine.clearOnceErrors();
     band.live = false;
     band.layers = {};
     afterStateChange();
@@ -911,6 +926,8 @@
     state.selectedId = null;
     state.joined = false;
     state.joining = false;
+    state.loaded = false;
+    state.audioWanted = false;
     state.connected = false;
     state.connecting = false;
     state.playerId = null;

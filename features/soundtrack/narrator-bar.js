@@ -31,7 +31,9 @@
   var errorText = "";
   var busy = false;
   var renderPending = false;
-  var dragging = false;
+  var dragging = false; // a pointer is down on a control: do not replace the nodes under it
+  var releaseTimer = null;
+  var lastHtml = null;
   var isOpen = false;
   var bandRefreshAsked = false;
   var unknownScoreAsked = {};
@@ -104,22 +106,31 @@
       return;
     }
     lastScoresFetch = now;
+    var asked = chronicleId;
     try {
-      scores = await ns.scoresRepo.load(chronicleId);
+      var list = await ns.scoresRepo.load(asked);
+      // Late answer for another chronicle (or after leaving the page): drop it.
+      if (!root || asked !== chronicleId) return;
+      scores = list;
       scoresLoaded = true;
     } catch (e) {
       console.warn("ABNSoundtrack: scores load error", e);
     }
+    if (!root || asked !== chronicleId) return;
     render();
   }
 
   async function refreshParticipants() {
+    var asked = chronicleId;
     try {
-      participants = await ns.service.fetchParticipants(chronicleId);
+      var list = await ns.service.fetchParticipants(asked);
+      if (!root || asked !== chronicleId) return;
+      participants = list;
       participantsLoaded = true;
     } catch (e) {
       console.warn("ABNSoundtrack: participants load error", e);
     }
+    if (!root || asked !== chronicleId) return;
     render();
   }
 
@@ -205,13 +216,13 @@
     );
   }
 
-  function mixRow(layer, errors) {
+  function volumeRow(layer, errors) {
     var name = layerName(layer);
     var err = errors[layer.id];
     var cls = layer.type === "yeite" ? " is-yeite" : "";
     return (
-      '<div class="sb-mix-row' + cls + (err ? " has-error" : "") + '">' +
-      '<span class="sb-mix-name">' + escapeHtml(name) + "</span>" +
+      '<div class="sb-volume-row' + cls + (err ? " has-error" : "") + '">' +
+      '<span class="sb-volume-name">' + escapeHtml(name) + "</span>" +
       slider(layer, name) +
       (isOrphan(layer)
         ? '<button type="button" class="btn btn--secondary sb-remove" data-action="stop-layer" data-layer="' +
@@ -236,8 +247,24 @@
 
     var view = ns.controller.getBandView(chronicleId);
     var snap = ns.controller.getSnapshot();
+    // Until the first bands + layers load finishes the band state is unknown:
+    // a neutral loading bar, never the "no band" one.
+    if (!snap.ready) {
+      var loadingHtml =
+        '<div class="sb-bar sb-bar--idle" role="status" aria-busy="true" aria-label="Banda de sonido">' +
+        '<span class="sb-idle-label"><i data-lucide="music"></i>Banda de sonido</span>' +
+        '<span class="sb-loading">Cargando…</span></div>';
+      isOpen = false;
+      root.classList.remove("is-open");
+      if (lastHtml !== loadingHtml) {
+        lastHtml = loadingHtml;
+        root.innerHTML = loadingHtml;
+        if (global.lucide) global.lucide.createIcons({ nodes: [root] });
+      }
+      return;
+    }
     // A chronicle created / un-archived after login may not have a band yet.
-    if (snap.connected && !view && !bandRefreshAsked) {
+    if (!view && !bandRefreshAsked) {
       bandRefreshAsked = true;
       ns.controller.refreshChronicles();
     }
@@ -254,8 +281,7 @@
     var keep = focusKey();
 
     var reason = "";
-    if (!snap.connected) reason = "Conectando con la banda de sonido…";
-    else if (!view) reason = "Esta crónica no está disponible para la banda de sonido.";
+    if (!view) reason = "Esta crónica no está disponible para la banda de sonido.";
     else if (snap.audioError && listening) reason = "Audio: " + snap.audioError;
     else if (listening && snap.suspended)
       reason = "El navegador bloqueó el audio. Dejá de escuchar y volvé a unirte con el botón de la nota para activarlo.";
@@ -291,7 +317,7 @@
         '<div class="sb-bar sb-bar--idle" role="region" aria-label="Banda de sonido">' +
         '<span class="sb-idle-label"><i data-lucide="music"></i>Banda de sonido</span>' +
         '<button type="button" class="btn btn--primary" data-action="launch"' +
-        (busy || !view || !snap.connected ? " disabled" : "") + ">Lanzar banda de sonido</button>" +
+        (busy || !view ? " disabled" : "") + ">Lanzar banda de sonido</button>" +
         '<button type="button" class="btn btn--secondary" data-action="repo">Partituras</button>' +
         "</div>";
     } else {
@@ -300,7 +326,7 @@
         '<div class="sb-bar' + (isOpen ? " is-open" : "") + '" role="region" aria-label="Banda de sonido">';
       if (isOpen) html += renderPanel(generalMusic, personalMusic, loopsAll, nowPlaying, errors, onceErrors, disabled);
 
-      var noScores = scoresLoaded && !scores.length;
+      var noScores = scoresLoaded && !scores.length && !layers.length;
       var musicLabel = noScores ? "Banda lanzada" : generalMusic ? layerName(generalMusic) : "Sin música";
       var subLabel = noScores ? "Todavía no hay partituras en esta crónica" : playing ? "Música para todos" : "En pausa";
       var countText = participantsLoaded && !playerList.length
@@ -347,9 +373,13 @@
     }
 
     root.classList.toggle("is-open", live && isOpen);
-    root.innerHTML = html;
-    if (global.lucide) global.lucide.createIcons({ nodes: [root] });
-    restoreFocus(keep);
+    // Identical markup: keep the nodes (a click in flight must not lose its target).
+    if (html !== lastHtml) {
+      lastHtml = html;
+      root.innerHTML = html;
+      if (global.lucide) global.lucide.createIcons({ nodes: [root] });
+      restoreFocus(keep);
+    }
     if (ns.rosterAudio) ns.rosterAudio.update();
   }
 
@@ -364,7 +394,8 @@
     var music = sortedInSession("music");
     var effects = sortedInSession("effect");
     var yeites = sortedInSession("yeite");
-    var noScores = scoresLoaded && !scores.length;
+    // Something still sounding keeps the full panel even with no scores left.
+    var noScores = scoresLoaded && !scores.length && !nowPlaying.length && !personalMusic.length;
 
     if (noScores) {
       html +=
@@ -452,13 +483,14 @@
     });
     html += "</div>";
 
-    // Volume
-    html += '<div class="sb-mix"><span class="sb-col-title">Volumen</span><div class="sb-mix-list">';
+    // Volume (nothing to adjust, and no scores at all: do not draw the strip)
+    if (noScores) return html + "</div>";
+    html += '<div class="sb-volume"><span class="sb-col-title">Volumen</span><div class="sb-volume-list">';
     if (!nowPlaying.length) {
       html += '<span class="muted">Nada para todos por ahora.</span>';
     } else {
       nowPlaying.forEach(function (l) {
-        html += mixRow(l, errors);
+        html += volumeRow(l, errors);
       });
     }
     html += "</div></div></div>";
@@ -592,7 +624,12 @@
     }
     if (action === "stop-layer") {
       var layerId = btn.dataset.layer;
-      return run(function () { return ns.controller.stopLayer(layerId); });
+      return run(function () { return ns.controller.stopLayer(layerId); }).then(function () {
+        // The pressed button is gone: keep keyboard focus inside the bar.
+        if (!root || root.contains(document.activeElement)) return;
+        var next = root.querySelector(".sb-volume-list input, [data-action=\"toggle-open\"]");
+        if (next) next.focus({ preventScroll: true });
+      });
     }
     if (action === "listen") {
       return run(function () { return ns.controller.toggleListen(cid); }, true);
@@ -602,6 +639,7 @@
       return ns.scoresRepo.open(cid, {
         onChange: function (list) {
           scores = list;
+          scoresLoaded = true;
           render();
         },
       });
@@ -663,13 +701,23 @@
   }
 
   function onRootPointerDown(e) {
-    if (e.target.closest && e.target.closest('input[type="range"]')) dragging = true;
+    // Any control under the pointer: re-rendering now would replace it between
+    // pointerdown and click and the click would be lost.
+    if (e.target.closest && e.target.closest('input[type="range"], button')) {
+      dragging = true;
+      clearTimeout(releaseTimer);
+    }
   }
 
   function onDocPointerEnd() {
     if (!dragging) return;
-    dragging = false;
-    if (renderPending && root) render();
+    // One tick later, so the click that follows pointerup still finds its node.
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(function () {
+      releaseTimer = null;
+      dragging = false;
+      if (renderPending && root) render();
+    }, 0);
   }
 
   function onDocClick(e) {
@@ -792,6 +840,9 @@
     busy = false;
     renderPending = false;
     dragging = false;
+    if (releaseTimer) clearTimeout(releaseTimer);
+    releaseTimer = null;
+    lastHtml = null;
     isOpen = false;
     bandRefreshAsked = false;
     unknownScoreAsked = {};

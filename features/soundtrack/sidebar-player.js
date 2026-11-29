@@ -71,7 +71,7 @@
 
     els.list.addEventListener("click", function (e) {
       var sw = e.target.closest("[data-chronicle]");
-      if (!sw || sw.disabled) return;
+      if (!sw || sw.getAttribute("aria-disabled") === "true") return;
       // toggleListen runs join()/selectBand() (engine.prime() included)
       // synchronously, so the audio unlock stays inside this click.
       retryHint = false;
@@ -94,7 +94,7 @@
       closePopover();
     };
     docKeyHandler = function (e) {
-      if (open && e.key === "Escape") closePopover();
+      if (open && e.key === "Escape") closePopover(true);
     };
     resizeHandler = function () {
       if (open) position();
@@ -191,7 +191,8 @@
     els.list.querySelectorAll("[data-chronicle]").forEach(function (sw) {
       var on = connectedOn && sw.dataset.chronicle === snap.selectedId;
       sw.setAttribute("aria-checked", on ? "true" : "false");
-      sw.disabled = !!snap.joining;
+      // aria-disabled (not disabled) so a focused switch keeps keyboard focus.
+      sw.setAttribute("aria-disabled", snap.joining ? "true" : "false");
       sw.closest(".soundtrack-band-row").classList.toggle("is-on", on);
     });
   }
@@ -263,7 +264,11 @@
 
     var msg = "";
     if (snap.audioError) {
-      msg = "No se pudo cargar el audio (" + snap.audioError + "). Volvé a prender el switch para reintentar.";
+      msg =
+        "No se pudo cargar el audio (" + snap.audioError + "). " +
+        (snap.joined
+          ? "Apagá el switch y volvé a prenderlo para reintentar."
+          : "Prendé el switch para reintentar.");
     } else if (snap.suspended && retryHint) {
       msg = "Tocá de nuevo para activar el audio. Si sigue bloqueado, usá el botón «Activar audio» de abajo a la izquierda.";
     }
@@ -282,17 +287,29 @@
     position();
   }
 
-  function closePopover() {
+  function closePopover(restoreFocus) {
     open = false;
     if (popoverEl) popoverEl.classList.add("hidden");
     if (ns.engine) ns.engine.setFrameVisible(false);
     var link = document.getElementById("soundtrack-toggle");
-    if (link) link.setAttribute("aria-expanded", "false");
+    if (link) {
+      link.setAttribute("aria-expanded", "false");
+      if (restoreFocus) link.focus({ preventScroll: true });
+    }
   }
 
   function togglePopover() {
-    if (open) closePopover();
-    else openPopover();
+    if (open) {
+      closePopover(true);
+      return;
+    }
+    openPopover();
+    // Keyboard users: move focus into the popup (first switch, else the popup).
+    if (!open) return;
+    var first = popoverEl.querySelector("[data-chronicle]");
+    var target = first || popoverEl;
+    if (target === popoverEl) popoverEl.tabIndex = -1;
+    target.focus({ preventScroll: true });
   }
 
   function init() {
