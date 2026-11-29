@@ -522,6 +522,17 @@ button,
     font-size: var(--auth-signature-size) !important;
 }
 
+.auth-layout .auth-source-line {
+    margin: 2rem 0 0;
+    text-align: center;
+    font-size: 0.75rem;
+    color: var(--theme-text-tertiary);
+}
+
+.auth-layout .auth-source-line a {
+    color: inherit;
+}
+
 .auth-layout .auth-card {
     width: min(100%, 520px);
     flex: 0 0 auto;

@@ -173,7 +173,7 @@
         })
         .join("") +
       "</select>" +
-      '<button type="button" class="btn btn--primary" data-action="new">' +
+      '<button type="button" class="btn btn--primary" data-action="new" aria-label="Cargar partitura">' +
       '<i data-lucide="plus"></i><span>Cargar partitura</span></button>' +
       "</div>" +
       '<div class="sc-tags" data-role="tags"></div>' +

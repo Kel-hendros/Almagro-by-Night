@@ -6,8 +6,10 @@
  * this is only the surface.
  *
  * Closed: a compact bar (global play/pause, what everyone hears, listener
- * count, the speaker button shared with the players' sidebar control). Open: it grows upward into a panel (playlist, effects,
- * yeites, mix) over a dimmed page. Per-player audio is NOT here: it lives in
+ * count, the music-note listen button, the same struck note + status dot as the
+ * players' sidebar control). Open: it grows upward into a panel (playlist,
+ * effects, yeites, volume) over a dimmed page. A column whose type has nothing
+ * "en la partida" is not drawn: a line at the top says so instead. Per-player audio is NOT here: it lives in
  * the roster cards (roster-audio.js), which reads from this module through
  * getContext().
  */
@@ -20,6 +22,8 @@
   var root = null; // the floating bar's own element (appended to document.body)
   var chronicleId = null;
   var scores = [];
+  var scoresLoaded = false;
+  var participantsLoaded = false;
   var participants = [];
   var unsubscribe = null;
   var releasePresence = null;
@@ -42,10 +46,6 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
-  }
-
-  function tagsLib() {
-    return global.ABNShared && global.ABNShared.tags;
   }
 
   function sortedInSession(type) {
@@ -106,6 +106,7 @@
     lastScoresFetch = now;
     try {
       scores = await ns.scoresRepo.load(chronicleId);
+      scoresLoaded = true;
     } catch (e) {
       console.warn("ABNSoundtrack: scores load error", e);
     }
@@ -115,6 +116,7 @@
   async function refreshParticipants() {
     try {
       participants = await ns.service.fetchParticipants(chronicleId);
+      participantsLoaded = true;
     } catch (e) {
       console.warn("ABNSoundtrack: participants load error", e);
     }
@@ -168,20 +170,38 @@
     if (found && !found.disabled) found.focus({ preventScroll: true });
   }
 
-  function itemTags(s) {
-    var lib = tagsLib();
-    return (s.tags || [])
-      .map(function (t) {
-        return '<span class="abn-tag">' + escapeHtml(lib ? lib.formatLabel(t) : t) + "</span>";
-      })
-      .join("");
-  }
-
   function slider(layer, label) {
     return (
       '<input type="range" class="sp-slider" min="0" max="100" step="1" data-layer="' +
       escapeHtml(layer.id) + '" value="' + Math.round(Number(layer.volume) * 100) +
       '" aria-label="Volumen de ' + escapeHtml(label) + '">'
+    );
+  }
+
+  /**
+   * Sounding for everyone with no playlist row or pad to turn it off: its score
+   * is not "en la partida", changed type, or was deleted (score_id null).
+   */
+  function isOrphan(layer) {
+    if (!scoresLoaded) return false;
+    if (!layer.score_id) return true;
+    var sc = scoreById(layer.score_id);
+    return !sc || !sc.in_session || sc.type !== layer.type;
+  }
+
+  /** The players' sidebar note: struck when not listening, same status dot. */
+  function listenButton(listening, snap, disabled) {
+    var joiningHere = !!(snap.joining && snap.selectedId === chronicleId);
+    var problem = listening && !!(snap.audioError || snap.suspended);
+    var dot = problem || joiningHere ? "is-pending" : listening ? "is-joined" : "";
+    var struck = !listening && !joiningHere;
+    var label = listening ? "Dejar de escuchar" : "Unirse";
+    return (
+      '<button type="button" class="btn-icon sb-listen' + (listening ? " is-on" : "") + '" data-action="listen"' +
+      ' aria-pressed="' + (listening ? "true" : "false") + '" aria-label="' + label + '" title="' + label + '"' +
+      (disabled ? " disabled" : "") + ">" +
+      '<i class="lucide soundtrack-icon' + (struck ? " is-struck" : "") + (problem || joiningHere ? " is-pending" : "") +
+      '" aria-hidden="true">' + (ns.noteSvg || "") + '<i class="soundtrack-dot ' + dot + '"></i></i></button>'
     );
   }
 
@@ -193,6 +213,11 @@
       '<div class="sb-mix-row' + cls + (err ? " has-error" : "") + '">' +
       '<span class="sb-mix-name">' + escapeHtml(name) + "</span>" +
       slider(layer, name) +
+      (isOrphan(layer)
+        ? '<button type="button" class="btn btn--secondary sb-remove" data-action="stop-layer" data-layer="' +
+          escapeHtml(layer.id) + '" aria-label="Quitar ' + escapeHtml(name) + '"' + (busy ? " disabled" : "") +
+          ">Quitar</button>"
+        : "") +
       (err ? '<span class="sb-error-text">⚠ ' + escapeHtml(err) + "</span>" : "") +
       "</div>"
     );
@@ -233,7 +258,7 @@
     else if (!view) reason = "Esta crónica no está disponible para la banda de sonido.";
     else if (snap.audioError && listening) reason = "Audio: " + snap.audioError;
     else if (listening && snap.suspended)
-      reason = "El navegador bloqueó el audio. Dejá de escuchar y volvé a unirte con el parlante para activarlo.";
+      reason = "El navegador bloqueó el audio. Dejá de escuchar y volvé a unirte con el botón de la nota para activarlo.";
 
     var generalMusic = layers.filter(function (l) {
       return l.type === "music" && !l.target_player_id;
@@ -275,31 +300,43 @@
         '<div class="sb-bar' + (isOpen ? " is-open" : "") + '" role="region" aria-label="Banda de sonido">';
       if (isOpen) html += renderPanel(generalMusic, personalMusic, loopsAll, nowPlaying, errors, onceErrors, disabled);
 
-      var musicLabel = generalMusic ? layerName(generalMusic) : "Sin música";
-      var subLabel = playing ? "Música para todos" : "En pausa";
+      var noScores = scoresLoaded && !scores.length;
+      var musicLabel = noScores ? "Banda lanzada" : generalMusic ? layerName(generalMusic) : "Sin música";
+      var subLabel = noScores ? "Todavía no hay partituras en esta crónica" : playing ? "Música para todos" : "En pausa";
+      var countText = participantsLoaded && !playerList.length
+        ? "Sin jugadores en la crónica"
+        : listeningCount + " de " + playerList.length + " escuchando";
       html += '<div class="sb-controls">';
-      html +=
-        '<button type="button" class="sb-play" data-action="toggle-playing" aria-label="' +
-        (playing ? "Pausar todo" : "Reanudar todo") + '"' + (busy ? " disabled" : "") +
-        '><i data-lucide="' + (playing ? "pause" : "play") + '"></i></button>';
+      if (!noScores) {
+        html +=
+          '<button type="button" class="sb-play" data-action="toggle-playing" aria-label="' +
+          (playing ? "Pausar todo" : "Reanudar todo") + '"' + (busy ? " disabled" : "") +
+          '><i data-lucide="' + (playing ? "pause" : "play") + '"></i></button>';
+      }
       html +=
         '<div class="sb-now"><span class="sb-now-name">' + escapeHtml(musicLabel) +
         '</span><span class="sb-now-sub">' + escapeHtml(subLabel) +
-        (isOpen ? " · " + listeningCount + " de " + playerList.length + " escuchando" : "") + "</span></div>";
+        (isOpen && !noScores ? " · " + escapeHtml(countText) : "") + "</span></div>";
       if (!isOpen) {
         html += '<div class="sb-chips">';
-        loopsAll.forEach(function (l) {
-          html +=
-            '<span class="sb-chip ' + (l.type === "yeite" ? "sb-chip--yeite" : "sb-chip--effect") + '">' +
-            escapeHtml(layerName(l)) + "</span>";
-        });
+        if (!noScores) {
+          loopsAll.forEach(function (l) {
+            html +=
+              '<span class="sb-chip ' + (l.type === "yeite" ? "sb-chip--yeite" : "sb-chip--effect") + '">' +
+              escapeHtml(layerName(l)) + "</span>";
+          });
+        }
         html += "</div>";
-        html += '<span class="sb-count">' + listeningCount + " de " + playerList.length + " escuchando</span>";
+        if (noScores) {
+          html += '<button type="button" class="btn btn--primary sb-btn" data-action="repo">Cargar partituras</button>';
+        } else {
+          html += '<span class="sb-count">' + escapeHtml(countText) + "</span>";
+        }
       } else {
         html += '<span class="sb-spacer"></span>';
       }
-      html += ns.listenButton.html(listening, busy);
-      if (isOpen) {
+      html += listenButton(listening, snap, busy);
+      if (isOpen && !noScores) {
         html += '<button type="button" class="btn btn--secondary sb-btn" data-action="repo">Partituras</button>';
       }
       html +=
@@ -316,28 +353,40 @@
     if (ns.rosterAudio) ns.rosterAudio.update();
   }
 
-  /** Empty column: says what is missing and opens the scores repository right there. */
-  function emptyState(what) {
-    var text = scores.length
-      ? "No hay " + what + " «en la partida»."
-      : "Todavía no hay partituras en esta crónica.";
-    return (
-      '<div class="sb-empty"><p class="muted">' + escapeHtml(text) + "</p>" +
-      '<button type="button" class="btn btn--secondary" data-action="repo">' +
-      (scores.length ? "Elegir en Partituras" : "Abrir Partituras") + "</button></div>"
-    );
-  }
+  var TYPE_LINES = {
+    music: "Sin música",
+    effect: "Sin efectos",
+    yeite: "Sin yeites",
+  };
 
   function renderPanel(generalMusic, personalMusic, loopsAll, nowPlaying, errors, onceErrors, disabled) {
-    var html = '<div class="sb-panel"><div class="sb-columns">';
+    var html = '<div class="sb-panel"><div class="sb-top"><div class="sb-top-notes">';
+    var music = sortedInSession("music");
+    var effects = sortedInSession("effect");
+    var yeites = sortedInSession("yeite");
+    var noScores = scoresLoaded && !scores.length;
+
+    if (noScores) {
+      html +=
+        '<p class="muted">Todavía no hay partituras en esta crónica.</p>' +
+        '<button type="button" class="btn btn--primary" data-action="repo">Cargar partituras</button>';
+    } else if (scoresLoaded) {
+      [["music", music], ["effect", effects], ["yeite", yeites]].forEach(function (t) {
+        if (t[1].length) return;
+        html +=
+          '<p class="sb-top-note">' + TYPE_LINES[t[0]] + ' en la partida · <button type="button" class="sb-link" ' +
+          'data-action="repo">agregar desde Partituras</button></p>';
+      });
+    }
+    html +=
+      '</div><button type="button" class="sb-link sb-end" data-action="end"' + (busy ? " disabled" : "") +
+      ">Terminar banda</button></div>";
+
+    html += '<div class="sb-columns">';
 
     // Playlist
-    var music = sortedInSession("music");
-    html += '<section class="sb-col sb-col--playlist"><h3 class="sb-col-title">Playlist</h3>';
-    if (!music.length) {
-      html += emptyState("música marcada");
-    } else {
-      html += '<ol class="sb-playlist">';
+    if (music.length) {
+      html += '<section class="sb-col sb-col--playlist"><h3 class="sb-col-title">Playlist</h3><ol class="sb-playlist">';
       music.forEach(function (s) {
         var on = !!(generalMusic && generalMusic.score_id === s.id);
         var only = personalMusic
@@ -350,68 +399,61 @@
             })[0];
             return p ? p.name : "jugador";
           });
+        var sounding = on || only.length > 0;
         var err = on && errors[generalMusic.id];
-        var note = on ? '<span class="sb-track-note">sonando</span>' : "";
+        var note = on ? '<span class="sb-track-note">para todos</span>' : "";
         if (only.length) {
           note += '<span class="sb-track-note sb-track-note--warn">solo ' + escapeHtml(only.join(", ")) + "</span>";
         }
         html +=
-          '<li class="sb-track' + (on ? " is-playing" : "") + (err ? " has-error" : "") + '">' +
+          '<li class="sb-track' + (sounding ? " is-playing" : "") + (err ? " has-error" : "") + '">' +
           '<button type="button" class="sb-track-main" data-action="play-all" data-score="' +
           escapeHtml(s.id) + '" aria-pressed="' + (on ? "true" : "false") + '"' + (disabled ? " disabled" : "") + ">" +
-          '<i data-lucide="' + (on ? "volume-2" : "play") + '"></i>' +
-          '<span class="sb-track-name">' + escapeHtml(s.name) + "</span>" + note +
-          '<span class="sb-track-tags">' + itemTags(s) + "</span></button>" +
+          '<i data-lucide="' + (sounding ? "volume-2" : "play") + '"></i>' +
+          '<span class="sb-track-name">' + escapeHtml(s.name) + "</span>" + note + "</button>" +
           '<button type="button" class="btn-icon" data-action="menu" data-score="' + escapeHtml(s.id) +
           '" aria-label="Mandar «' + escapeHtml(s.name) + '» a un jugador"' + (disabled ? " disabled" : "") +
           '><i data-lucide="more-horizontal"></i></button>' +
           (err ? '<span class="sb-error-text">⚠ ' + escapeHtml(err) + "</span>" : "") +
           "</li>";
       });
-      html += "</ol>";
+      html += "</ol></section>";
     }
-    html += "</section>";
 
     // Boards
     [
-      { type: "effect", title: "Efectos", cls: "effect" },
-      { type: "yeite", title: "Yeites", cls: "yeite" },
+      { items: effects, title: "Efectos", cls: "effect" },
+      { items: yeites, title: "Yeites", cls: "yeite" },
     ].forEach(function (board) {
-      var items = sortedInSession(board.type);
+      if (!board.items.length) return;
       html +=
         '<section class="sb-col sb-col--' + board.cls + '"><h3 class="sb-col-title sb-col-title--' +
-        board.cls + '">' + board.title + "</h3>";
-      if (!items.length) {
-        html += emptyState(board.title.toLowerCase() + " marcados");
-      } else {
-        html += '<div class="sb-pads">';
-        items.forEach(function (s) {
-          var loopLayer = loopsAll.filter(function (l) {
-            return l.score_id === s.id;
-          })[0];
-          var err = onceErrors[s.id] || (loopLayer && errors[loopLayer.id]) || "";
-          html +=
-            '<div class="sb-pad sb-pad--' + board.cls + (loopLayer ? " is-looping" : "") + '">' +
-            '<button type="button" class="sb-pad-main" data-action="play-once" data-score="' +
-            escapeHtml(s.id) + '"' + (disabled ? " disabled" : "") + ">" + escapeHtml(s.name) + "</button>" +
-            '<button type="button" class="sb-pad-side' + (loopLayer ? " is-on" : "") +
-            '" data-action="toggle-loop" data-score="' + escapeHtml(s.id) +
-            '" aria-pressed="' + (loopLayer ? "true" : "false") + '" aria-label="Loop para todos: ' +
-            escapeHtml(s.name) + '"' + (disabled ? " disabled" : "") + '><i data-lucide="repeat"></i></button>' +
-            '<button type="button" class="sb-pad-side" data-action="menu" data-score="' + escapeHtml(s.id) +
-            '" aria-label="Mandar «' + escapeHtml(s.name) + '» a un jugador"' + (disabled ? " disabled" : "") +
-            '><i data-lucide="more-horizontal"></i></button>' +
-            (err ? '<span class="sb-error-text">⚠ ' + escapeHtml(err) + "</span>" : "") +
-            "</div>";
-        });
-        html += "</div>";
-      }
-      html += "</section>";
+        board.cls + '">' + board.title + '</h3><div class="sb-pads">';
+      board.items.forEach(function (s) {
+        var loopLayer = loopsAll.filter(function (l) {
+          return l.score_id === s.id;
+        })[0];
+        var err = onceErrors[s.id] || (loopLayer && errors[loopLayer.id]) || "";
+        html +=
+          '<div class="sb-pad sb-pad--' + board.cls + (loopLayer ? " is-looping" : "") + '">' +
+          '<button type="button" class="sb-pad-main" data-action="play-once" data-score="' +
+          escapeHtml(s.id) + '"' + (disabled ? " disabled" : "") + ">" + escapeHtml(s.name) + "</button>" +
+          '<button type="button" class="sb-pad-side' + (loopLayer ? " is-on" : "") +
+          '" data-action="toggle-loop" data-score="' + escapeHtml(s.id) +
+          '" aria-pressed="' + (loopLayer ? "true" : "false") + '" aria-label="Loop para todos: ' +
+          escapeHtml(s.name) + '"' + (disabled ? " disabled" : "") + '><i data-lucide="repeat"></i></button>' +
+          '<button type="button" class="sb-pad-side" data-action="menu" data-score="' + escapeHtml(s.id) +
+          '" aria-label="Mandar «' + escapeHtml(s.name) + '» a un jugador"' + (disabled ? " disabled" : "") +
+          '><i data-lucide="more-horizontal"></i></button>' +
+          (err ? '<span class="sb-error-text">⚠ ' + escapeHtml(err) + "</span>" : "") +
+          "</div>";
+      });
+      html += "</div></section>";
     });
     html += "</div>";
 
-    // Mix
-    html += '<div class="sb-mix"><span class="sb-col-title">Mezcla</span><div class="sb-mix-list">';
+    // Volume
+    html += '<div class="sb-mix"><span class="sb-col-title">Volumen</span><div class="sb-mix-list">';
     if (!nowPlaying.length) {
       html += '<span class="muted">Nada para todos por ahora.</span>';
     } else {
@@ -419,10 +461,7 @@
         html += mixRow(l, errors);
       });
     }
-    html += "</div></div>";
-    html +=
-      '<div class="sb-foot"><button type="button" class="btn btn--ghost sb-end" data-action="end"' +
-      (busy ? " disabled" : "") + ">Terminar banda</button></div></div>";
+    html += "</div></div></div>";
     return html;
   }
 
@@ -550,6 +589,10 @@
     if (action === "toggle-playing") {
       var view = ns.controller.getBandView(cid);
       return run(function () { return ns.controller.setPlaying(cid, !(view && view.playing)); }, true);
+    }
+    if (action === "stop-layer") {
+      var layerId = btn.dataset.layer;
+      return run(function () { return ns.controller.stopLayer(layerId); });
     }
     if (action === "listen") {
       return run(function () { return ns.controller.toggleListen(cid); }, true);
@@ -741,6 +784,8 @@
     root = null;
     chronicleId = null;
     scores = [];
+    scoresLoaded = false;
+    participantsLoaded = false;
     participants = [];
     requestedPlayers = {};
     errorText = "";

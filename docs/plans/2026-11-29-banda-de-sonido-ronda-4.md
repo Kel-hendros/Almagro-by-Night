@@ -108,3 +108,12 @@ Aprobado por el usuario sobre la barra real (`features/soundtrack/narrator-bar.j
 
 - E2: barra del narrador.
 - E3: tarjeta de personaje.
+
+## F. Ronda 5 (implementada)
+
+- A2 + B1 implementados en `narrator-bar.js` / `soundtrack.css`; el botón de escuchar del narrador usa
+  la nota del jugador (`ns.noteSvg`); se quitó `ns.listenButton` y su CSS.
+- Enlace "Código fuente" fuera de la ventanita; ahora en el pie de `fragments/login.html` (bienvenida).
+- Caché: `?v=20261129` en `index.html` (CSS y scripts de la banda), `sandbox.html` (su CSS y JS) y
+  `SANDBOX_URL` de `engine.js`. **Subir la versión en los tres lugares cada vez que cambie un archivo de la banda.**
+- Botón "Cargar partitura" del repositorio con `aria-label`.

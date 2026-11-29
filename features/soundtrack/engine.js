@@ -19,7 +19,8 @@
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
 
   var TAG = "soundtrack";
-  var SANDBOX_URL = "features/soundtrack/sandbox.html";
+  // Bump the version here, in sandbox.html and in index.html when soundtrack files change.
+  var SANDBOX_URL = "features/soundtrack/sandbox.html?v=20261129";
   var HELLO_TIMEOUT_MS = 20000;
   var LOAD_TIMEOUT_MS = 60000;
   var VALIDATE_TIMEOUT_MS = 20000;

@@ -5,12 +5,12 @@
  * (connected), none (no band). Expanded it also shows the chronicle name;
  * collapsed only the icon. The popup has the status, one switch per live band
  * (one connected at a time), the local volume (disabled while not connected),
- * "Activar audio" when the browser blocks audio, and the source link. It opens
+ * and "Activar audio" when the browser blocks audio. It opens
  * by itself when something goes wrong. Only chronicle names are shown, never
  * score names. Rendering is incremental so controls keep focus.
  *
  * Connecting = listening. Players never play/pause the band; only the narrator
- * does. ns.listenButton (speaker button) is only used by the narrator bar.
+ * does. ns.noteSvg (the note icon) is reused by the narrator bar's listen button.
  */
 (function initSoundtrackSidebarPlayer(global) {
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
@@ -21,7 +21,6 @@
     '<path class="soundtrack-strike" d="M3 3l18 18"></path></svg>';
   var TOOLTIP =
     "Cuando tu Narrador comience una banda de sonido, verás los controles acá.";
-  var SOURCE_URL = "https://github.com/Kel-hendros/Almagro-by-Night";
   var MARGIN = 8;
 
   var popoverEl = null;
@@ -43,33 +42,6 @@
       .replace(/"/g, "&quot;");
   }
 
-  /**
-   * The speaker button shared by the narrator bar and this popover: the same
-   * markup and wording everywhere. Both icons are in the markup and the
-   * `is-on` class picks one, so the button can be updated without re-rendering.
-   */
-  var listenButton = {
-    html: function (listening, disabled, role) {
-      var label = listening ? "Dejar de escuchar" : "Unirse";
-      return (
-        '<button type="button" class="btn-icon soundtrack-listen' + (listening ? " is-on" : "") + '"' +
-        ' data-action="listen"' + (role ? ' data-role="' + role + '"' : "") +
-        ' aria-pressed="' + (listening ? "true" : "false") + '" aria-label="' + label +
-        '" title="' + label + '"' + (disabled ? " disabled" : "") + ">" +
-        '<span class="soundtrack-listen-on"><i data-lucide="volume-2"></i></span>' +
-        '<span class="soundtrack-listen-off"><i data-lucide="volume-x"></i></span></button>'
-      );
-    },
-    apply: function (el, listening, disabled) {
-      var label = listening ? "Dejar de escuchar" : "Unirse";
-      el.classList.toggle("is-on", !!listening);
-      el.setAttribute("aria-pressed", listening ? "true" : "false");
-      el.setAttribute("aria-label", label);
-      el.title = label;
-      el.disabled = !!disabled;
-    },
-  };
-
   function ensurePopover() {
     if (popoverEl) return;
     popoverEl = document.createElement("div");
@@ -89,10 +61,7 @@
       '<input type="range" min="0" max="100" step="1" data-role="volume" aria-label="Volumen"></label>' +
       '<span class="soundtrack-volume-value" data-role="volumeValue"></span></div>' +
       '<button type="button" class="btn btn--secondary soundtrack-activate hidden" data-role="activate">Activar audio</button>' +
-      '<p class="soundtrack-message hidden" data-role="message"></p>' +
-      '<div class="soundtrack-popover-foot">' +
-      '<a href="' + SOURCE_URL + '" target="_blank" rel="noopener noreferrer">Código fuente</a>' +
-      "</div>";
+      '<p class="soundtrack-message hidden" data-role="message"></p>';
     document.body.appendChild(popoverEl);
     ["icon", "dot", "status", "list", "controls", "activate", "volume", "volumeValue", "message"].forEach(
       function (r) {
@@ -349,7 +318,8 @@
     els = {};
   }
 
-  ns.listenButton = listenButton;
+  // The narrator bar draws the same struck note + status dot as this control.
+  ns.noteSvg = NOTE_SVG;
   ns.sidebarPlayer = {
     init: init,
     destroy: destroy,
