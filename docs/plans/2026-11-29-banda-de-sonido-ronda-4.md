@@ -104,6 +104,36 @@ Aprobado por el usuario sobre la barra real (`features/soundtrack/narrator-bar.j
   Decisión del usuario.
 - **B1** aprobado en la revisión del E2 (ver A2).
 
+## G. Auditoría 6 (ronda 5) y observaciones al probar — para la próxima ronda
+
+Veredicto BLOCK por un MAJOR.
+
+- **M1 (MAJOR).** La línea "Código fuente · Licencia AGPL-3.0" no queda al pie: `.auth-layout`
+  (`css/styles.css` ~364) es flex en fila sin wrap por encima de 980 px, y la línea
+  (`fragments/login.html` 75-78) se vuelve una tercera columna arriba a la derecha y descentra
+  la tarjeta de login y la grilla de bienvenida. Arreglo sugerido: `flex-wrap: wrap` en
+  `.auth-layout` y la línea como fila completa (`flex: 0 0 100%`). Confirmado también a ojo.
+- **m1.** El plan principal no se actualizó en la ronda 5 (popup "Código fuente", `listenButton`,
+  "parlante", "Mezcla", ubicación de "Terminar banda", estados vacíos; falta "Quitar", `?v=` y el
+  enlace de bienvenida).
+- **m2.** `refreshScores` / `refreshParticipants` (`narrator-bar.js` 94-124) no descartan una
+  respuesta tardía de otra crónica: puede marcar todo como huérfano o mostrar "sin partituras".
+  Guardar `chronicleId` antes del await y descartar si cambió.
+- **m3.** Si se borran todas las partituras mientras algo suena, la barra cerrada dice "sin
+  partituras", sin pausa ni etiquetas, aunque sigue sonando. Considerar lo que suena.
+- **m4.** Si falla la primera carga de partituras, "Quitar" no aparece hasta otra carga; el
+  `onChange` del repositorio no marca `scoresLoaded`.
+- **m5.** El punto del narrador cuando no escucha no es el rojo del jugador. Decisión de diseño:
+  queda sin punto (no escuchar es normal para el narrador) salvo que el usuario diga otra cosa.
+- **m6.** "Quitar" también aparece en un loop cuya partitura cambió entre efecto y yeite, que
+  todavía tiene botón. Inofensivo.
+- **m7.** Restos: comentario y clases `sb-mix*`; con el repositorio vacío se sigue dibujando la
+  franja "Volumen / Nada para todos"; tras "Quitar" el foco cae al `body`.
+- **Observado al probar:** al cargar Sesión Activa, durante unos 5 s la barra muestra el estado
+  sin banda ("Lanzar banda" grisado y "Conectando con la banda de sonido…") y después salta al
+  correcto. Debería mostrar un estado de carga neutro. Posible demora en el primer click de la
+  flecha para abrir la barra (sin confirmar).
+
 ## D. Pendientes de revisar en el lienzo
 
 - E2: barra del narrador.
