@@ -113,7 +113,7 @@ export function registerChronicleTools(server: McpServer, { supabase, userId }: 
     {
       title: "Cambiar la próxima partida",
       description:
-        "Cambia la fecha y hora de la próxima partida de una crónica (o la borra con null). Solo narradores; además la base hoy solo deja editar la crónica a su creador. Pedí confirmación al usuario antes de usarla. La fecha va en formato ISO 8601 con zona horaria (ej. 2026-12-20T21:00:00-03:00).",
+        "Cambia la fecha y hora de la próxima partida de una crónica (o la borra con null). Solo narradores; además hoy solo su creador puede editar la crónica. Pedí confirmación al usuario antes de usarla. La fecha va en formato ISO 8601 con zona horaria (ej. 2026-12-20T21:00:00-03:00).",
       inputSchema: z.object({
         chronicle_id: uuid,
         next_session: z
@@ -133,7 +133,7 @@ export function registerChronicleTools(server: McpServer, { supabase, userId }: 
       if (me.role !== "narrator") return fail(NARRATOR_ONLY_MSG);
       if (!me.isCreator) {
         return fail(
-          "Solo el creador de la crónica puede cambiar la fecha de la próxima partida (así está configurada la base hoy). Pedile al creador que lo haga desde la app.",
+          "Solo el creador de la crónica puede cambiar la fecha de la próxima partida (así están configurados los permisos hoy). Pedile al creador que lo haga desde la app.",
         );
       }
 
@@ -146,7 +146,7 @@ export function registerChronicleTools(server: McpServer, { supabase, userId }: 
       if (error) return dbFail("cambiar la próxima partida", error);
       if (!data?.length) {
         return fail(
-          "La base rechazó el cambio: solo el creador de la crónica puede editarla.",
+          "No tenés permiso para cambiar esto: solo el creador de la crónica puede editarla.",
         );
       }
       return ok({ id: data[0].id, nombre: data[0].name, proxima_partida: data[0].next_session });

@@ -114,9 +114,12 @@ export function registerDocumentTools(server: McpServer, { supabase, userId }: T
         .select("id, session_number, title")
         .single();
       if (error) {
-        return fail(
-          "La base rechazó el recuento: solo los narradores que participan de la crónica pueden crearlos.",
-        );
+        if (error.code === "42501") {
+          return fail(
+            "No tenés permiso para crear recuentos en esta crónica: solo los narradores que participan de ella pueden hacerlo.",
+          );
+        }
+        return dbFail("crear el recuento", error);
       }
       return ok({ id: data.id, sesion: data.session_number, titulo: data.title });
     },

@@ -1,5 +1,13 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 
+import { dbFail } from "./util.ts";
+
+/** Registra el error real en el log y lanza uno genérico (sin detalles internos) para el asistente. */
+function dbThrow(action: string, error: { message?: string }): never {
+  const res = dbFail(action, error);
+  throw new Error(res.content[0].text);
+}
+
 export type Role = "narrator" | "player" | null;
 
 export interface MyRole {
@@ -7,7 +15,7 @@ export interface MyRole {
   playerId: string | null;
   /** Rol efectivo en la crónica; null si no participa. */
   role: Role;
-  /** true si es el creador de la crónica (único que puede editarla según RLS). */
+  /** true si es el creador de la crónica (único que puede editarla según las políticas). */
   isCreator: boolean;
 }
 
@@ -21,13 +29,13 @@ export async function getMyPlayerId(
     .select("id")
     .eq("user_id", userId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) dbThrow("comprobar tu perfil", error);
   return data?.id ?? null;
 }
 
 /**
  * Rol del usuario en una crónica, leyendo chronicle_participants y chronicles.creator_id.
- * El creador cuenta como narrador (igual que las políticas de la base).
+ * El creador cuenta como narrador (igual que las políticas de acceso).
  */
 export async function getMyRole(
   supabase: SupabaseClient,
@@ -50,8 +58,8 @@ export async function getMyRole(
       .eq("id", chronicleId)
       .maybeSingle(),
   ]);
-  if (participation.error) throw new Error(participation.error.message);
-  if (chronicle.error) throw new Error(chronicle.error.message);
+  if (participation.error) dbThrow("comprobar tu rol en la crónica", participation.error);
+  if (chronicle.error) dbThrow("comprobar tu rol en la crónica", chronicle.error);
 
   const isCreator = chronicle.data?.creator_id === playerId;
   let role: Role = null;
@@ -82,8 +90,8 @@ export async function isNarratorOfAny(
       .in("id", chronicleIds)
       .limit(1),
   ]);
-  if (narrations.error) throw new Error(narrations.error.message);
-  if (created.error) throw new Error(created.error.message);
+  if (narrations.error) dbThrow("comprobar tus permisos", narrations.error);
+  if (created.error) dbThrow("comprobar tus permisos", created.error);
   return (narrations.data?.length ?? 0) > 0 || (created.data?.length ?? 0) > 0;
 }
 

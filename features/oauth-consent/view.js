@@ -18,7 +18,20 @@
     root.replaceChildren(el("p", isError ? "oc-error" : "muted", text));
   }
 
-  function renderRequest({ clientName, redirectUri, scopes, onApprove, onDeny }) {
+  function clearError() {
+    document.getElementById("oc-error-msg")?.remove();
+  }
+
+  function showError(text) {
+    const root = body();
+    if (!root) return;
+    clearError();
+    const msg = el("p", "oc-error", text);
+    msg.id = "oc-error-msg";
+    root.append(msg);
+  }
+
+  function renderRequest({ clientName, redirectUri, email, scopes, onApprove, onDeny }) {
     const root = body();
     if (!root) return {};
 
@@ -27,6 +40,7 @@
 
     const details = el("dl", "oc-details");
     details.append(el("dt", "", "Aplicación"), el("dd", "", clientName));
+    if (email) details.append(el("dt", "", "Cuenta"), el("dd", "", email));
     details.append(el("dt", "", "Redirige a"), el("dd", "oc-uri", redirectUri));
 
     root.replaceChildren(intro, details);
@@ -41,7 +55,7 @@
       el(
         "p",
         "muted oc-note",
-        "Podrá ver y hacer en tus crónicas lo que tu rol permite. Podés rechazar si no reconocés esta aplicación.",
+        "La aplicación que autorices podrá actuar con los mismos permisos que tu cuenta en Almagro by Night. Rechazá si no la reconocés.",
       ),
     );
 
@@ -58,5 +72,5 @@
     return { approve, deny };
   }
 
-  ns.view = { renderMessage, renderRequest };
+  ns.view = { renderMessage, renderRequest, showError, clearError };
 })(window);

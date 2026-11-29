@@ -103,6 +103,8 @@ confirmación.
 2. Activar registro dinámico de clientes (para que Claude se registre solo).
 3. Poner la dirección de la pantalla de autorización (`…/#oauth-consent` o la forma que pida el panel).
 4. Publicar la función `mcp`.
+5. Verificar que el proyecto use claves de firma JWT asimétricas (ES256/RS256): con el secreto heredado (legacy),
+   toda llamada al MCP devuelve 401.
 
 Ninguno de estos pasos se hace sin el OK explícito de Gabriel.
 
@@ -120,6 +122,10 @@ Ninguno de estos pasos se hace sin el OK explícito de Gabriel.
   de otros dependen de esa lectura).
 - **`set_next_session` para narradores que no crearon la crónica:** hoy la base solo deja editar la crónica a su
   creador. Si se quiere abrir a cualquier narrador, es otro cambio de SQL chico.
+- **Política de inserción de `chronicle_characters` (`cc_insert_narrator_or_owner`):** deja que el creador de una
+  crónica vincule el personaje de otra persona a su crónica, algo que la app nunca hace. Hay que ajustarla para que solo
+  el dueño del personaje pueda vincularlo, junto con la política de lectura de `character_sheets`. Es un cambio de SQL
+  y necesita el OK de Gabriel.
 
 ## Qué probar a mano
 

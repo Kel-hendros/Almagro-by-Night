@@ -18,24 +18,30 @@
 
   async function submitDecision(authorizationId, decision, buttons) {
     const api = global.supabase.auth.oauth;
-    Object.values(buttons).forEach((btn) => btn && (btn.disabled = true));
-    const { data, error } =
-      decision === "approve"
-        ? await api.approveAuthorization(authorizationId)
-        : await api.denyAuthorization(authorizationId);
-
-    if (error || !data?.redirect_url) {
-      view().renderMessage(
-        `No se pudo completar la solicitud: ${error?.message || "respuesta inválida"}.`,
-        { isError: true },
-      );
-      return;
+    const setDisabled = (value) => Object.values(buttons).forEach((btn) => btn && (btn.disabled = value));
+    setDisabled(true);
+    view().clearError();
+    try {
+      const { data, error } =
+        decision === "approve"
+          ? await api.approveAuthorization(authorizationId)
+          : await api.denyAuthorization(authorizationId);
+      if (error || !data?.redirect_url) throw error || new Error("respuesta inválida");
+      global.location.href = data.redirect_url;
+    } catch (err) {
+      console.error("oauth-consent: error al enviar la decisión", err);
+      view().showError("No se pudo completar la solicitud. Probá de nuevo.");
+      setDisabled(false);
     }
-    global.location.href = data.redirect_url;
   }
 
   async function initPage() {
     const authorizationId = readAuthorizationId();
+    if (global.top !== global.self) {
+      view().renderMessage("Esta pantalla no puede mostrarse dentro de otra página.", { isError: true });
+      return;
+    }
+
     if (!authorizationId) {
       view().renderMessage("Falta el identificador de la solicitud (authorization_id).", {
         isError: true,
@@ -55,18 +61,20 @@
 
     if (!global.supabase?.auth?.oauth?.getAuthorizationDetails) {
       view().renderMessage(
-        "Esta versión de la librería de Supabase no soporta autorizaciones OAuth. Recargá la página.",
+        "Esta versión de la aplicación no soporta autorizaciones. Recargá la página.",
         { isError: true },
       );
       return;
     }
 
-    const { data, error } = await global.supabase.auth.oauth.getAuthorizationDetails(authorizationId);
-    if (error || !data) {
-      view().renderMessage(
-        `La solicitud no es válida o ya venció: ${error?.message || "sin datos"}.`,
-        { isError: true },
-      );
+    let data;
+    try {
+      const result = await global.supabase.auth.oauth.getAuthorizationDetails(authorizationId);
+      if (result.error || !result.data) throw result.error || new Error("sin datos");
+      data = result.data;
+    } catch (err) {
+      console.error("oauth-consent: error al leer la solicitud", err);
+      view().renderMessage("La solicitud no es válida o ya venció.", { isError: true });
       return;
     }
 
@@ -87,6 +95,7 @@
       view().renderRequest({
         clientName: data.client?.name || "Aplicación desconocida",
         redirectUri: data.redirect_uri || "",
+        email: session.user?.email || "",
         scopes,
         onApprove: () => submitDecision(authorizationId, "approve", buttons),
         onDeny: () => submitDecision(authorizationId, "deny", buttons),

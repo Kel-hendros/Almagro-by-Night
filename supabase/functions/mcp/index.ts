@@ -25,14 +25,17 @@ Deno.serve(
       const toolCtx = { supabase: ctx.supabase, userId };
 
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
-      const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: "almagro-by-night", version: "0.1.0" });
-        registerChronicleTools(server, toolCtx);
-        registerCharacterTools(server, toolCtx);
-        registerDocumentTools(server, toolCtx);
-        registerEncounterTools(server, toolCtx);
-        return server;
-      });
+      const handler = createMcpHandler(
+        () => {
+          const server = new McpServer({ name: "almagro-by-night", version: "0.1.0" });
+          registerChronicleTools(server, toolCtx);
+          registerCharacterTools(server, toolCtx);
+          registerDocumentTools(server, toolCtx);
+          registerEncounterTools(server, toolCtx);
+          return server;
+        },
+        { onerror: (error: unknown) => console.error("mcp: error del servidor:", error) },
+      );
 
       return handler.fetch(req);
     },

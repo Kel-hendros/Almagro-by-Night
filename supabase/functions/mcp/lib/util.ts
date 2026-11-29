@@ -21,7 +21,7 @@ export function fail(message: string): TextResult {
   return { content: [{ type: "text", text: message }], isError: true };
 }
 
-/** Error genérico de base de datos, sin filtrar detalles internos. */
+/** Error genérico de acceso a datos, sin filtrar detalles internos. */
 export function dbFail(action: string, error: { message?: string } | null): TextResult {
   console.error(`mcp: error al ${action}:`, error?.message);
   return fail(`No se pudo ${action}. Probá de nuevo en un rato.`);

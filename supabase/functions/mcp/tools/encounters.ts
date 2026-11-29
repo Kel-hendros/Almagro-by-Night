@@ -10,7 +10,7 @@ export function registerEncounterTools(server: McpServer, { supabase, userId }: 
     {
       title: "Encuentros",
       description:
-        "Lista los encuentros de una crónica con su estado (wip, ready, in_game, archived). El narrador ve todos; un jugador solo los que están en juego (in_game).",
+        "Lista los encuentros de una crónica con su estado (wip, ready, in_game, archived). El narrador ve los que sus permisos le permitan (puede ser que solo vea los que están en juego); un jugador solo los que están en juego (in_game).",
       inputSchema: z.object({
         chronicle_id: z.string().uuid().describe("ID de la crónica (de list_my_chronicles)"),
       }),

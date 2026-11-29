@@ -20,7 +20,7 @@ export function registerCharacterTools(server: McpServer, { supabase, userId }: 
       const me = await getMyRole(supabase, userId, chronicle_id);
       if (!me.role) return fail(NOT_PARTICIPANT_MSG);
 
-      // Se piden solo columnas livianas: jamás `data` (la política de lectura de la base es abierta).
+      // Se piden solo columnas livianas: jamás `data` (la lectura de hojas es abierta para cualquier usuario).
       const [chars, participants] = await Promise.all([
         supabase
           .from("chronicle_characters")
@@ -49,7 +49,7 @@ export function registerCharacterTools(server: McpServer, { supabase, userId }: 
           nombre: s.name,
           avatar_url: s.avatar_url ?? null,
           dueño: ownerByUser.get(s.user_id) ?? null,
-          puede_ver_hoja: s.user_id === userId || me.role === "narrator",
+          puede_ver_hoja: s.user_id === userId || (me.role === "narrator" && ownerByUser.has(s.user_id)),
         }));
       return ok(list);
     },
@@ -60,7 +60,7 @@ export function registerCharacterTools(server: McpServer, { supabase, userId }: 
     {
       title: "Hoja de personaje",
       description:
-        "Devuelve la hoja completa (JSON tal cual está guardada: atributos, habilidades, disciplinas, etc.) de un personaje. Solo la ve su dueño o el narrador de la crónica del personaje; para cualquier otro devuelve únicamente nombre y avatar.",
+        "Devuelve la hoja completa (JSON tal cual está guardada: atributos, habilidades, disciplinas, etc.) de un personaje. Solo la ve su dueño o el narrador de la crónica del personaje; para otros participantes de esa crónica devuelve únicamente nombre y avatar, y para quien no comparte ninguna crónica con el personaje, nada.",
       inputSchema: z.object({
         character_id: z.string().uuid().describe("ID del personaje (de list_characters)"),
       }),
@@ -76,20 +76,59 @@ export function registerCharacterTools(server: McpServer, { supabase, userId }: 
       if (error) return dbFail("leer el personaje", error);
       if (!sheet) return fail("No se encontró ese personaje.");
 
-      // 2) Permiso: dueño, o narrador/creador de alguna crónica del personaje.
-      let allowed = sheet.user_id === userId;
-      if (!allowed) {
+      // 2) Permiso. Un vínculo personaje-crónica solo es genuino si el dueño de la hoja participa
+      // de esa crónica (cualquier creador puede vincular hojas ajenas a su crónica, así que
+      // "narrador de una crónica vinculada" por sí solo no alcanza).
+      const isOwner = sheet.user_id === userId;
+      let allowed = isOwner;
+      let sharesChronicle = isOwner;
+      if (!isOwner) {
         const links = await supabase
           .from("chronicle_characters")
           .select("chronicle_id")
           .eq("character_sheet_id", character_id);
         if (links.error) return dbFail("leer el personaje", links.error);
-        const chronicleIds = new Set<string>((links.data || []).map((l) => l.chronicle_id));
-        if (sheet.chronicle_id) chronicleIds.add(sheet.chronicle_id);
+        const candidates = new Set<string>((links.data || []).map((l) => l.chronicle_id));
+        if (sheet.chronicle_id) candidates.add(sheet.chronicle_id);
 
-        const playerId = await getMyPlayerId(supabase, userId);
-        allowed = playerId ? await isNarratorOfAny(supabase, playerId, [...chronicleIds]) : false;
+        const owner = await supabase
+          .from("players")
+          .select("id")
+          .eq("user_id", sheet.user_id)
+          .maybeSingle();
+        if (owner.error) return dbFail("leer el personaje", owner.error);
+
+        let genuine: string[] = [];
+        if (owner.data?.id && candidates.size) {
+          const ownerParts = await supabase
+            .from("chronicle_participants")
+            .select("chronicle_id")
+            .eq("player_id", owner.data.id)
+            .in("chronicle_id", [...candidates]);
+          if (ownerParts.error) return dbFail("leer el personaje", ownerParts.error);
+          genuine = (ownerParts.data || []).map((r) => r.chronicle_id);
+        }
+
+        const playerId = genuine.length ? await getMyPlayerId(supabase, userId) : null;
+        if (playerId) {
+          allowed = await isNarratorOfAny(supabase, playerId, genuine);
+          if (allowed) {
+            sharesChronicle = true;
+          } else {
+            const mine = await supabase
+              .from("chronicle_participants")
+              .select("chronicle_id")
+              .eq("player_id", playerId)
+              .in("chronicle_id", genuine)
+              .limit(1);
+            if (mine.error) return dbFail("leer el personaje", mine.error);
+            sharesChronicle = (mine.data?.length ?? 0) > 0;
+          }
+        }
       }
+
+      // Sin ninguna crónica en común: no se revela ni el nombre ni el avatar.
+      if (!sharesChronicle) return fail("No se encontró ese personaje.");
 
       if (!allowed) {
         return fail(
