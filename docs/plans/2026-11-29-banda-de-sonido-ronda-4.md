@@ -31,6 +31,32 @@ Reemplaza al control actual (`features/soundtrack/sidebar-player.js` y su CSS).
 - Prender un switch es el gesto que habilita el audio: debe llamar a `engine.prime()` en el mismo
   click, como hoy.
 
+### A2. Barra del narrador (lienzo: E2) — para la próxima ronda
+
+Aprobado por el usuario sobre la barra real (`features/soundtrack/narrator-bar.js`, `css/soundtrack.css`).
+
+- **Escuchar:** el botón del narrador usa la misma nota musical que el jugador (tachada si no
+  escucha, con el mismo punto de estado) en lugar del parlante. Mismo significado en los dos lados.
+- **Cerrada, sin banda:** como hoy.
+- **Cerrada, lanzada sin partituras:** sin botón de pausa; texto "Todavía no hay partituras en
+  esta crónica" y botón "Cargar partituras".
+- **Cerrada, sonando y en pausa:** como hoy. Si la crónica no tiene jugadores, reemplazar
+  "0 de 0 escuchando" por un texto que se entienda.
+- **Abierta, sin partituras:** un solo mensaje y un solo botón "Cargar partituras", no uno por
+  columna.
+- **Abierta, con música:**
+  - Las filas de la playlist muestran el nombre entero; los tags no se muestran ahí (quedan para
+    buscar en Partituras). Lo que suena se marca con fondo e ícono, más "para todos" o "solo {jugador}".
+  - Una columna vacía (p. ej. sin efectos en la partida) no se dibuja; arriba aparece
+    "Sin efectos en la partida · agregar desde Partituras".
+  - "Terminar banda" pasa a un enlace chico arriba a la derecha del panel abierto.
+  - "Mezcla" pasa a llamarse "Volumen".
+- **B1 aprobado:** botón "Quitar" en la franja de volumen solo para una capa que sigue sonando y
+  ya no tiene fila ni botón (desmarcada, cambiada de tipo o borrada).
+- **Accesibilidad:** el botón "Cargar partitura" del repositorio no tiene nombre accesible.
+- Al probar: en el navegador integrado no se pueden guardar partituras (la validación necesita
+  el motor de audio). Se probó cargando datos directo en la base.
+
 ## B. Pendientes del auditor (auditoría 4, todos aceptados como publicables)
 
 1. **N1 (MAJOR publicable).** Una capa que suena para todos solo se apaga desde su fila o su
@@ -56,6 +82,27 @@ Reemplaza al control actual (`features/soundtrack/sidebar-player.js` y su CSS).
 3. Nota: en el navegador integrado de la app de escritorio de Claude el iframe aislado no carga
    (`ERR_BLOCKED_BY_CLIENT`), así que el audio no se puede probar ahí. En el navegador del
    usuario sí suena. No es un problema de Almagro.
+
+## E. Para la próxima ronda (después de implementar la ronda 4)
+
+- **Auditoría 5 (APPROVE, 8 MINOR):** N1 la ventanita puede abrirse sola al cambiar de banda
+  conectado; N2 un error viejo reaparece al relanzar la banda; N3 el error de validar una
+  partitura le abre la ventanita al narrador, y el texto "volvé a prender el switch" no sirve
+  si el switch quedó prendido; N4 el foco del teclado se pierde al deshabilitar el switch
+  (usar `aria-disabled`); N5 el foco no entra a la ventanita al abrirla con teclado; N6 código
+  sin uso y comentarios viejos en `sidebar-player.js` / `soundtrack.css`; N7 el plan atrasado
+  en algunas líneas; N8 firma de commits (decisión del usuario).
+- **Probado en la app real:** los estados, los switches, el error que abre la ventanita sola
+  y el punto en los tres modos funcionan. Confirmado N4. La espera antes del error es de
+  unos 20 s cuando el motor no carga: acortarla o dar señal antes.
+- **Caché:** tras actualizar, el navegador del usuario siguió usando el CSS viejo con el JS
+  nuevo y la ventanita se vio rota. Agregar versión a los `<link>`/`<script>` de la banda
+  (p. ej. `?v=`) para que al publicar los jugadores reciban los archivos nuevos.
+- **Enlace "Código fuente":** sacarlo de la ventanita de la banda (y de cualquier otro lugar
+  de la banda). Ponerlo en la página de bienvenida, abajo de todo, junto con la licencia:
+  algo como "Código fuente · Licencia AGPL-3.0", discreto, con enlace al repositorio.
+  Decisión del usuario.
+- **B1** aprobado en la revisión del E2 (ver A2).
 
 ## D. Pendientes de revisar en el lienzo
 
