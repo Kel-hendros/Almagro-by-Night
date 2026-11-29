@@ -54,6 +54,7 @@
   var launchBusy = {};
   var removedLayers = {}; // layerId -> timestamp (tombstones: an RPC answer must not resurrect them)
   var visibilityHandler = null;
+  var epoch = 0; // bumped by teardown: a connect() in flight sees it changed and bails out
 
   // ---- Utilities ----------------------------------------------------------
 
@@ -340,7 +341,7 @@
     var wasJoined = state.joined;
     state.joined = false;
     state.selectedId = null;
-    if (wasJoined) ns.engine.stop();
+    if (wasJoined) ns.engine.reset();
 
     var live = availableBands();
     var stored = null;
@@ -361,6 +362,8 @@
     var band = state.bands[chronicleId];
     if (!band || !isAvailable(band)) return false;
     if (state.selectedId === chronicleId) return true;
+    // Another chronicle: do not let the previous band's scores live on.
+    if (state.joined) ns.engine.reset();
     state.selectedId = chronicleId;
     try {
       localStorage.setItem(LS_SELECTED, chronicleId);
@@ -876,6 +879,7 @@
   // ---- Lifecycle ----------------------------------------------------------------
 
   function teardown() {
+    epoch++;
     if (applyTimer) clearTimeout(applyTimer);
     if (trackTimer) clearTimeout(trackTimer);
     if (refreshTimer) clearTimeout(refreshTimer);
@@ -907,7 +911,7 @@
     eventBuffer = [];
     // Stopping never loads Strudel.
     ns.engine.setOnceListener(null);
-    ns.engine.stop();
+    ns.engine.reset();
     state.bands = {};
     state.selectedId = null;
     state.joined = false;
@@ -920,8 +924,18 @@
   async function connect() {
     if (state.connected || state.connecting) return;
     state.connecting = true;
+    var myEpoch = epoch;
+    var stale = function () {
+      return epoch !== myEpoch;
+    };
+    // Resources opened after the teardown that made us stale would leak; clean
+    // them up unless a newer connect() already owns the state.
+    var bail = function () {
+      if (!state.connected && !state.connecting) teardown();
+    };
     try {
       var playerId = await global.ABNPlayer?.getId();
+      if (stale()) return;
       if (!playerId) {
         state.connecting = false;
         return;
@@ -934,20 +948,25 @@
       state.playerName = await ns.service.fetchPlayerName(playerId).catch(function () {
         return "";
       });
+      if (stale()) return;
 
       await loadChronicles();
+      if (stale()) return;
       state.connected = true; // channel callbacks check this flag
       engineUnsub = ns.engine.onChange(notify);
       ns.engine.setOnceListener(null);
       global.addEventListener("abn-chronicles-changed", onChroniclesChanged);
       await openRowsChannel();
+      if (stale()) return bail();
       await reloadState();
+      if (stale()) return bail();
       staleTimer = setInterval(periodicRefresh, PERIODIC_REFRESH_MS);
       visibilityHandler = onVisibility;
       document.addEventListener("visibilitychange", visibilityHandler);
       state.connecting = false;
       notify();
     } catch (e) {
+      if (stale()) return;
       // Do not stay "connected" without data: reset so the next call retries.
       teardown();
       notify();

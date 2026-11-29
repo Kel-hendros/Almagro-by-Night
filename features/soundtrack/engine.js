@@ -32,14 +32,14 @@
   var helloTimer = null;
   var listening = false;
   var loadPromise = null;
-  var seq = 0;
-  var pending = {}; // id -> { resolve, reject, timer }
+  var MAX_ONCE_ERRORS = 100;
+  var pending = Object.create(null); // id -> { resolve, reject, timer }
 
   var status = { state: "idle", error: "", suspended: false };
   var statusListeners = [];
   var volume = 0.8;
-  var layerErrors = {}; // layer id -> message
-  var onceErrors = {}; // score id -> message
+  var layerErrors = Object.create(null); // layer id -> message
+  var onceErrors = Object.create(null); // score id -> message
   var onceListener = null;
 
   // ---- Status -----------------------------------------------------------
@@ -86,6 +86,13 @@
     return Object.assign({}, onceErrors);
   }
 
+  /** Unpredictable request id: a hostile score cannot guess it to forge answers. */
+  function newId() {
+    var bytes = new Uint32Array(3);
+    global.crypto.getRandomValues(bytes);
+    return "m" + Array.prototype.join.call(bytes, "-");
+  }
+
   // ---- Sandbox iframe ---------------------------------------------------
 
   function text(v) {
@@ -110,8 +117,8 @@
       handleEvent(msg);
       return;
     }
+    if (typeof msg.id !== "string" || !Object.prototype.hasOwnProperty.call(pending, msg.id)) return;
     var p = pending[msg.id];
-    if (!p) return;
     delete pending[msg.id];
     clearTimeout(p.timer);
     if (msg.ok === true) p.resolve(msg.data);
@@ -132,7 +139,7 @@
         suspended: msg.suspended === true,
       });
     } else if (msg.event === "layers") {
-      var next = {};
+      var next = Object.create(null);
       var src = msg.errors && typeof msg.errors === "object" ? msg.errors : {};
       Object.keys(src).forEach(function (id) {
         if (typeof src[id] === "string") next[id] = text(src[id]);
@@ -143,6 +150,12 @@
       if (typeof msg.id === "string" && typeof onceListener === "function") onceListener(msg.id);
     } else if (msg.event === "once-failed") {
       if (typeof msg.scoreId === "string" && msg.scoreId) {
+        if (
+          !Object.prototype.hasOwnProperty.call(onceErrors, msg.scoreId) &&
+          Object.keys(onceErrors).length >= MAX_ONCE_ERRORS
+        ) {
+          delete onceErrors[Object.keys(onceErrors)[0]];
+        }
         onceErrors[msg.scoreId] = text(msg.message) || "Error en la partitura";
         emit();
       }
@@ -202,7 +215,7 @@
    */
   function send(op, args, timeoutMs) {
     var wait = ensureFrame();
-    var id = "m" + ++seq;
+    var id = newId();
     return new Promise(function (resolve, reject) {
       var p = { resolve: resolve, reject: reject, timer: null };
       pending[id] = p;
@@ -240,15 +253,16 @@
   function load() {
     if (loadPromise) return loadPromise;
     setStatus({ state: "loading", error: "" });
-    loadPromise = send("load", { volume: volume }, LOAD_TIMEOUT_MS)
+    var mine = (loadPromise = send("load", { volume: volume }, LOAD_TIMEOUT_MS)
       .then(function () {
         return null;
       })
       .catch(function (e) {
+        if (loadPromise !== mine) throw e; // frame was reset meanwhile: not an error state
         loadPromise = null; // the sandbox allows a retry
         setStatus({ state: "error", error: text(e && e.message) || "No se pudo iniciar el audio" });
         throw e;
-      });
+      }));
     return loadPromise;
   }
 
@@ -324,9 +338,21 @@
     onceListener = cb;
   }
 
+  /**
+   * Throw the sandbox away (a score may have left listeners, timers or audio
+   * contexts behind). The next play creates a fresh one. Never creates it.
+   */
+  function reset() {
+    destroyFrame();
+    layerErrors = Object.create(null);
+    onceErrors = Object.create(null);
+    setStatus({ state: "idle", error: "", suspended: false });
+    emit();
+  }
+
   /** Stop everything. Never creates the sandbox. */
   function stop() {
-    onceErrors = {};
+    onceErrors = Object.create(null);
     if (!frame) return Promise.resolve();
     return send("stop").catch(function () {});
   }
@@ -367,6 +393,7 @@
     clearOnce: clearOnce,
     setOnceListener: setOnceListener,
     stop: stop,
+    reset: reset,
     setVolume: setVolume,
     getVolume: getVolume,
     validate: validate,

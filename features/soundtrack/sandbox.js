@@ -39,6 +39,7 @@
   var ONCE_TAIL_MS = 400;
   var MAX_ELAPSED_S = 6 * 3600;
   var MAX_TEXT = 300;
+  var EVAL_TIMEOUT_MS = 5000; // a score that never finishes counts as an error
 
   var scriptPromise = null;
   var initPromise = null;
@@ -277,7 +278,17 @@
     try {
       var out = strudel.transpiler(code, { id: "abn-soundtrack" });
       var run = Function('"use strict";return ((async ()=>{' + out.output + "})())");
-      pattern = await run();
+      var timer = null;
+      var timeout = new Promise(function (_resolve, reject) {
+        timer = setTimeout(function () {
+          reject(new Error("La partitura tardó demasiado en evaluarse"));
+        }, EVAL_TIMEOUT_MS);
+      });
+      try {
+        pattern = await Promise.race([run(), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
     } finally {
       names.forEach(function (n) {
         if (saved[n]) Object.defineProperty(global, n, saved[n]);
