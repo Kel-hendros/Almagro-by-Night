@@ -39,6 +39,11 @@
     system: { label: "Sistema", icon: "info", cssClass: "notif-card--system" },
     muestra: { label: "Muestra", icon: "eye", cssClass: "notif-card--muestra" },
     sms: { label: "SMS", icon: "smartphone", cssClass: "notif-card--sms" },
+    soundtrack: {
+      label: "Banda de sonido",
+      icon: "music",
+      cssClass: "notif-card--soundtrack",
+    },
   };
 
   var FILTER_CHIPS = [
@@ -199,6 +204,17 @@
             revelationId: notif.metadata.revelationId,
             chronicleId: notif.chronicle_id,
           });
+        }
+      });
+    }
+
+    // Tap action for soundtrack: open the sidebar band selector
+    if (notif.type === "soundtrack" && notif.chronicle_id) {
+      card.classList.add("notif-card--clickable");
+      card.addEventListener("click", function () {
+        if (global.ABNSoundtrack?.sidebarPlayer) {
+          if (ns.controller) ns.controller.closeDrawer();
+          global.ABNSoundtrack.sidebarPlayer.openForChronicle(notif.chronicle_id);
         }
       });
     }
@@ -609,6 +625,18 @@
             revelationId: notif.metadata.revelationId,
             chronicleId: notif.chronicle_id,
           });
+        }
+        dismissToast(toast);
+      });
+    }
+
+    // Click action for soundtrack: open the sidebar band selector
+    if (notif.type === "soundtrack" && notif.chronicle_id) {
+      toast.classList.add("notif-toast--clickable");
+      toast.addEventListener("click", function (e) {
+        if (e.target.closest(".notif-toast-close")) return;
+        if (global.ABNSoundtrack?.sidebarPlayer) {
+          global.ABNSoundtrack.sidebarPlayer.openForChronicle(notif.chronicle_id);
         }
         dismissToast(toast);
       });

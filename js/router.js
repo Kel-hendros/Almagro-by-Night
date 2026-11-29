@@ -338,6 +338,15 @@ async function updateSidebar() {
         window.ABNNotifications.controller.connect();
       }
     }
+    // Soundtrack — global band player, connects with the session
+    const liSoundtrack = document.getElementById("menu-soundtrack");
+    if (liSoundtrack) {
+      liSoundtrack.classList.remove("hidden");
+      if (window.ABNSoundtrack?.controller) {
+        window.ABNSoundtrack.sidebarPlayer?.init();
+        window.ABNSoundtrack.controller.connect();
+      }
+    }
     // Admin-only dashboard
     const liDashboard = document.getElementById("menu-dashboard");
     if (liDashboard) {
@@ -363,6 +372,11 @@ async function updateSidebar() {
     document.getElementById("menu-dashboard")?.classList.add("hidden");
     if (window.ABNNotifications?.controller) {
       window.ABNNotifications.controller.disconnect();
+    }
+    document.getElementById("menu-soundtrack")?.classList.add("hidden");
+    if (window.ABNSoundtrack?.controller) {
+      window.ABNSoundtrack.controller.disconnect();
+      window.ABNSoundtrack.sidebarPlayer?.destroy();
     }
   }
 }

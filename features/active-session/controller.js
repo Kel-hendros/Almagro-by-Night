@@ -341,6 +341,11 @@
     handleEncounterState(null);
     bindUIActions();
 
+    global.ABNSoundtrack?.narratorPanel?.mount(
+      document.getElementById("as-soundtrack-panel"),
+      { chronicleId: state.chronicleId },
+    );
+
     await reconnectEncounterBridge();
     state.encountersChannel = service().subscribeSessionEncounters({
       chronicleId: state.chronicleId,
@@ -351,6 +356,8 @@
   }
 
   function destroyPage() {
+    // Panel only: the band itself keeps playing (global ABNSoundtrack engine).
+    global.ABNSoundtrack?.narratorPanel?.destroy();
     state.encounterBridge?.destroy?.();
     state.encounterBridge = null;
     service().unsubscribeChannel(state.encountersChannel);

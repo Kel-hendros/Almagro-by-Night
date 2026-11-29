@@ -1,0 +1,254 @@
+/* ── Soundtrack: sidebar item, popover, narrator panel ── */
+
+/* Indicator dot */
+.soundtrack-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: transparent;
+}
+
+.soundtrack-dot.is-joined {
+  background: var(--theme-success);
+}
+
+.soundtrack-dot.is-alert {
+  background: var(--theme-danger);
+  animation: soundtrack-blink 1s ease-in-out infinite;
+}
+
+@keyframes soundtrack-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soundtrack-dot.is-alert {
+    animation: none;
+  }
+}
+
+/* Sidebar item */
+#menu-soundtrack > a {
+  position: relative;
+}
+
+#menu-soundtrack.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#menu-soundtrack.is-disabled > a {
+  cursor: not-allowed;
+}
+
+.soundtrack-count {
+  font-size: 0.8rem;
+  color: var(--theme-text-secondary);
+}
+
+/* Keep the alert visible when the sidebar is collapsed */
+.sidebar.sidebar-slim-mode .nav li > a > .soundtrack-dot {
+  display: block !important;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+}
+
+/* Popover */
+.soundtrack-popover {
+  position: fixed;
+  left: calc(var(--sidebar-width-expanded) + 8px);
+  top: 96px;
+  z-index: 1250;
+  width: 260px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--theme-border-divider);
+  border-radius: 12px;
+  background: var(--theme-bg-surface);
+  color: var(--theme-text-primary);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+}
+
+.soundtrack-popover.hidden {
+  display: none;
+}
+
+.soundtrack-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.soundtrack-source {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.soundtrack-band-count {
+  border: 1px solid var(--theme-border-divider);
+  border-radius: 999px;
+  background: var(--theme-bg-elevated);
+  color: var(--theme-text-primary);
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.soundtrack-band-count.hidden,
+.soundtrack-band-list.hidden {
+  display: none;
+}
+
+.soundtrack-band-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.soundtrack-band-item {
+  text-align: left;
+  padding: 6px 10px;
+  border: 1px solid var(--theme-border-divider);
+  border-radius: 8px;
+  background: var(--theme-bg-elevated);
+  color: var(--theme-text-primary);
+  cursor: pointer;
+}
+
+.soundtrack-band-item.is-active {
+  border-color: var(--theme-accent);
+}
+
+.soundtrack-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.soundtrack-join {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.soundtrack-join svg {
+  width: 16px;
+  height: 16px;
+}
+
+.soundtrack-volume {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--theme-text-secondary);
+}
+
+.soundtrack-volume svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.soundtrack-volume input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--theme-accent);
+}
+
+/* Narrator panel (Active Session) */
+.as-soundtrack {
+  border: 1px solid var(--theme-border-divider);
+  background: var(--theme-bg-surface);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.soundtrack-np-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.soundtrack-np-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.soundtrack-np-controls.hidden {
+  display: none;
+}
+
+.soundtrack-np-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--theme-text-secondary);
+}
+
+.soundtrack-np-field input[type="range"] {
+  flex: 1;
+  accent-color: var(--theme-accent);
+}
+
+.soundtrack-np-value {
+  min-width: 2ch;
+  text-align: right;
+  color: var(--theme-text-primary);
+}
+
+.soundtrack-np-select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--theme-border-divider);
+  border-radius: 8px;
+  background: var(--theme-bg-elevated);
+  color: var(--theme-text-primary);
+}
+
+.soundtrack-np-players {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.soundtrack-np-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.soundtrack-np-player-name {
+  font-weight: 600;
+}
+
+.soundtrack-np-player-info {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--theme-text-secondary);
+}
+
+.soundtrack-np-player .soundtrack-np-select {
+  flex: 0 0 auto;
+}
+
+/* Notification card/toast accents */
+.notif-card--soundtrack .notif-card-icon,
+.notif-toast--soundtrack .notif-toast-icon {
+  color: var(--theme-accent);
+}
