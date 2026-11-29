@@ -36,7 +36,7 @@
     if (!root) return {};
 
     const intro = el("p", "oc-intro");
-    intro.append(el("strong", "", clientName), " quiere acceder a tu cuenta de Almagro by Night.");
+    intro.append(el("strong", "", clientName), " quiere acceder a tu cuenta de Buenos Aires by Night.");
 
     const details = el("dl", "oc-details");
     details.append(el("dt", "", "Aplicación"), el("dd", "", clientName));
@@ -55,7 +55,7 @@
       el(
         "p",
         "muted oc-note",
-        "La aplicación que autorices podrá actuar con los mismos permisos que tu cuenta en Almagro by Night. Rechazá si no la reconocés.",
+        "La aplicación que autorices podrá actuar con los mismos permisos que tu cuenta en Buenos Aires by Night. Rechazá si no la reconocés.",
       ),
     );
 

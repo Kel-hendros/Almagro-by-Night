@@ -18,7 +18,7 @@ export function registerChronicleTools(server: McpServer, { supabase, userId }: 
     },
     async () => {
       const playerId = await getMyPlayerId(supabase, userId);
-      if (!playerId) return fail("No se encontró tu perfil de jugador en Almagro by Night.");
+      if (!playerId) return fail("No se encontró tu perfil de jugador en Buenos Aires by Night.");
 
       const [participations, owned] = await Promise.all([
         supabase

@@ -1,4 +1,4 @@
-// Servidor MCP de Almagro by Night.
+// Servidor MCP de Buenos Aires by Night.
 // Cada usuario entra con su propia cuenta (OAuth 2.1 de Supabase Auth); todas las consultas
 // usan el cliente de Supabase construido con el token de ese usuario, así que rige RLS.
 // Nunca se usa la service-role key.
@@ -27,7 +27,7 @@ Deno.serve(
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(
         () => {
-          const server = new McpServer({ name: "almagro-by-night", version: "0.1.0" });
+          const server = new McpServer({ name: "buenos-aires-by-night", version: "0.1.0" });
           registerChronicleTools(server, toolCtx);
           registerCharacterTools(server, toolCtx);
           registerDocumentTools(server, toolCtx);
