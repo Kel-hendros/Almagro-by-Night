@@ -6,3 +6,20 @@
 # (OAuth Protected Resource Metadata).
 [functions.mcp]
 verify_jwt = false
+
+# Estas funciones validan al usuario por su cuenta (auth.getUser) antes de cualquier
+# acceso privilegiado, así que no dependen de la verificación del gateway.
+[functions.publish-recap-share]
+verify_jwt = false
+
+[functions.delete-chronicle-storage-item]
+verify_jwt = false
+
+[functions.enforce-muestra-cap]
+verify_jwt = false
+
+[functions.cleanup-orphan-revelation-blobs]
+verify_jwt = false
+
+[functions.delete-archived-encounter]
+verify_jwt = false

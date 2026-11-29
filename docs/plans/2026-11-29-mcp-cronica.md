@@ -103,10 +103,33 @@ confirmación.
 2. Activar registro dinámico de clientes (para que Claude se registre solo).
 3. Poner la dirección de la pantalla de autorización (`…/#oauth-consent` o la forma que pida el panel).
 4. Publicar la función `mcp`.
-5. Verificar que el proyecto use claves de firma JWT asimétricas (ES256/RS256): con el secreto heredado (legacy),
-   toda llamada al MCP devuelve 401.
+5. Cambiar la firma de las sesiones a claves asimétricas (ES256/RS256): con el secreto heredado (legacy), toda
+   llamada al MCP devuelve 401. Ver la sección "Cambio de firma de sesiones" más abajo.
 
 Ninguno de estos pasos se hace sin el OK explícito de Gabriel.
+
+## Cambio de firma de sesiones
+
+**Por qué.** El MCP solo funciona si el proyecto firma las sesiones con claves asimétricas. Pero Supabase avisa que,
+tras rotar las claves, las Edge Functions que tienen activada la verificación de JWT en el gateway pueden rechazar los
+tokens de los usuarios. Por eso esa verificación se apaga en las funciones afectadas y cada una comprueba por su
+cuenta quién llama.
+
+**Qué se cambió.**
+- `publish-recap-share` antes leía el usuario del token sin comprobar su firma (confiaba en el gateway). Ahora lo
+  verifica con el servidor de autenticación (`auth.getUser`), igual que las demás, y toma el usuario de ahí.
+- `delete-chronicle-storage-item`, `enforce-muestra-cap`, `cleanup-orphan-revelation-blobs` y
+  `delete-archived-encounter` ya verificaban al usuario con `auth.getUser` antes de tocar nada con permisos
+  privilegiados; no necesitaron cambios.
+- `supabase/config.toml`: `verify_jwt = false` para esas cinco funciones. `public-recap-share` ya era pública.
+
+**Orden seguro.**
+1. Publicar las funciones corregidas con la verificación del gateway apagada.
+2. Comprobar que la app sigue funcionando (compartir un resumen, borrar un elemento archivado, etc.).
+3. "Rotate keys" en el panel de Supabase.
+4. Volver a comprobar la app.
+
+No revocar el secreto heredado (legacy): la clave pública de la app en `js/supabase.js` está firmada con él.
 
 ## Fuera de alcance
 
