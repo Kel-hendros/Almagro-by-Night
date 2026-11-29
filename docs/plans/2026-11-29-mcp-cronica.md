@@ -124,12 +124,17 @@ cuenta quién llama.
 - `supabase/config.toml`: `verify_jwt = false` para esas cinco funciones. `public-recap-share` ya era pública.
 
 **Orden seguro.**
-1. Publicar las funciones corregidas con la verificación del gateway apagada.
-2. Comprobar que la app sigue funcionando (compartir un resumen, borrar un elemento archivado, etc.).
+1. Publicar cada función POR NOMBRE, con la verificación del gateway apagada: `publish-recap-share`,
+   `delete-chronicle-storage-item`, `enforce-muestra-cap`, `cleanup-orphan-revelation-blobs`,
+   `delete-archived-encounter` y `mcp` (`public-recap-share` no necesita republicarse).
+2. Comprobar que la app sigue funcionando (compartir un resumen, borrar un elemento archivado, etc.) y abrir un enlace
+   de resumen compartido en una ventana privada (sin sesión) para ver que carga.
 3. "Rotate keys" en el panel de Supabase.
-4. Volver a comprobar la app.
+4. Volver a comprobar la app, incluido abrir un enlace de resumen compartido en una ventana privada (sin sesión) para
+   ver que carga.
 
-No revocar el secreto heredado (legacy): la clave pública de la app en `js/supabase.js` está firmada con él.
+No revocar el secreto heredado (legacy): la clave pública de la app en `js/supabase.js` está firmada con él, y la clave
+de servicio que usan las funciones del servidor también, así que revocarlo las rompería a ellas también.
 
 ## Fuera de alcance
 

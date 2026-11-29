@@ -23,3 +23,8 @@ verify_jwt = false
 
 [functions.delete-archived-encounter]
 verify_jwt = false
+
+# Pública a propósito: los enlaces compartidos de resúmenes y las vistas previas
+# de enlaces llegan sin sesión, así que el gateway no debe exigir JWT.
+[functions.public-recap-share]
+verify_jwt = false
