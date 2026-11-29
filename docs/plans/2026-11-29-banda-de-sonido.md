@@ -1,172 +1,324 @@
-# Banda de sonido en vivo (Strudel) — Plan v1
+# Banda de sonido en vivo (Strudel) — Plan v3
 
-**Fecha:** 2026-11-29
-**Rama:** `feature/banda-de-sonido` (desde `main`)
-**Estado:** aprobado por el usuario para implementar
+**Fecha:** 2026-11-29 (tercera versión: playlist, efectos y yeites)
+**Rama:** `feature/banda-de-sonido` (base `main`). Ya contiene la v1; este plan la rehace encima.
+**Estado:** borrador para aprobar por el usuario
 
 ## Objetivo
 
-El Narrador lanza una **banda de sonido** desde Sesión Activa y suena en el navegador de cada
-jugador que se sume. No se comparten archivos de audio: viaja solo un estado chico ("qué pieza,
-qué tensión") y cada navegador genera el sonido con [Strudel](https://codeberg.org/uzu/strudel).
+Los narradores de una crónica musicalizan la partida desde Sesión Activa y suena en el navegador
+de cada jugador que se sume. El audio no viaja: viaja el código de las partituras y cada navegador
+lo toca con [Strudel](https://codeberg.org/uzu/strudel).
 
-El Narrador ve qué está escuchando cada jugador y puede sumarle a uno solo una capa personal
-(susurros, latidos) encima de la música general.
+## Cómo lo usa el narrador
+
+**Antes de la partida.** Carga partituras en el repositorio de la crónica (subiendo un archivo o
+pegando el código) y marca cuáles van "en la partida". Eso arma la playlist y las dos botoneras.
+
+**Durante la partida.** En Sesión Activa tiene siempre a la vista:
+
+| | Música | Efectos | Yeites |
+|---|---|---|---|
+| Se muestra como | Playlist ordenada | Botonera | Botonera aparte |
+| Convivencia | Una sola a la vez: la nueva pisa a la anterior | Se suman a la música | Se suman a la música |
+| Click | Reproducir para todos | Suena una vez, para todos | Suena una vez, para todos |
+| Loop | Siempre | Botón de loop | Botón de loop |
+| Click derecho o "⋯" | Reproducir para un jugador | Una vez / loop, para un jugador | Una vez / loop, para un jugador |
+
+- La playlist **no avanza sola**: cada música queda en loop hasta que se elige otra.
+- **Música personal:** si a un jugador se le manda una música, le pisa la general y la conserva
+  aunque la general cambie, hasta que un narrador se la saca ("Volver a la música de todos").
+- Efectos y yeites se comportan igual; se separan porque se muestran distinto. Un yeite es un
+  motivo musical (tensión, hambre, el tema de un personaje o un clan).
+- Cada cosa que suena tiene su **volumen de mezcla**, visible mientras suena. Arranca al máximo.
+- Cada partitura suena **a su propio tempo**, tal como está escrita, sin importar con qué se mezcle.
+
+## Qué cambia respecto de la v1 implementada
+
+- El estado pasa del navegador del Narrador (Broadcast) a **la base, con RLS**.
+- Se eliminan `presets.js`, el dial de tensión, los broadcasts `soundtrack-state` /
+  `soundtrack-sync-request` / `soundtrack-personal`, el canal por jugador y la presencia del
+  narrador como fuente de verdad.
+- Se conservan: la feature global `features/soundtrack/` (`ABNSoundtrack`), la carga perezosa de
+  `@strudel/web@1.3.0`, el control de la barra lateral, `css/soundtrack.css`, `LICENSE`,
+  `README.md` y `sql/soundtrack_notifications.sql`.
 
 ## Decisiones tomadas
 
-- **Dentro de Almagro.** La crónica es la sala; participantes, login y rol ya existen.
-- **Juego remoto**: cada jugador escucha en su navegador.
-- **Web primero, sin recortes por móviles.**
-- **Sin tablas nuevas.** El estado en vivo viaja por Supabase Realtime (Broadcast + Presence),
-  como hoy las tiradas (`chronicle-rolls-<id>`).
-  Único cambio en la base: agregar el tipo de notificación `soundtrack` (ver "Notificación").
-- **Una banda por crónica.** Solo el Narrador de esa crónica la lanza, la controla y la termina.
-- **Licencia AGPL-3.0** para todo Almagro by Night (requisito de Strudel). Aprobado.
-- **Capa personal no secreta en v1**: viaja por un canal por jugador; un jugador curioso podría
-  verla en las herramientas del navegador. Canales privados quedan para v2.
-- **Código del motor en su propia carpeta** (`features/soundtrack/`), separable a futuro.
+- Dentro de Almagro; la crónica es la sala. Juego remoto. Web primero, sin recortes por móviles.
+- Licencia AGPL-3.0 para todo el repo (ya agregada).
+- Controlan la banda **todos los narradores** de la crónica (rol `narrator` o creador; helper
+  existente `is_narrator_or_chronicle_owner`). Un DJ de apoyo es otro narrador: ve y ajusta lo mismo.
+- Una banda por crónica y **una preparación por crónica** ("la partida"). Cuando se modelen las
+  Partidas se revisa (ahí también iría el registro de lo que se escuchó).
+- El repositorio es solo de narradores. Los jugadores no lo leen.
+- Sin LLM ni prompts. Sin vista previa de partituras sueltas (más adelante).
+- El nombre "Yeite" queda.
+- La notificación de lanzamiento es solo informativa.
 
-## Arquitectura
+## Modelo de datos
 
-### Feature global `features/soundtrack/`
+Migración nueva `sql/soundtracks.sql`, idempotente, RLS en todas las tablas. Usar los helpers
+existentes (`is_narrator_or_chronicle_owner`, `is_chronicle_participant`, `get_my_chronicle_ids`)
+y nunca auto-referenciar una tabla en su propia política.
 
-Patrón del proyecto (`index.js` + `controller.js` + `service.js` + `view.js`), namespace
-`ABNSoundtrack`. Feature **global sin ruta**, como `ABNNotifications`: se carga en `index.html`,
-se conecta desde `router.js` junto con las notificaciones al iniciar sesión y se desconecta al
-cerrarla. La música **sigue sonando al cambiar de pantalla**.
+### `chronicle_scores` — repositorio de partituras
 
-| Archivo | Responsabilidad |
-|---|---|
-| `features/soundtrack/index.js` | Bootstrap del namespace |
-| `features/soundtrack/engine.js` | Envuelve Strudel: carga perezosa, `initStrudel`, tocar/parar, volumen, combinar capas |
-| `features/soundtrack/presets.js` | Piezas y capas personales como funciones `(params) => código Strudel` |
-| `features/soundtrack/service.js` | Canales Realtime: Presence, broadcast del estado, sincronización al entrar tarde |
-| `features/soundtrack/controller.js` | Lógica del jugador: bandas disponibles, banda elegida, unirse/pausar |
-| `features/soundtrack/sidebar-player.js` | Vista del controlador de la barra lateral |
-| `features/soundtrack/narrator-panel.js` | Vista y lógica del panel del Narrador (montado en Sesión Activa) |
-| `css/soundtrack.css` | Estilos con variables del theme (sin estilos inline) |
+| Columna | Tipo | Nota |
+|---|---|---|
+| `id` | uuid PK | |
+| `chronicle_id` | uuid FK → chronicles, on delete cascade | |
+| `type` | text check in (`music`, `effect`, `yeite`) | |
+| `name` | text, 1–120 | |
+| `tags` | text[] default '{}' | formato del sistema de tags compartido |
+| `code` | text, hasta 100 000 caracteres | programa Strudel; la última expresión es el patrón |
+| `cycles` | numeric > 0, default 1 | cuánto dura "una vez" (solo efectos y yeites) |
+| `in_session` | boolean default false | está en la preparación de la partida |
+| `session_sort` | int default 0 | orden en la playlist / botonera |
+| `created_by` | uuid → players | |
+| `created_at`, `updated_at` | timestamptz | |
 
-### Strudel
+RLS: todo solo para narradores de la crónica. No se publica en Realtime.
 
-- `@strudel/web` desde CDN, **versión fijada**. La doc oficial muestra 1.0.3 pero la actual va por
-  1.2.x: verificar la última publicada en npm y fijar esa.
-- **Carga perezosa**: el script se agrega recién cuando el usuario toca "Unirse" (o cuando el
-  Narrador lanza la banda), para no sumar peso a toda la app.
-- Una sola evaluación por vez: capa general y personal se combinan con `stack(general, personal)`.
-  Cambiar de pieza, tensión o capa = re-evaluar ese stack.
-- Se permiten samples (CDN de Strudel) además de sintetizadores.
-- El Narrador también escucha la banda en su navegador (con su propio volumen).
+### `chronicle_soundtracks` — la banda de cada crónica
 
-### Mensajería (Supabase Realtime, sin tablas)
+| Columna | Tipo | Nota |
+|---|---|---|
+| `chronicle_id` | uuid PK, FK on delete cascade | una por crónica |
+| `live` | boolean default false | lanzada / terminada |
+| `playing` | boolean default true | pausa global |
+| `started_by`, `updated_by` | uuid → players | |
+| `started_at`, `updated_at` | timestamptz | |
 
-**Canal por crónica `soundtrack-<chronicleId>`.** Cada usuario logueado se suscribe al canal de
-**cada crónica en la que participa**, para saber cuáles tienen banda activa.
+RLS: SELECT participantes; INSERT/UPDATE narradores. No se borra: terminar es `live = false`.
 
-- **Presence = qué bandas están activas.** Cuando el Narrador lanza la banda, publica en Presence
-  `{ role: "narrator", live: true, chronicleName, startedAt }`. Mientras esa presencia exista, la
-  banda está activa. Si el Narrador la termina (o cierra la pestaña), la presencia desaparece y la
-  banda termina para todos. No se guarda nada en la base.
-- **Presence de los jugadores**: `{ playerId, name, role: "player", joined, volume, nowPlaying, personalLayer }`.
-  Solo publican presencia en el canal de la banda que tienen elegida. El panel del Narrador se arma
-  con esto.
-- *Broadcast* `soundtrack-state` (solo el Narrador): `{ seq, preset, tension, playing, sentAt }`.
-  `seq` creciente para descartar mensajes viejos.
-- *Broadcast* `soundtrack-sync-request`: lo emite un jugador al elegir una banda o al recargar.
-  El Narrador responde con el estado actual. Así funciona entrar tarde sin guardar nada.
+### `chronicle_soundtrack_layers` — lo que está sonando
 
-**Capa personal**: canal `soundtrack-<chronicleId>-p-<playerId>`, broadcast `soundtrack-personal`
-`{ seq, layer }`. El jugador se suscribe al suyo mientras está en esa banda.
+Una fila por cosa que suena.
 
-Si hay dos pestañas del Narrador con la banda lanzada, gana la de `startedAt` más reciente.
+| Columna | Tipo | Nota |
+|---|---|---|
+| `id` | uuid PK | |
+| `chronicle_id` | uuid FK on delete cascade | |
+| `type` | text (`music`, `effect`, `yeite`) | |
+| `target_player_id` | uuid null → players | null = para todos |
+| `score_id` | uuid null → chronicle_scores, on delete set null | |
+| `code` | text | copia del código al momento de reproducir |
+| `loop` | boolean | la música siempre `true`; `false` = suena una vez |
+| `cycles` | numeric | duración de "una vez" |
+| `volume` | numeric 0–1 default 1 | |
+| `started_at` | timestamptz default now() | |
+| `created_by` | uuid → players | |
+
+Índices únicos parciales (garantizan "una música a la vez"):
+- `(chronicle_id) where type = 'music' and target_player_id is null`
+- `(chronicle_id, target_player_id) where type = 'music' and target_player_id is not null`
+
+RLS:
+- SELECT: narrador de la crónica, **o** participante y (`target_player_id is null` o
+  `target_player_id` = mi player id). Así lo personal es secreto.
+- UPDATE (volumen) y DELETE (detener): narradores.
+- INSERT: solo vía RPC (abajo).
+
+La fila no guarda el nombre de la partitura (evita spoilers); los narradores lo resuelven por
+`score_id`.
+
+### RPC `soundtrack_play(p_chronicle_id, p_score_id, p_target_player_id, p_loop)`
+
+`security definer` con chequeo explícito de narrador. En una transacción:
+1. Verifica que quien llama es narrador de la crónica, que la banda está `live`, que la partitura
+   es de esa crónica y que el destinatario (si hay) participa de ella.
+2. Copia `type`, `code` y `cycles` desde `chronicle_scores`.
+3. Si es música: borra la música existente para ese mismo destino e inserta la nueva (siempre loop).
+   Si es efecto o yeite: inserta una fila con `loop = p_loop`.
+4. Borra filas de "una vez" (`loop = false`) con más de 2 minutos en esa crónica.
+5. Actualiza `updated_at`/`updated_by` de la banda. Devuelve la fila creada.
+
+Terminar la banda: `live = false` y borrar todas sus filas de capas (puede ser otra RPC
+`soundtrack_end`). Lanzar: upsert con `live = true`, `playing = true`, `started_*`.
+
+### Realtime
+
+- Agregar `chronicle_soundtracks` y `chronicle_soundtrack_layers` a la publicación
+  `supabase_realtime` (patrón idempotente de `sql/chronicle_notifications.sql`).
+- Un canal por usuario con `postgres_changes` sobre ambas tablas, sin filtro: RLS decide.
+- Carga inicial y al reconectar (`SUBSCRIBED`): `select` de bandas `live` y sus capas.
+  **Las filas de "una vez" solo se tocan cuando llegan como evento INSERT en vivo**; en una carga
+  inicial o reconexión se ignoran (si no, un jugador que entra tarde oiría efectos viejos).
+- Evento DELETE: solo trae el `id`; quitar esa capa si se tenía.
+
+### Presence
+
+Canal `soundtrack-<chronicleId>` solo para Presence: `{ playerId, name, listening, volume }`,
+mientras el usuario tiene esa banda elegida. Volver a `track` al reconectar. Falsificable solo
+sobre uno mismo.
 
 ### Notificación
 
-Al lanzar la banda, el Narrador dispara una notificación a todos los jugadores de la crónica con
-`ABNNotifications.controller.pushNotification` (tipo `soundtrack`, título tipo
-"🎵 El Narrador lanzó la banda de sonido de <crónica>").
+- `sql/soundtrack_notifications.sql` (ya existe) agrega el tipo `soundtrack`.
+- Al lanzar, antes de cargar audio: título "🎵 Banda de sonido", cuerpo "El Narrador comenzó una
+  banda de sonido para la crónica {nombre}. Unite desde la barra lateral izquierda, abajo de todo."
+- En `features/notifications/view.js`: ícono `music`, **sin acción al click** (quitar el
+  `openForChronicle` de la v1).
 
-- Requiere migración `sql/soundtrack_notifications.sql` que amplía el check
-  `chronicle_notifications_type_check` agregando `'soundtrack'`. Partir de la **lista vigente más
-  reciente** (ver `sql/chronicle_messages.sql` y `sql/muestra_notifications.sql`), no de la original.
-  La migración se aplica a mano en el SQL Editor de Supabase.
-- Renderizar el tipo en `features/notifications/view.js` si hace falta (ícono, click que abre el
-  selector de banda en la barra lateral).
+## Motor (`engine.js`)
 
-### Controlador de la barra lateral (todos los usuarios logueados)
+- `@strudel/web@1.3.0`, versión fija, carga perezosa. **Nunca cargar Strudel para parar.**
+- Separar "script cargado" de "init hecho": reintentar no agrega otro `<script>` ni repite
+  `initStrudel`. Si la carga falla o el `AudioContext` queda `suspended`, avisar en el control.
+- **Qué oye cada oyente** (lo calcula el controlador a partir de las filas que recibe):
+  - Música: su música personal si tiene; si no, la general.
+  - Más todos los efectos y yeites en loop para todos y para él.
+  - Más los "una vez" que lleguen en vivo, durante `cycles` ciclos y después se quitan solos.
+  - Si `playing = false`, silencio.
+- **Composición.** Todas las capas activas se combinan en un solo `stack(...)`, cada una con su
+  volumen.
+  - El código se escribe como en strudel.cc: la última expresión es el patrón; no requiere `return`.
+  - Cada capa se evalúa **por separado**, para detectar errores por capa y saltear la que falla
+    sin tumbar las demás. Ojo: el `evaluate()` global de Strudel **no lanza** ante errores de
+    sintaxis (los loguea y resuelve). Verificar contra el bundle 1.3.0 cómo obtener un Pattern
+    por capa (transpiler expuesto o `evaluate(code, false)`).
+  - **Tempo propio por capa.** Capturar el `setcps`/`setcpm` que ejecute cada partitura al
+    evaluarse y, con el reloj global fijo, aplicar a esa capa la proporción correspondiente
+    (`.fast(...)`). Una partitura sin tempo usa el de Strudel por defecto. Verificar la técnica
+    contra el bundle; si no se puede capturar, extraer el valor del código.
+  - **Arranque desde el comienzo.** Al empezar a sonar, una capa arranca desde su inicio (desfase
+    según el ciclo actual). Para quien se une tarde a una música o loop, usar `started_at` para
+    quedar aproximadamente alineado con los demás (mejor esfuerzo; no hace falta precisión).
+  - **"Una vez":** la capa entra desde su inicio y se quita al cumplir `cycles` ciclos a su tempo.
+- Cambiar volumen o sumar/quitar una capa re-evalúa el stack sin cortar lo que sigue sonando.
+- Cambio de música: fundido corto para evitar un corte seco (mejor esfuerzo; mínimo aceptable,
+  el fundido maestro de 250 ms de la v1).
+- Volumen local del oyente: ganancia maestra, como en la v1.
+- Errores por capa expuestos para mostrarlos en el panel.
 
-Un nuevo ítem en la barra lateral, junto a "Avisos".
+## Control de la barra lateral (todos los usuarios logueados)
 
-**Sin banda disponible:** todo el controlador grisado. Al pasar el mouse: "Cuando tu Narrador
-comience una banda de sonido, verás los controles acá."
+- **Sin banda:** grisado. Tooltip: "Cuando tu Narrador comience una banda de sonido, verás los
+  controles acá."
+- **Con banda:** nombre de la crónica (nunca nombres de partituras); punto **rojo titilando** si
+  no se unió, **verde** si escucha; `(n)` y desplegable si hay más de una; **Unirse**; **volumen**
+  local; **Pausar** (vuelve a rojo).
+- Elegir banda solo acepta bandas en vivo; nunca cortar la actual por una selección inválida.
+- Banda con `updated_at` de hace más de 12 h: se trata como no disponible.
+- Popover posicionado desde la posición real del ítem (barra expandida o colapsada), con
+  `max-width: calc(100vw - 16px)`. Pie con enlace "Código fuente" (cortesía AGPL).
+- `router.js`: capturar errores de `connect()`; si la carga inicial falla, no quedar "conectado"
+  sin datos.
 
-**Con banda disponible:**
+## Panel de los narradores (Sesión Activa)
 
-1. **Origen**: nombre de la crónica de la banda.
-2. **Indicador**:
-   - Punto **rojo titilando**: hay una banda a la que el jugador todavía no se unió. Es el "modo
-     alerta" que queda al lanzarse la banda.
-   - Punto **verde**: el jugador tocó "Unirse" y está escuchando.
-3. **Varias bandas a la vez**: junto al punto, `(n)` con la cantidad. Click abre un desplegable
-   para elegir cuál es la activa. Cambiar de banda deja la anterior y entra en la nueva.
-   Si hay una sola, se elige sola.
-4. **Unirse** (botón de play, obligatorio porque los navegadores exigen un click para sonar).
-5. **Volumen** local. No lo controla el Narrador.
-6. **Pausar** = desuscribirse del audio de esa banda. El punto vuelve a rojo titilando.
+Todo sale de la base: dos narradores ven lo mismo.
 
-Recordar la banda elegida en `localStorage` es solo comodidad (selección), nunca estado de la banda.
+**Cabecera**
+- **Lanzar banda** / **Terminar banda**. Si no se puede lanzar, mostrar el motivo.
+- **Pausa global**. **Silencio** (quita la música de todos).
+- **Escuchar**: hace lo mismo que "Unirse" en la barra lateral y refleja el mismo estado. El
+  narrador puede escuchar desde acá, desde la barra lateral, o no escuchar. Oye lo que va para todos.
 
-### Panel del Narrador (Sesión Activa)
+**Playlist (música en la partida)**
+- Lista ordenada por `session_sort`, con nombre y tags. La que suena para todos, resaltada.
+- Click: reproducir para todos. Click derecho o "⋯": "Reproducir para…" + lista de jugadores.
 
-- Botón **"Lanzar banda de sonido"** / **"Terminar banda"**. Una sola por crónica.
-- Selector de pieza, dial de **tensión** (0–100), reproducir/parar la música.
-- Lista de jugadores de la banda (desde Presence): unido o no, qué escucha, volumen.
-- Por jugador: selector de capa personal (ninguna / susurros / latidos).
-- El dial manda mensajes con throttle (~100 ms).
-- Si el Narrador sale de Sesión Activa, la banda **sigue** (el motor es global); el panel solo es el
-  control. Al volver, el panel muestra el estado actual.
+**Efectos** y **Yeites** (dos botoneras separadas, misma mecánica)
+- Click: una vez para todos. Botón de loop por ítem: lo enciende/apaga para todos.
+- Click derecho o "⋯": "Una vez para…" / "Loop para…" + lista de jugadores.
+- Un ítem con loop activo para todos se ve encendido.
 
-### Piezas v1
+**Sonando ahora**
+- La música general y cada loop para todos, con deslizador de volumen y botón de detener.
+- Deslizadores: aplican local al instante, escriben con throttle (~150 ms).
+- Si una capa falla al evaluarse en el navegador del narrador (cuando escucha), marcarla.
 
-Cada pieza es una función parametrizada por `tension` (0–1). A más tensión: más densidad y
-percusión, filtro más abierto, intervalos más disonantes, tempo algo más alto.
+**Jugadores** (uno por participante jugador)
+- Si está escuchando y su volumen (Presence).
+- **Qué música oye**, bien claro: "Música de todos: {nombre}" o, destacado, "Música distinta:
+  {nombre}" con botón "Volver a la música de todos".
+- Sus loops personales (efectos/yeites) con volumen y detener.
+- No redibujar la lista mientras un control suyo tiene foco.
 
-- **Elíseo**: pads elegantes, reverb larga.
-- **Investigación / Misterio**: drones graves, notas sueltas.
-- **Combate**: pulso y percusión marcada.
+## Repositorio de partituras
 
-Capas personales: **Susurros** (texturas agudas, irregulares) y **Latidos** (pulso grave que se
-acelera con la tensión).
+Accesible desde el panel ("Partituras"). Solo narradores.
 
-### Licencia
+- Lista con búsqueda, filtro por tipo y por tags. Reusar `features/shared/tags.js` y, si encaja
+  sin forzarlo, `features/shared/document-list.js` / `ABNShared.documentTypes`
+  (modelos: `document-types/objeto.js` + `object-screen.js`).
+- **Cargar partitura**: subir un archivo de texto (`.txt`, `.js`, `.strudel`; hasta 100 KB) o
+  pegar el código. Campos: tipo, nombre (por defecto el del archivo), tags, código y, para
+  efectos y yeites, "duración de una pasada (ciclos)".
+- Editar y borrar.
+- **"En la partida"**: interruptor por partitura. Las marcadas aparecen en la playlist o en su
+  botonera. Orden ajustable (subir/bajar).
+- Editar una partitura no cambia lo que ya está sonando (son copias).
+- Para probar: dejar las cinco piezas de la v1 como archivos en `features/soundtrack/examples/`,
+  reescritas sin `tension` (Elíseo, Investigación y Combate como música; Susurros y Latidos como
+  yeites). Sin botón ni carga automática.
 
-- `LICENSE` en la raíz con el texto completo de la AGPL-3.0 (de gnu.org).
-- Mencionar Strudel (AGPL-3.0, codeberg.org/uzu/strudel) en el README.
+## Limitaciones conocidas
 
-## Fuera de alcance (v1)
+- Presence es falsificable por un jugador sobre sí mismo.
+- Los jugadores pueden leer el código de lo que les llega (no los nombres).
+- La alineación entre oyentes es aproximada.
+- `supabase-js` sin versión fija en `index.html` (preexistente). Script de Strudel sin SRI.
 
-- Editor libre de partituras.
-- Guardar partituras propias en la base.
-- Capa personal secreta (canales privados).
-- MIDI, visuales, exportar audio.
+## Fuera de alcance
+
+- Modelo de Partidas y escenas; avance automático; registro de lo que se escuchó.
+- Efectos con archivos de audio reales (Strudel lo permite; más adelante).
+- Vista previa de partituras o capas sueltas.
+- Más controles por capa que el volumen.
+- LLM o prompts. Sintaxis `$:` de strudel.cc.
+
+## SQL a aplicar a mano
+
+1. `sql/soundtrack_notifications.sql`
+2. `sql/soundtracks.sql`
 
 ## Prueba manual
 
-Preparación: aplicar `sql/soundtrack_notifications.sql` en Supabase. Usar un Narrador y dos
-jugadores (navegadores o perfiles distintos) en la misma crónica; idealmente uno de los jugadores
-también en otra crónica.
+Preparación: aplicar las dos migraciones. Dos narradores (N1, N2) y dos jugadores (J1, J2) en la
+misma crónica, en navegadores o perfiles distintos.
 
-1. Sin banda: el controlador lateral aparece grisado; el tooltip explica qué va a pasar.
-2. Narrador lanza la banda en Sesión Activa: los jugadores reciben la notificación y el
-   controlador pasa a punto rojo titilando con el nombre de la crónica.
-3. Jugador toca Unirse: suena, el punto pasa a verde, el panel del Narrador lo muestra unido.
-4. Narrador cambia de pieza y mueve la tensión: cambia en todos, sin cortes bruscos.
-5. Jugador navega a su hoja de personaje: la música sigue.
-6. Jugador recarga: vuelve rojo titilando; al unirse retoma pieza y tensión actuales.
-7. Volumen local de un jugador: no afecta a los demás; el panel lo refleja.
-8. Jugador pausa: deja de sonar y vuelve a rojo titilando.
-9. Narrador asigna Latidos a un jugador: solo ese jugador lo oye.
-10. Segunda crónica con banda activa: aparece `(2)`; el desplegable permite cambiar de banda.
-11. Narrador termina la banda (o cierra la pestaña): se detiene en todos y el controlador vuelve a
-    grisado (o a la otra banda disponible).
-12. Cerrar sesión: se desconecta y deja de sonar.
+**Permisos (desde la consola del navegador con `window.supabase`)**
+1. J1 hace `select` de `chronicle_scores`: cero filas.
+2. J1 intenta `update` de `chronicle_soundtracks`, `insert` en `chronicle_soundtrack_layers` y
+   llamar a `soundtrack_play`: rechazado.
+3. Con una música personal para J2, J1 no la ve en `select` de `chronicle_soundtrack_layers`.
+4. Un usuario que no participa de la crónica no ve ni la banda ni las capas.
+
+**Repositorio y preparación**
+5. N1 carga una música subiendo un archivo de `examples/` (el nombre se completa solo) y un
+   yeite pegando el código, con duración de 2 ciclos. Les pone tags y las encuentra buscando.
+6. Edita una; borra otra. Un archivo de más de 100 KB o que no es texto se rechaza con mensaje.
+7. Marca varias "en la partida" y las ordena: aparecen en la playlist y en sus botoneras, en ese
+   orden. N2 ve lo mismo.
+
+**Banda**
+8. Sin banda: control lateral grisado con tooltip.
+9. N1 lanza: J1 y J2 reciben la notificación (sin acción al click) y ven el punto rojo.
+   Hasta que alguien toque Unirse, Strudel no se descarga (pestaña Red).
+10. N1 hace click en "Elíseo": J1 se une y suena; punto verde; el panel lo muestra escuchando.
+11. N1 hace click en "Combate": reemplaza a Elíseo para todos, con fundido. No avanza sola.
+12. Click en un efecto: suena una vez en todos y se corta solo. Con loop: queda sonando hasta
+    apagarlo. Lo mismo con un yeite.
+13. Un yeite a su tempo sobre una música a otro tempo: cada uno suena a su velocidad escrita.
+14. Click derecho en "Horror" → J2: solo J2 la oye y deja de oír la general. El panel lo muestra
+    como "Música distinta". N1 cambia la general: J2 sigue con Horror. "Volver a la música de
+    todos": J2 oye la general actual.
+15. Loop de un yeite solo para J1: solo J1 lo oye; aparece en su fila con volumen y detener.
+16. Volumen de la música y de un loop desde "Sonando ahora": cambia en todos sin cortes.
+17. N2 abre Sesión Activa: ve lo mismo; cambia la música; N1 lo ve. Los dos mueven volúmenes de
+    cosas distintas a la vez sin pisarse.
+18. N1 toca "Escuchar" en el panel: suena y la barra lateral pasa a verde; pausa desde la barra y
+    el panel lo refleja.
+19. J1 recarga y se une: oye la música y los loops actuales, y **no** los efectos de una vez
+    que ya pasaron.
+20. J2 se une tarde a la crónica (código de invitación) sin recargar: la banda le aparece.
+21. N1 cierra su pestaña: la banda sigue. Al volver, el panel muestra el estado.
+22. Pausa global y Silencio: se aplican a todos.
+23. Una partitura con código roto reproducida: lo demás sigue sonando; el panel la marca.
+24. Segunda crónica con banda en vivo: `(2)` y cambio de banda desde el desplegable.
+25. N1 termina la banda: se detiene en todos; control grisado. Cerrar sesión: deja de sonar y
+    Strudel no se descarga al salir.
+26. Barra lateral colapsada y ventana angosta: el popover queda junto al ítem y dentro de pantalla.
