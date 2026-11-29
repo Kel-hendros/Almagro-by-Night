@@ -227,6 +227,134 @@
         display: none;
     }
 
+    .settings-mcp-card {
+        margin-top: 1rem;
+    }
+
+    .settings-mcp-text {
+        margin: 0.5rem 0 0;
+        color: var(--color-text-primary);
+        font-size: 0.9rem;
+        line-height: 1.5;
+    }
+
+    .settings-mcp-examples {
+        margin: 0.6rem 0 0;
+        padding-left: 1.2rem;
+        color: var(--color-text-muted);
+        font-size: 0.82rem;
+        line-height: 1.5;
+    }
+
+    .settings-mcp-subtitle {
+        margin: 1.25rem 0 0;
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: var(--color-text-primary);
+    }
+
+    .settings-mcp-step-title {
+        margin: 0.9rem 0 0;
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--color-text-secondary);
+    }
+
+    .settings-mcp-steps {
+        margin: 0.4rem 0 0;
+        padding-left: 1.3rem;
+        color: var(--color-text-primary);
+        font-size: 0.9rem;
+        line-height: 1.5;
+    }
+
+    .settings-mcp-copybox {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin-top: 0.5rem;
+        padding: 0.5rem 0.6rem;
+        border: 1px solid var(--color-border-subtle);
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--color-bg-base) 40%, transparent);
+    }
+
+    .settings-mcp-copybox-value,
+    .settings-mcp-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .settings-mcp-copybox-value {
+        flex: 1;
+        min-width: 0;
+        font-size: 0.8rem;
+        line-height: 1.4;
+        color: var(--color-text-primary);
+        overflow-wrap: anywhere;
+        word-break: break-all;
+        user-select: all;
+    }
+
+    .settings-mcp-copybox-value--text {
+        font-family: inherit;
+        font-size: 0.88rem;
+        line-height: 1.5;
+        overflow-wrap: break-word;
+        word-break: normal;
+    }
+
+    .settings-mcp-copybox-value--pre {
+        margin: 0;
+        white-space: pre;
+        overflow-wrap: normal;
+        word-break: normal;
+        overflow-x: auto;
+    }
+
+    .settings-mcp-copy-btn {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border: 1px solid var(--color-text-muted);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--color-text-secondary);
+        font-size: 0.78rem;
+        cursor: pointer;
+    }
+
+    .settings-mcp-copy-btn:hover {
+        color: var(--color-accent);
+        border-color: var(--color-accent);
+    }
+
+    .settings-mcp-copy-btn .lucide {
+        width: 14px;
+        height: 14px;
+    }
+
+    .settings-mcp-code {
+        font-size: 0.85em;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--color-bg-base) 40%, transparent);
+        border: 1px solid var(--color-border-subtle);
+    }
+
+    .settings-mcp-label-inline {
+        font-weight: 600;
+        color: var(--color-text-secondary);
+    }
+
+    .settings-mcp-footer {
+        margin: 1.25rem 0 0;
+        color: var(--color-text-secondary);
+        font-size: 0.78rem;
+        line-height: 1.5;
+    }
+
     @media (max-width: 680px) {
         .settings-password-row {
             flex-direction: column;
@@ -288,12 +416,104 @@
             <p id="settings-storage-warning" class="settings-storage-warning"></p>
         </div>
     </div>
+
+    <div class="settings-card settings-mcp-card">
+        <span class="settings-label">Conectá tu asistente</span>
+        <p class="settings-mcp-text">Podés conectar Claude, u otro asistente compatible, a tu cuenta de Buenos Aires by Night. Así le preguntás cosas de tus crónicas mientras preparás la partida, sin abrir la app.</p>
+        <ul class="settings-mcp-examples">
+            <li>¿Cuándo es la próxima partida de Edad Oscura?</li>
+            <li>¿Cuántos puntos tiene mi personaje en Intimidación?</li>
+            <li>Armá el recuento de la sesión de anoche con estas notas.</li>
+        </ul>
+
+        <p class="settings-mcp-subtitle">Dirección para conectar</p>
+        <div class="settings-mcp-copybox">
+            <code id="settings-mcp-url" class="settings-mcp-copybox-value"></code>
+            <button type="button" class="settings-mcp-copy-btn" data-copy-source="settings-mcp-url" aria-label="Copiar dirección">
+                <i data-lucide="copy" aria-hidden="true"></i>
+                <span class="settings-mcp-copy-label" aria-live="polite">Copiar</span>
+            </button>
+        </div>
+
+        <p class="settings-mcp-subtitle">Cómo conectarlo</p>
+
+        <p class="settings-mcp-step-title">En Claude (web o app de escritorio):</p>
+        <ol class="settings-mcp-steps">
+            <li>Andá a Personalizar → Conectores y tocá el botón +.</li>
+            <li>Elegí agregar un conector personalizado, ponele un nombre (por ejemplo, «Buenos Aires by Night») y pegá la dirección.</li>
+            <li>Se abre una pantalla de Buenos Aires by Night: entrá con tu cuenta y tocá Autorizar.</li>
+        </ol>
+
+        <p class="settings-mcp-step-title">En Claude Code (terminal):</p>
+        <p class="settings-mcp-text">Pegale esto a Claude Code y él hace el resto:</p>
+        <div class="settings-mcp-copybox">
+            <div id="settings-mcp-command" class="settings-mcp-copybox-value settings-mcp-copybox-value--text"></div>
+            <button type="button" class="settings-mcp-copy-btn" data-copy-source="settings-mcp-command" aria-label="Copiar texto para Claude Code">
+                <i data-lucide="copy" aria-hidden="true"></i>
+                <span class="settings-mcp-copy-label" aria-live="polite">Copiar</span>
+            </button>
+        </div>
+
+        <p class="settings-mcp-text"><span class="settings-mcp-label-inline">Otros asistentes:</span> pegá esto en su configuración de MCP (en Cursor, por ejemplo, en el archivo <code class="settings-mcp-code">mcp.json</code>).</p>
+        <div class="settings-mcp-copybox">
+            <pre id="settings-mcp-config" class="settings-mcp-copybox-value settings-mcp-copybox-value--pre"></pre>
+            <button type="button" class="settings-mcp-copy-btn" data-copy-source="settings-mcp-config" aria-label="Copiar configuración">
+                <i data-lucide="copy" aria-hidden="true"></i>
+                <span class="settings-mcp-copy-label" aria-live="polite">Copiar</span>
+            </button>
+        </div>
+
+        <p class="settings-mcp-footer">El asistente actúa con tus mismos permisos: ve y hace solo lo que vos podés ver y hacer en cada crónica, según seas narrador o jugador. Por ahora puede leer crónicas, personajes, recuentos, notas, revelaciones y encuentros; crear notas; y, si sos narrador, crear recuentos y cambiar la fecha de la próxima partida. No puede borrar nada.</p>
+    </div>
 </div>
 
 <script>
     (async function initSettingsView() {
         let currentSession = null;
         let currentDisplayName = "-";
+
+        // Conectar asistente (MCP): dirección + botones de copiar
+        (function setupMcpCard() {
+            const base = (window.ABN_SUPABASE_URL || "https://queitmvjucbjoeodsgqk.supabase.co").replace(/\/+$/, "");
+            const mcpUrl = base + "/functions/v1/mcp";
+            const urlEl = document.getElementById("settings-mcp-url");
+            const cmdEl = document.getElementById("settings-mcp-command");
+            if (urlEl) urlEl.textContent = mcpUrl;
+            if (cmdEl) cmdEl.textContent = "Conectate al MCP de Buenos Aires by Night: corré claude mcp add --transport http babn " + mcpUrl + " y después guiame para autorizarlo con /mcp.";
+            const cfgEl = document.getElementById("settings-mcp-config");
+            if (cfgEl) cfgEl.textContent = JSON.stringify({ mcpServers: { "buenos-aires-by-night": { url: mcpUrl } } }, null, 2);
+
+            document.querySelectorAll(".settings-mcp-copy-btn").forEach((btn) => {
+                const source = document.getElementById(btn.dataset.copySource);
+                const label = btn.querySelector(".settings-mcp-copy-label");
+                let resetTimer = null;
+                btn.addEventListener("click", async () => {
+                    if (!source) return;
+                    try {
+                        await navigator.clipboard.writeText(source.textContent);
+                        if (label) label.textContent = "Copiado";
+                        clearTimeout(resetTimer);
+                        resetTimer = setTimeout(() => {
+                            if (label) label.textContent = "Copiar";
+                        }, 2000);
+                    } catch (err) {
+                        const range = document.createRange();
+                        range.selectNodeContents(source);
+                        const sel = window.getSelection();
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                        if (label) {
+                            const isMac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
+                            label.textContent = "Seleccionado, copialo con " + (isMac ? "Cmd+C" : "Ctrl+C");
+                            clearTimeout(resetTimer);
+                            resetTimer = setTimeout(() => {
+                                label.textContent = "Copiar";
+                            }, 3000);
+                        }
+                    }
+                });
+            });
+        })();
 
         const nameEl = document.getElementById("settings-user-name");
         const emailEl = document.getElementById("settings-user-email");

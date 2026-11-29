@@ -1,0 +1,30 @@
+# Configuración mínima de Supabase para las Edge Functions del repo.
+# Solo se declara lo que difiere del valor por defecto.
+
+# La función `mcp` valida el token del usuario por su cuenta (withSupabase),
+# y necesita responder sin JWT para que el asistente descubra cómo loguearse
+# (OAuth Protected Resource Metadata).
+[functions.mcp]
+verify_jwt = false
+
+# Estas funciones validan al usuario por su cuenta (auth.getUser) antes de cualquier
+# acceso privilegiado, así que no dependen de la verificación del gateway.
+[functions.publish-recap-share]
+verify_jwt = false
+
+[functions.delete-chronicle-storage-item]
+verify_jwt = false
+
+[functions.enforce-muestra-cap]
+verify_jwt = false
+
+[functions.cleanup-orphan-revelation-blobs]
+verify_jwt = false
+
+[functions.delete-archived-encounter]
+verify_jwt = false
+
+# Pública a propósito: los enlaces compartidos de resúmenes y las vistas previas
+# de enlaces llegan sin sesión, así que el gateway no debe exigir JWT.
+[functions.public-recap-share]
+verify_jwt = false

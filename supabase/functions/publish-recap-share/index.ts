@@ -56,18 +56,6 @@ function buildShareUrl(shareToken: string) {
   return `${baseUrl}/functions/v1/public-recap-share/${encodeURIComponent(shareToken)}`;
 }
 
-function decodeJwtPayload(token: string) {
-  const parts = String(token || "").split(".");
-  if (parts.length < 2) return null;
-  try {
-    const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padded = normalized + "=".repeat((4 - (normalized.length % 4 || 4)) % 4);
-    return JSON.parse(atob(padded));
-  } catch {
-    return null;
-  }
-}
-
 function getBearerToken(req: Request) {
   const header = String(req.headers.get("authorization") || "");
   if (!header.toLowerCase().startsWith("bearer ")) return "";
@@ -87,9 +75,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const bearerToken = getBearerToken(req);
-  const jwt = decodeJwtPayload(bearerToken);
-  const userId = String(jwt?.sub || "").trim();
-  if (!userId) {
+  if (!bearerToken) {
     return jsonResponse({ error: "unauthorized" }, 401);
   }
 
@@ -107,6 +93,15 @@ Deno.serve(async (req: Request) => {
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser(bearerToken);
+  const userId = String(user?.id || "").trim();
+  if (userError || !userId) {
+    return jsonResponse({ error: "unauthorized" }, 401);
+  }
 
   const { data: player, error: playerError } = await supabase
     .from("players")
