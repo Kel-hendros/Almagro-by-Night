@@ -24,6 +24,12 @@
  *                      "once-ended" | "once-failed", ... } (event)
  */
 (function initSoundtrackSandbox(global) {
+  // Refuse to work unless isolated: this file is a public static page. Run
+  // directly, or framed without the sandbox attribute, it would execute scores
+  // on the app's real origin. Only an opaque-origin frame (origin "null") that
+  // has a parent is the engine's iframe.
+  if (global.origin !== "null" || global.parent === global) return;
+
   var TAG = "soundtrack";
   var STRUDEL_URL = "https://unpkg.com/@strudel/web@1.3.0";
   var SAMPLES = "github:tidalcycles/dirt-samples";
