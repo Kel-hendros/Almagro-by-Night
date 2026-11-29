@@ -974,6 +974,8 @@ body.sb-bar-mounted .as-content {
 /* Scores repository modal */
 .sc-repo {
   width: min(100%, 760px);
+  /* Fixed height: the modal must not grow or shrink while switching views or filtering. */
+  height: 85vh;
   max-height: calc(100vh - 2rem);
   display: flex;
   flex-direction: column;
@@ -981,6 +983,7 @@ body.sb-bar-mounted .as-content {
 }
 
 .sc-repo-body {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1068,9 +1071,17 @@ body.sb-bar-mounted .as-content {
 }
 
 .sc-form {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* The code field takes the remaining height of the fixed-height modal. */
+.sc-field:has(> .sc-code) {
+  flex: 1 1 auto;
+  min-height: 8rem;
 }
 
 .sc-field {
@@ -1086,9 +1097,11 @@ body.sb-bar-mounted .as-content {
 }
 
 .sc-code {
+  flex: 1 1 auto;
+  min-height: 6rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85rem;
-  resize: vertical;
+  resize: none;
 }
 
 .sc-form-error {

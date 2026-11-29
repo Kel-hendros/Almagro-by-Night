@@ -20,7 +20,7 @@
 
   var TAG = "soundtrack";
   // Bump the version here, in sandbox.html and in index.html when soundtrack files change.
-  var SANDBOX_URL = "features/soundtrack/sandbox.html?v=20261130";
+  var SANDBOX_URL = "features/soundtrack/sandbox.html?v=20261130b";
   // The sandbox page is tiny (Strudel and samples load later, under LOAD_TIMEOUT_MS):
   // its handshake is near-instant, so a missing one means the frame is blocked.
   // Fail after 8 s instead of leaving the user 20 s without an answer.
