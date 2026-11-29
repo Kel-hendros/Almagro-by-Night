@@ -235,3 +235,41 @@ const { data, error } = await window.supabase
 // Each JS module exports an init function called after fragment loads
 window.initChronicles = async function() { /* ... */ };
 ```
+
+## DEVELOPMENT WORKFLOW
+
+Single source of truth for the model-switching workflow; `/go` only runs it. There is **no automated test suite** here
+(vanilla JS, no build step) — the user tests by hand, so there is no verifier step and no test gate. The gate is the
+auditor.
+
+Roles:
+
+- **Main session (Opus — you with the user):** discusses the change, writes the plan, coordinates. Does not write
+  product code (exception: docs and one-line trivial edits, which still go to the `auditor`).
+- **`implementer` (Sonnet subagent):** implements the approved plan and commits on the feature branch. Does the whole
+  request before handing back. Does **not** write automated tests.
+- **`auditor` (Fable subagent):** audits the whole branch diff against its base once, after the request is implemented
+  (and again after each fix round). Read-only. This is the quality gate.
+
+Steps:
+
+1. We discuss the change and agree on a plan. No code in this phase.
+2. When the user approves, save the plan to `docs/plans/<feature>.md` and give its absolute path (no `~`) to
+   `implementer` and `auditor`, with the feature branch and its base.
+3. The `implementer` completes the whole request (every task, each committed on the feature branch).
+4. When the whole request is done, call `auditor` once on the whole branch diff against its base, with the plan path.
+5. Show the user the implementer's summary (including what to test by hand) and the full audit report. Never summarize
+   or omit BLOCKER or MAJOR findings.
+6. If the verdict is BLOCK, propose how to proceed. With the user's approval, send the fixes to `implementer`, then run
+   `auditor` again, passing it its previous report so it confirms each finding as fixed or not. If the user said
+   "autónomo", run up to 3 fix-and-re-audit rounds without asking, then show every report.
+
+Rules:
+
+- Never push or merge without `VERDICT: APPROVE` from the auditor on the final state, and never without the user's
+  explicit OK. The user does the manual testing; the auditor's approval is the code gate, not a substitute for it.
+- The `implementer` may commit on the feature branch without asking for message approval; the audit is the gate.
+  Commits made in the main session are shown to the user before committing.
+- Branch from `main` unless told otherwise: `feature/<desc>`, `fix/<desc>`, `refactor/<desc>`, `chore/<desc>`.
+- Commits end with `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>` and use `git add -A`. Never push unless
+  explicitly told.
