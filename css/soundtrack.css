@@ -138,15 +138,35 @@
   gap: 10px;
 }
 
-.soundtrack-join {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* Speaker button: same component in the sidebar popover and the narrator bar */
+.btn-icon.soundtrack-listen {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
 }
 
-.soundtrack-join svg {
+.btn-icon.soundtrack-listen svg {
   width: 16px;
   height: 16px;
+}
+
+.soundtrack-listen.is-on {
+  border-color: var(--theme-accent);
+  color: var(--theme-accent);
+}
+
+.soundtrack-listen-on,
+.soundtrack-listen-off {
+  display: inline-flex;
+}
+
+.soundtrack-listen:not(.is-on) .soundtrack-listen-on,
+.soundtrack-listen.is-on .soundtrack-listen-off {
+  display: none;
+}
+
+.soundtrack-activate.hidden {
+  display: none;
 }
 
 .soundtrack-volume {
@@ -220,6 +240,7 @@
 
 .sb-notices {
   position: relative;
+  z-index: 1; /* above the dimming backdrop */
   width: min(860px, 100%);
   display: flex;
   flex-direction: column;
@@ -380,6 +401,11 @@
 .sa-audio button:focus-visible {
   outline: 2px solid var(--theme-text-primary);
   outline-offset: 2px;
+}
+
+/* Keep the end of the Active Session page reachable above the floating bar */
+body.sb-bar-mounted .as-content {
+  padding-bottom: 96px;
 }
 
 /* Open panel */
@@ -569,6 +595,31 @@
   padding: 2px 10px 4px;
   font-size: 0.8rem;
   color: var(--theme-danger);
+}
+
+/* Empty columns with a way out */
+.sb-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.sb-empty p {
+  margin: 0;
+}
+
+/* Secondary "end band" action, apart from the playback controls */
+.sb-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 16px;
+}
+
+.sb-end {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.75rem;
 }
 
 /* Mix strip */
@@ -933,4 +984,13 @@
   border: 1px solid var(--theme-border-divider);
   border-radius: 10px;
   background: var(--theme-bg-surface);
+}
+
+/* Roster card made by the soundtrack for a player without a character sheet */
+.as-card--minimal {
+  min-height: 0;
+}
+
+.as-roster-list.has-minimal > p.muted {
+  display: none;
 }

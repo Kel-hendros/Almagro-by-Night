@@ -6,7 +6,7 @@
  * this is only the surface.
  *
  * Closed: a compact bar (global play/pause, what everyone hears, listener
- * count, "Escuchar yo"). Open: it grows upward into a panel (playlist, effects,
+ * count, the speaker button shared with the players' sidebar control). Open: it grows upward into a panel (playlist, effects,
  * yeites, mix) over a dimmed page. Per-player audio is NOT here: it lives in
  * the roster cards (roster-audio.js), which reads from this module through
  * getContext().
@@ -135,7 +135,7 @@
       errorText = friendlyError(e);
     }
     if (lock) busy = false;
-    render(true);
+    render();
   }
 
   // ---- Rendering --------------------------------------------------------------
@@ -193,15 +193,12 @@
       '<div class="sb-mix-row' + cls + (err ? " has-error" : "") + '">' +
       '<span class="sb-mix-name">' + escapeHtml(name) + "</span>" +
       slider(layer, name) +
-      '<button type="button" class="btn-icon" data-action="stop-layer" data-layer="' +
-      escapeHtml(layer.id) + '" aria-label="Detener ' + escapeHtml(name) +
-      '"><i data-lucide="square"></i></button>' +
       (err ? '<span class="sb-error-text">⚠ ' + escapeHtml(err) + "</span>" : "") +
       "</div>"
     );
   }
 
-  function render(force) {
+  function render() {
     if (!root) return;
     // Only an active drag blocks re-rendering (it would replace the slider
     // under the pointer); the render is applied when the drag ends.
@@ -236,7 +233,7 @@
     else if (!view) reason = "Esta crónica no está disponible para la banda de sonido.";
     else if (snap.audioError && listening) reason = "Audio: " + snap.audioError;
     else if (listening && snap.suspended)
-      reason = "El navegador bloqueó el audio. Tocá «Escuchar yo» para activarlo.";
+      reason = "El navegador bloqueó el audio. Dejá de escuchar y volvé a unirte con el parlante para activarlo.";
 
     var generalMusic = layers.filter(function (l) {
       return l.type === "music" && !l.target_player_id;
@@ -301,17 +298,9 @@
       } else {
         html += '<span class="sb-spacer"></span>';
       }
-      html +=
-        '<button type="button" class="btn btn--secondary sb-btn" data-action="listen" aria-pressed="' +
-        (listening ? "true" : "false") + '"' + (busy ? " disabled" : "") + ">" +
-        (listening ? "Dejar de escuchar" : "Escuchar yo") + "</button>";
+      html += ns.listenButton.html(listening, busy);
       if (isOpen) {
-        html +=
-          '<button type="button" class="btn btn--secondary sb-btn" data-action="silence"' +
-          (disabled ? " disabled" : "") + ">Silencio</button>" +
-          '<button type="button" class="btn btn--secondary sb-btn" data-action="repo">Partituras</button>' +
-          '<button type="button" class="btn btn--danger sb-btn" data-action="end"' +
-          (busy ? " disabled" : "") + ">Terminar banda</button>";
+        html += '<button type="button" class="btn btn--secondary sb-btn" data-action="repo">Partituras</button>';
       }
       html +=
         '<button type="button" class="sb-toggle" data-action="toggle-open" aria-expanded="' +
@@ -327,6 +316,18 @@
     if (ns.rosterAudio) ns.rosterAudio.update();
   }
 
+  /** Empty column: says what is missing and opens the scores repository right there. */
+  function emptyState(what) {
+    var text = scores.length
+      ? "No hay " + what + " marcados «en la partida»."
+      : "Todavía no hay partituras en esta crónica.";
+    return (
+      '<div class="sb-empty"><p class="muted">' + escapeHtml(text) + "</p>" +
+      '<button type="button" class="btn btn--secondary" data-action="repo">' +
+      (scores.length ? "Elegir en Partituras" : "Abrir Partituras") + "</button></div>"
+    );
+  }
+
   function renderPanel(generalMusic, personalMusic, loopsAll, nowPlaying, errors, onceErrors, disabled) {
     var html = '<div class="sb-panel"><div class="sb-columns">';
 
@@ -334,7 +335,7 @@
     var music = sortedInSession("music");
     html += '<section class="sb-col sb-col--playlist"><h3 class="sb-col-title">Playlist</h3>';
     if (!music.length) {
-      html += '<p class="muted">No hay música en la partida. Marcala desde «Partituras».</p>';
+      html += emptyState("música marcada");
     } else {
       html += '<ol class="sb-playlist">';
       music.forEach(function (s) {
@@ -357,7 +358,7 @@
         html +=
           '<li class="sb-track' + (on ? " is-playing" : "") + (err ? " has-error" : "") + '">' +
           '<button type="button" class="sb-track-main" data-action="play-all" data-score="' +
-          escapeHtml(s.id) + '"' + (disabled ? " disabled" : "") + ">" +
+          escapeHtml(s.id) + '" aria-pressed="' + (on ? "true" : "false") + '"' + (disabled ? " disabled" : "") + ">" +
           '<i data-lucide="' + (on ? "volume-2" : "play") + '"></i>' +
           '<span class="sb-track-name">' + escapeHtml(s.name) + "</span>" + note +
           '<span class="sb-track-tags">' + itemTags(s) + "</span></button>" +
@@ -381,7 +382,7 @@
         '<section class="sb-col sb-col--' + board.cls + '"><h3 class="sb-col-title sb-col-title--' +
         board.cls + '">' + board.title + "</h3>";
       if (!items.length) {
-        html += '<p class="muted">Nada en la partida. Marcalos desde «Partituras».</p>';
+        html += emptyState(board.title.toLowerCase() + " marcados");
       } else {
         html += '<div class="sb-pads">';
         items.forEach(function (s) {
@@ -418,7 +419,10 @@
         html += mixRow(l, errors);
       });
     }
-    html += "</div></div></div>";
+    html += "</div></div>";
+    html +=
+      '<div class="sb-foot"><button type="button" class="btn btn--ghost sb-end" data-action="end"' +
+      (busy ? " disabled" : "") + ">Terminar banda</button></div></div>";
     return html;
   }
 
@@ -517,7 +521,7 @@
     if (isOpen === next) return;
     isOpen = next;
     closeMenu();
-    render(true);
+    render();
     // The old toggle was replaced by the render: keep keyboard focus on it.
     var toggle = root && root.querySelector('[data-action="toggle-open"]');
     if (toggle) toggle.focus({ preventScroll: true });
@@ -547,7 +551,6 @@
       var view = ns.controller.getBandView(cid);
       return run(function () { return ns.controller.setPlaying(cid, !(view && view.playing)); }, true);
     }
-    if (action === "silence") return run(function () { return ns.controller.silenceMusic(cid); }, true);
     if (action === "listen") {
       return run(function () { return ns.controller.toggleListen(cid); }, true);
     }
@@ -561,6 +564,17 @@
       });
     }
     if (action === "play-all") {
+      // Click on what sounds for everyone turns it off; music that only some
+      // player hears is not "on" for everyone, so it still plays for all.
+      var vm = ns.controller.getBandView(cid);
+      var general = vm
+        ? vm.layers.filter(function (l) {
+            return l.type === "music" && !l.target_player_id;
+          })[0]
+        : null;
+      if (general && general.score_id === scoreId) {
+        return run(function () { return ns.controller.stopLayer(general.id); });
+      }
       return run(function () { return ns.controller.play(cid, scoreId, { targetPlayerId: null }); });
     }
     if (action === "play-once") {
@@ -580,10 +594,6 @@
           ? ns.controller.stopLayer(existing.id)
           : ns.controller.play(cid, scoreId, { targetPlayerId: null, loop: true });
       });
-    }
-    if (action === "stop-layer") {
-      var layerId = btn.dataset.layer;
-      return run(function () { return ns.controller.stopLayer(layerId); });
     }
     if (action === "menu") {
       var score = scoreById(scoreId);
@@ -671,7 +681,11 @@
 
   function mount(opts) {
     destroy();
+    // The page may have been left while it was still initializing: without its
+    // roster there is nothing to attach to, so do not float over other screens.
+    if (!document.getElementById("as-roster-list")) return;
     chronicleId = opts.chronicleId;
+    document.body.classList.add("sb-bar-mounted");
     root = document.createElement("div");
     root.className = "sb-root";
     document.body.appendChild(root);
@@ -723,6 +737,7 @@
       root.remove();
     }
     handlers = {};
+    document.body.classList.remove("sb-bar-mounted");
     root = null;
     chronicleId = null;
     scores = [];

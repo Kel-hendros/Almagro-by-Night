@@ -363,7 +363,13 @@
     if (!band || !isAvailable(band)) return false;
     if (state.selectedId === chronicleId) return true;
     // Another chronicle: do not let the previous band's scores live on.
-    if (state.joined) ns.engine.reset();
+    if (state.joined) {
+      ns.engine.reset();
+      // Still inside the user's click: recreate the sandbox and unlock audio
+      // now, so one-shots of a silent band are not dropped (no frame to play in).
+      ns.engine.prime();
+      ns.engine.load().catch(function () {});
+    }
     state.selectedId = chronicleId;
     try {
       localStorage.setItem(LS_SELECTED, chronicleId);
@@ -804,17 +810,6 @@
     afterStateChange();
   }
 
-  async function silenceMusic(chronicleId) {
-    var band = requireNarrator(chronicleId);
-    // Silence removes the music for everyone; personal music stays.
-    await ns.service.deleteMusic(chronicleId, null);
-    Object.keys(band.layers).forEach(function (id) {
-      var l = band.layers[id];
-      if (l.type === "music" && !l.target_player_id) delete band.layers[id];
-    });
-    afterStateChange();
-  }
-
   /**
    * Play a score. opts: { targetPlayerId (null = everyone), loop }.
    * Music is always a loop and replaces the previous music of that target.
@@ -1001,7 +996,6 @@
     launchBand: launchBand,
     endBand: endBand,
     setPlaying: setPlaying,
-    silenceMusic: silenceMusic,
     play: play,
     stopLayer: stopLayer,
     stopPersonalMusic: stopPersonalMusic,

@@ -3,6 +3,10 @@
  * States: no band (greyed, tooltip) / band live not joined (red blinking dot)
  * / joined (green dot). Only the band's chronicle name is shown, never score
  * names. Rendering is incremental so the volume slider keeps focus.
+ *
+ * Joining = listening: a small speaker button (shared with the narrator bar
+ * through ns.listenButton) turns it on and off. Players never play/pause the
+ * band; only the narrator does.
  */
 (function initSoundtrackSidebarPlayer(global) {
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
@@ -17,7 +21,6 @@
   var listOpen = false;
   var unsubscribe = null;
   var els = {};
-  var joinIcon = "play";
   var retryHint = false;
   var docClickHandler = null;
   var docKeyHandler = null;
@@ -31,6 +34,33 @@
       .replace(/"/g, "&quot;");
   }
 
+  /**
+   * The speaker button shared by the narrator bar and this popover: the same
+   * markup and wording everywhere. Both icons are in the markup and the
+   * `is-on` class picks one, so the button can be updated without re-rendering.
+   */
+  var listenButton = {
+    html: function (listening, disabled, role) {
+      var label = listening ? "Dejar de escuchar" : "Unirse";
+      return (
+        '<button type="button" class="btn-icon soundtrack-listen' + (listening ? " is-on" : "") + '"' +
+        ' data-action="listen"' + (role ? ' data-role="' + role + '"' : "") +
+        ' aria-pressed="' + (listening ? "true" : "false") + '" aria-label="' + label +
+        '" title="' + label + '"' + (disabled ? " disabled" : "") + ">" +
+        '<span class="soundtrack-listen-on"><i data-lucide="volume-2"></i></span>' +
+        '<span class="soundtrack-listen-off"><i data-lucide="volume-x"></i></span></button>'
+      );
+    },
+    apply: function (el, listening, disabled) {
+      var label = listening ? "Dejar de escuchar" : "Unirse";
+      el.classList.toggle("is-on", !!listening);
+      el.setAttribute("aria-pressed", listening ? "true" : "false");
+      el.setAttribute("aria-label", label);
+      el.title = label;
+      el.disabled = !!disabled;
+    },
+  };
+
   function ensurePopover() {
     if (popoverEl) return;
     popoverEl = document.createElement("div");
@@ -43,35 +73,33 @@
       "</div>" +
       '<div class="soundtrack-band-list hidden" data-role="list"></div>' +
       '<div class="soundtrack-controls">' +
-      '<button type="button" class="btn btn--primary soundtrack-join" data-role="join">' +
-      '<span class="soundtrack-join-icon" data-role="join-icon"><i data-lucide="play"></i></span>' +
-      '<span data-role="join-label">Unirse</span></button>' +
+      listenButton.html(false, false, "join") +
       '<label class="soundtrack-volume"><i data-lucide="volume-2"></i>' +
       '<input type="range" min="0" max="100" step="1" data-role="volume" aria-label="Volumen"></label>' +
       "</div>" +
+      '<button type="button" class="btn btn--secondary soundtrack-activate hidden" data-role="activate">Activar audio</button>' +
       '<p class="soundtrack-message hidden" data-role="message" role="status"></p>' +
       '<div class="soundtrack-popover-foot">' +
       '<a href="' + SOURCE_URL + '" target="_blank" rel="noopener noreferrer">Código fuente</a>' +
       "</div>";
     document.body.appendChild(popoverEl);
-    ["dot", "source", "count", "list", "join", "join-icon", "join-label", "volume", "message"].forEach(
+    ["dot", "source", "count", "list", "join", "activate", "volume", "message"].forEach(
       function (r) {
         els[r] = popoverEl.querySelector('[data-role="' + r + '"]');
       },
     );
 
     els.join.addEventListener("click", function () {
-      var snap = ns.controller.getSnapshot();
-      if (snap.joined && snap.suspended) {
-        // Audio blocked by the browser: retry inside this click (user gesture).
-        ns.engine.resume().then(function (running) {
-          retryHint = !running;
-          render(ns.controller.getSnapshot());
-        });
-        return;
-      }
-      if (snap.joined) ns.controller.pause();
-      else ns.controller.join();
+      // toggleListen runs join() (engine.prime() included) synchronously, so the
+      // audio unlock stays inside this click.
+      ns.controller.toggleListen(ns.controller.getSnapshot().selectedId);
+    });
+    els.activate.addEventListener("click", function () {
+      // Audio blocked by the browser: retry inside this click (user gesture).
+      ns.engine.resume().then(function (running) {
+        retryHint = !running;
+        render(ns.controller.getSnapshot());
+      });
     });
     els.volume.addEventListener("input", function () {
       ns.controller.setVolume(Number(els.volume.value) / 100);
@@ -170,16 +198,8 @@
       })
       .join("");
 
-    var label = snap.joining ? "Cargando…" : snap.joined ? "Pausar" : "Unirse";
-    if (snap.joined && snap.suspended) label = "Activar audio";
-    els["join-label"].textContent = label;
-    els.join.disabled = !!snap.joining;
-    var iconName = snap.joined && !snap.suspended ? "pause" : "play";
-    if (joinIcon !== iconName) {
-      joinIcon = iconName;
-      els["join-icon"].innerHTML = '<i data-lucide="' + iconName + '"></i>';
-      if (global.lucide) global.lucide.createIcons({ nodes: [els["join-icon"]] });
-    }
+    listenButton.apply(els.join, snap.joined, !!snap.joining);
+    els.activate.classList.toggle("hidden", !(snap.joined && snap.suspended));
     var vol = String(Math.round(snap.volume * 100));
     if (els.volume.value !== vol && global.document.activeElement !== els.volume) {
       els.volume.value = vol;
@@ -187,7 +207,7 @@
 
     var msg = "";
     if (snap.audioError) {
-      msg = "No se pudo cargar el audio (" + snap.audioError + "). Tocá Unirse para reintentar.";
+      msg = "No se pudo cargar el audio (" + snap.audioError + "). Tocá el parlante para reintentar.";
     } else if (snap.suspended) {
       msg = retryHint
         ? "Tocá de nuevo para activar el audio. Si sigue bloqueado, usá el botón «Activar audio» de abajo a la izquierda."
@@ -236,12 +256,12 @@
     docClickHandler = docKeyHandler = resizeHandler = null;
     if (popoverEl) popoverEl.remove();
     popoverEl = null;
-    joinIcon = "play";
     retryHint = false;
     if (ns.engine) ns.engine.setFrameVisible(false);
     els = {};
   }
 
+  ns.listenButton = listenButton;
   ns.sidebarPlayer = {
     init: init,
     destroy: destroy,

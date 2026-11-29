@@ -38,7 +38,7 @@
   function focusKey() {
     var a = document.activeElement;
     if (!list || !a || !list.contains(a) || !a.dataset) return null;
-    if (!a.dataset.srAction) return null;
+    if (!a.dataset.srAction) return null; // buttons and the personal volume sliders
     return {
       action: a.dataset.srAction,
       player: a.dataset.player || "",
@@ -68,7 +68,7 @@
       '<span class="sa-layer-type">' +
       escapeHtml(layer.type === "music" ? "Música" : layer.type === "yeite" ? "Yeite" : "Efecto") +
       "</span>" +
-      '<input type="range" class="sp-slider" min="0" max="100" step="1" data-layer="' +
+      '<input type="range" class="sp-slider" min="0" max="100" step="1" data-sr-action="volume" data-layer="' +
       escapeHtml(layer.id) + '" value="' + Math.round(Number(layer.volume) * 100) +
       '" aria-label="Volumen de ' + escapeHtml(name) + '">' +
       '<button type="button" class="btn-icon" data-sr-action="stop-layer" data-layer="' +
@@ -154,6 +154,7 @@
     });
 
     if (!live) {
+      list.classList.remove("has-minimal");
       cardsFor(list).forEach(function (card) {
         var old = card.querySelector(".sa-audio");
         if (old) old.remove();
@@ -162,11 +163,17 @@
     } else {
       var presence = ns.controller.getPresence(ctx.chronicleId);
       var seen = {};
+      var isPlayer = {};
+      var minimal = 0;
+      ctx.players().forEach(function (p) {
+        isPlayer[p.playerId] = true;
+      });
       cardsFor(list).forEach(function (card) {
         seen[card.dataset.playerId] = true;
       });
       ctx.players().forEach(function (p) {
         if (seen[p.playerId]) return;
+        minimal++;
         var card = document.createElement("article");
         card.className = "as-card as-card--minimal sa-minimal";
         card.dataset.playerId = p.playerId;
@@ -174,8 +181,17 @@
           '<div class="as-card-body"><h3>' + escapeHtml(p.name) + "</h3></div>";
         list.appendChild(card);
       });
+      // The "no characters" hint is meaningless next to the minimal cards.
+      list.classList.toggle("has-minimal", minimal > 0);
       cardsFor(list).forEach(function (card) {
         var pid = card.dataset.playerId;
+        if (!isPlayer[pid]) {
+          // Narrators' own characters get no audio line (they are not a listener target here).
+          var stale = card.querySelector(".sa-audio");
+          if (stale) stale.remove();
+          card.classList.remove("has-audio", "has-audio-different");
+          return;
+        }
         var block = audioBlock(ctx, view, presence, pid);
         var host = card.querySelector(".sa-audio");
         if (!host) {
@@ -281,6 +297,7 @@
     document.removeEventListener("pointerup", onPointerEnd, true);
     document.removeEventListener("pointercancel", onPointerEnd, true);
     if (list) {
+      list.classList.remove("has-minimal");
       if (handlers.click) list.removeEventListener("click", handlers.click);
       if (handlers.input) list.removeEventListener("input", handlers.input);
       if (handlers.pointerdown) list.removeEventListener("pointerdown", handlers.pointerdown);

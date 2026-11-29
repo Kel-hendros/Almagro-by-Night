@@ -228,8 +228,13 @@ sobre uno mismo.
 - **Sin banda:** grisado. Tooltip: "Cuando tu Narrador comience una banda de sonido, verás los
   controles acá."
 - **Con banda:** nombre de la crónica (nunca nombres de partituras); punto **rojo titilando** si
-  no se unió, **verde** si escucha; `(n)` y desplegable si hay más de una; **Unirse**; **volumen**
-  local; **Pausar** (vuelve a rojo).
+  no se unió, **verde** si escucha; `(n)` y desplegable si hay más de una; un **botón de
+  parlante** (mismo componente y mismas palabras que en la barra del narrador: ícono `volume-2`
+  si escucha y `volume-x` si no; etiqueta y tooltip "Unirse" / "Dejar de escuchar";
+  `aria-pressed`) y el **volumen** local. Unirse = escuchar; el click sigue llamando a
+  `engine.prime()` de forma síncrona. Los jugadores **no** tienen play ni pausa: solo el narrador
+  controla la banda. Si el navegador bloquea el audio aparece "Activar audio" (y el aviso de
+  texto); dejar de escuchar vuelve el punto a rojo.
 - Elegir banda solo acepta bandas en vivo; nunca cortar la actual por una selección inválida.
 - Banda con `updated_at` de hace más de 12 h: se trata como no disponible.
 - Popover posicionado desde la posición real del ítem (barra expandida o colapsada), con
@@ -250,22 +255,30 @@ lanzar, se muestra el motivo encima.
 
 **Barra cerrada (banda en vivo):** pausa/reanudar global; nombre de la música para todos (o "Sin
 música"); un chip por loop sonando para todos (efectos con esquinas cuadradas, yeites redondeados
-y en ámbar); "n de m escuchando"; "Escuchar yo" (lo mismo que "Unirse" en la barra lateral, estado
-espejado); flecha para abrir.
+y en ámbar); "n de m escuchando"; el **parlante** chico (el mismo componente que en la barra
+lateral: unirse = escuchar, "Unirse" / "Dejar de escuchar"; no existe el texto "Escuchar yo");
+flecha para abrir. Play/pausa global es exclusivo de esta barra.
 
 **Barra abierta:** crece hacia arriba y la página queda atenuada. Se cierra con la flecha, con un
 click en la zona atenuada o con Escape; el foco no se pierde al abrir/cerrar. De arriba abajo:
 1. Tres columnas. **Playlist**: filas ordenadas por `session_sort`, la que suena para todos
    resaltada ("sonando"); una que suena solo para un jugador muestra "solo {jugador}" en ámbar.
-   Click: reproducir para todos. Click derecho o "⋯": "Reproducir para…" + jugadores.
+   Click: reproducir para todos; si ya es la que suena para todos, el click la **apaga** (queda
+   sin música). Una que suena solo para un jugador no cuenta como encendida: el click la
+   reproduce para todos. Click derecho o "⋯": "Reproducir para…" + jugadores.
    **Efectos** (esquinas cuadradas) y **Yeites** (redondeados): click = una vez para todos;
-   botón de loop por ítem (lo enciende/apaga para todos; encendido se ve "on"); click derecho o
+   botón de loop por ítem (lo enciende y lo apaga para todos con un click; encendido se ve "on");
+   click derecho o
    "⋯": "Una vez para…" / "Loop para…" + jugadores.
-2. **Mezcla**: un deslizador de volumen por cada cosa que suena para todos, con botón de detener.
-   Los deslizadores aplican local al instante y escriben con throttle (~150 ms). No se redibuja
+2. **Mezcla**: un deslizador de volumen por cada cosa que suena para todos (sin botones de
+   detener: cada cosa se apaga desde donde se enciende). Los deslizadores aplican local al instante y escriben con throttle (~150 ms). No se redibuja
    mientras se arrastra uno.
-3. La barra, que abierta suma "Silencio" (quita solo la música para todos; la música personal de
-   un jugador se mantiene), "Partituras" y "Terminar banda".
+3. La barra, que abierta suma "Partituras" y, apartado al pie, un botón chico y secundario
+   "Terminar banda" (con confirmación). No hay botón "Silencio".
+
+**Estados vacíos:** sin partituras en la crónica, o sin ninguna marcada "en la partida" para esa
+columna, se muestra un mensaje y un botón real ("Abrir Partituras" / "Elegir en Partituras") que
+abre el repositorio ahí mismo.
 
 Los errores de una capa (al evaluarse en el navegador del narrador cuando escucha) y de un
 "una vez" se muestran en la fila o el pad que falló.
@@ -276,14 +289,15 @@ unió) y lo que oye: la música de todos ("{nombre}") o, en ámbar, "Música dis
 sus loops personales ("+ {yeite} en loop"); "Sin audio: no se unió" si no se unió. Si oye algo
 distinto, la tarjeta se marca con borde ámbar y aparece "Volver a la de todos" (quita su música
 personal y sus loops personales). Un click en la línea despliega sus capas personales, cada una con
-volumen y detener (acá viven los volúmenes personales). No hay botón "mandar sonido" en la
+volumen y un botón de quitar (acá viven los volúmenes y se apagan las capas personales: no
+tienen otro lugar). Las tarjetas de narradores no reciben línea de audio. No hay botón "mandar sonido" en la
 tarjeta: enviar a un jugador sigue empezando en el "⋯" o click derecho de una fila o pad.
 - `features/active-session/service.js` (`getRosterSummary`) suma `playerId` a cada fila y
   `view.js` lo pone en `data-player-id` de la tarjeta.
 - `roster-audio.js` decora la lista después de cada render del roster (MutationObserver sobre
   los hijos directos de `#as-roster-list`) y en cada cambio de la banda (lo llama la barra). Los
   participantes con rol jugador sin tarjeta en el roster reciben una tarjeta mínima (nombre + línea
-  de audio). Sin banda en vivo no se agrega nada. Al salir de la página se quita todo lo agregado.
+  de audio; el aviso "No hay personajes vinculados" se oculta mientras haya tarjetas mínimas). Sin banda en vivo no se agrega nada. Al salir de la página se quita todo lo agregado.
 - No se redibuja la línea mientras se arrastra un deslizador personal.
 
 ## Repositorio de partituras
@@ -317,6 +331,11 @@ Accesible desde la barra ("Partituras"). Solo narradores.
   termina, cuenta como error de la partitura (no frena la cola de audio); un bucle síncrono
   infinito no se puede interrumpir desde dentro.
 - Los jugadores pueden leer el código de lo que les llega (no los nombres).
+- Si el narrador cambia de banda (o el motor se reinicia) estando unido, el navegador puede volver
+  a pedir "Activar audio".
+- Pausar globalmente corta las capas y los "una vez" en curso pero no reinicia el sandbox: una
+  partitura que dejó timers o listeners sigue viva hasta el próximo reinicio (cambio de banda o
+  salir de la banda).
 - La alineación entre oyentes es aproximada.
 - `supabase-js` sin versión fija en `index.html` (preexistente). Script de Strudel sin SRI.
 
@@ -367,17 +386,19 @@ misma crónica, en navegadores o perfiles distintos.
 14. Click derecho en "Horror" → J2: solo J2 la oye y deja de oír la general. En el roster, la tarjeta de J2 muestra
     "Música distinta: Horror" con borde ámbar. N1 cambia la general: J2 sigue con Horror. "Volver a la música de
     todos": J2 oye la general actual.
-15. Loop de un yeite solo para J1: solo J1 lo oye; aparece en la línea de audio de J1 en el roster; al desplegarla tiene volumen y detener.
+15. Loop de un yeite solo para J1: solo J1 lo oye; aparece en la línea de audio de J1 en el roster; al desplegarla tiene volumen y un botón para quitarlo.
 16. Volumen de la música y de un loop desde la "Mezcla" (barra abierta): cambia en todos sin cortes.
 17. N2 abre Sesión Activa: ve lo mismo; cambia la música; N1 lo ve. Los dos mueven volúmenes de
     cosas distintas a la vez sin pisarse.
-18. N1 toca "Escuchar yo" en la barra flotante: suena y la barra lateral pasa a verde; pausa desde
-    la barra lateral y la barra flotante lo refleja.
+18. N1 toca el parlante ("Unirse") en la barra flotante: suena y la barra lateral pasa a verde;
+    dejar de escuchar desde la barra lateral (parlante) y la barra flotante lo refleja. Mismo
+    ícono y mismas etiquetas en ambas. Los jugadores no tienen play/pausa en su control.
 19. J1 recarga y se une: oye la música y los loops actuales, y **no** los efectos de una vez
     que ya pasaron.
 20. J2 se une tarde a la crónica (código de invitación) sin recargar: la banda le aparece.
 21. N1 cierra su pestaña: la banda sigue. Al volver, la barra flotante muestra el estado.
-22. Pausa global y Silencio: se aplican a todos.
+22. Pausa global (solo en la barra del narrador): se aplica a todos. Click en la música que
+    suena para todos: queda sin música; click en un loop encendido: se apaga.
 23. Una partitura con código roto reproducida: lo demás sigue sonando; la fila o el pad la marca.
 24. Segunda crónica con banda en vivo: `(2)` y cambio de banda desde el desplegable.
 25. N1 termina la banda: se detiene en todos; control grisado. Cerrar sesión: deja de sonar y
@@ -392,12 +413,13 @@ misma crónica, en navegadores o perfiles distintos.
 28. Desbloqueo: en Chrome y en Safari (recién abierto, sin interacción previa) un jugador toca
     "Unirse" y el audio arranca con ese click. Si el navegador lo bloquea, el popover dice "Tocá de
     nuevo para activar el audio" y aparece el botón "Activar audio" del iframe, que lo arranca.
-29. Silencio: con música general y una música personal para J2, "Silencio" corta la general para
-    todos y J2 sigue oyendo la suya.
+29. Apagar la música general: con música general y una música personal para J2, un click en la
+    fila que suena corta la general para todos y J2 sigue oyendo la suya. Un click en una fila que
+    suena solo para J2 la reproduce para todos.
 30. Pausa global durante un efecto "una vez" en curso: se corta de inmediato; al reanudar, la
     música retoma alineada con quien no se movió (no desde el principio).
 31. Carga bloqueada (bloquear `unpkg.com` en la pestaña Red): el popover muestra el error de
-    audio, "Unirse" reintenta; al validar una partitura se informa que no se pudo validar.
+    audio, el parlante ("Unirse") reintenta; al validar una partitura se informa que no se pudo validar.
 32. Una crónica creada (o desarchivada) después de iniciar sesión: el narrador ve la barra de la
     banda sin recargar la página.
 33. Aislamiento del archivo: abrir `features/soundtrack/sandbox.html` directo en una pestaña, o
@@ -405,7 +427,7 @@ misma crónica, en navegadores o perfiles distintos.
     responde mensajes, no envía `hello`).
 34. Barra flotante: solo aparece en Sesión Activa y solo para narradores; sin banda, muestra
     "Lanzar banda de sonido" y "Partituras". Con banda: cerrada muestra pausa, nombre, chips,
-    "n de m escuchando" y "Escuchar yo". La flecha la abre; se cierra con la flecha, con un click
+    "n de m escuchando" y el parlante. La flecha la abre; se cierra con la flecha, con un click
     fuera o con Escape; el foco queda en la flecha. No tapa ni choca con la barra de encuentro de
     arriba, y al abrir un encuentro (embed) queda por debajo.
 35. Roster: cada tarjeta muestra su línea de audio y se actualiza sola (J1 se une/pausa, N1 manda
