@@ -611,16 +611,15 @@
       dateInput.addEventListener("change", async () => {
         const val = dateInput.value;
         const newDate = val ? new Date(val).toISOString() : null;
-        const { error } = await supabase
-          .from("chronicles")
-          .update({ next_session: newDate })
-          .eq("id", chronicleId);
+        const { error } = await supabase.rpc("set_chronicle_next_session", {
+          p_chronicle_id: chronicleId,
+          p_next_session: newDate,
+        });
         if (error) {
           console.error("Error saving next_session:", error);
+          return;
         }
-        if (!error) {
-          service()?.invalidateChronicleCaches?.(chronicleId);
-        }
+        service()?.invalidateChronicleCaches?.(chronicleId);
         chronicle.next_session = newDate;
         updateNextSessionDisplay();
       });

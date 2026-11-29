@@ -148,8 +148,8 @@ de servicio que usan las funciones del servidor también, así que revocarlo las
 - **Política de `character_sheets`:** hoy cualquier usuario logueado puede leer todas las hojas pegándole directo a la
   base, con o sin MCP. Arreglarlo es un cambio de SQL que hay que hacer con cuidado (las pantallas que listan personajes
   de otros dependen de esa lectura).
-- **`set_next_session` para narradores que no crearon la crónica:** hoy la base solo deja editar la crónica a su
-  creador. Si se quiere abrir a cualquier narrador, es otro cambio de SQL chico.
+- **`set_next_session` para narradores que no crearon la crónica:** resuelto con `sql/chronicle_next_session_rpc.sql`
+  (hay que aplicarlo antes de desplegar el cambio del MCP).
 - **Política de inserción de `chronicle_characters` (`cc_insert_narrator_or_owner`):** deja que el creador de una
   crónica vincule el personaje de otra persona a su crónica, algo que la app nunca hace. Hay que ajustarla para que solo
   el dueño del personaje pueda vincularlo, junto con la política de lectura de `character_sheets`. Es un cambio de SQL

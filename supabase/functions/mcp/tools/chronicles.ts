@@ -113,7 +113,7 @@ export function registerChronicleTools(server: McpServer, { supabase, userId }: 
     {
       title: "Cambiar la próxima partida",
       description:
-        "Cambia la fecha y hora de la próxima partida de una crónica (o la borra con null). Solo narradores; además hoy solo su creador puede editar la crónica. Pedí confirmación al usuario antes de usarla. La fecha va en formato ISO 8601 con zona horaria (ej. 2026-12-20T21:00:00-03:00).",
+        "Cambia la fecha y hora de la próxima partida de una crónica (o la borra con null). Solo narradores de la crónica (incluido su creador). Pedí confirmación al usuario antes de usarla. La fecha va en formato ISO 8601 con zona horaria (ej. 2026-12-20T21:00:00-03:00).",
       inputSchema: z.object({
         chronicle_id: uuid,
         next_session: z
@@ -131,25 +131,16 @@ export function registerChronicleTools(server: McpServer, { supabase, userId }: 
       const me = await getMyRole(supabase, userId, chronicle_id);
       if (!me.role) return fail(NOT_PARTICIPANT_MSG);
       if (me.role !== "narrator") return fail(NARRATOR_ONLY_MSG);
-      if (!me.isCreator) {
-        return fail(
-          "Solo el creador de la crónica puede cambiar la fecha de la próxima partida (así están configurados los permisos hoy). Pedile al creador que lo haga desde la app.",
-        );
-      }
-
       const value = next_session === null ? null : new Date(next_session).toISOString();
-      const { data, error } = await supabase
-        .from("chronicles")
-        .update({ next_session: value })
-        .eq("id", chronicle_id)
-        .select("id, name, next_session");
-      if (error) return dbFail("cambiar la próxima partida", error);
-      if (!data?.length) {
-        return fail(
-          "No tenés permiso para cambiar esto: solo el creador de la crónica puede editarla.",
-        );
+      const { data, error } = await supabase.rpc("set_chronicle_next_session", {
+        p_chronicle_id: chronicle_id,
+        p_next_session: value,
+      });
+      if (error) {
+        if (error.code === "42501") return fail(NARRATOR_ONLY_MSG);
+        return dbFail("cambiar la próxima partida", error);
       }
-      return ok({ id: data[0].id, nombre: data[0].name, proxima_partida: data[0].next_session });
+      return ok({ id: chronicle_id, proxima_partida: data });
     },
   );
 }
