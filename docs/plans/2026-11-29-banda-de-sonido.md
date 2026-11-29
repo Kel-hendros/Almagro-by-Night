@@ -30,7 +30,7 @@ pegando el código) y marca cuáles van "en la partida". Eso arma la playlist y 
   aunque la general cambie, hasta que un narrador se la saca ("Volver a la música de todos").
 - Efectos y yeites se comportan igual; se separan porque se muestran distinto. Un yeite es un
   motivo musical (tensión, hambre, el tema de un personaje o un clan).
-- Cada cosa que suena tiene su **volumen de mezcla**, visible mientras suena. Arranca al máximo.
+- Cada cosa que suena tiene su **volumen**, visible mientras suena. Arranca al máximo.
 - Cada partitura suena **a su propio tempo**, tal como está escrita, sin importar con qué se mezcle.
 
 ## Qué cambia respecto de la v1 implementada
@@ -241,17 +241,21 @@ Ronda 4 (rediseño; ver `docs/plans/2026-11-29-banda-de-sonido-ronda-4.md`, A1):
   "Conectado" / "El navegador bloqueó el audio" / "No se pudo conectar"); **Bandas activas** con un
   switch (`role="switch"`, `aria-checked`) por crónica en vivo, **una sola a la vez** (prender una
   apaga la otra, vía `toggleListen`/`selectBand`); el **volumen** local, grisado y deshabilitado
-  mientras no hay conexión; "Activar audio" si el navegador bloqueó el audio; pie "Código fuente".
+  mientras no hay conexión; "Activar audio" si el navegador bloqueó el audio. El enlace al código
+  fuente no va acá: está al pie de la página de bienvenida ("Código fuente · Licencia AGPL-3.0").
 - Prender un switch es el gesto que habilita el audio: el click llama a `engine.prime()` de forma
   síncrona. Los jugadores **no** tienen play ni pausa: solo el narrador controla la banda.
 - **La ventanita se abre sola** (una vez por problema) si la carga falla o el navegador bloquea el
-  audio; muestra el mensaje. Mientras carga Strudel, el punto es ámbar y los switches quedan
-  deshabilitados. Reintentar = volver a prender el switch.
+  audio; muestra el mensaje. Un error solo cuenta si el usuario pidió escuchar (validar una
+  partitura no lo dispara). Mientras carga Strudel, el punto es ámbar y los switches quedan con
+  `aria-disabled` (conservan el foco). Reintentar: prender el switch, o apagarlo y prenderlo si
+  quedó prendido. Si el sandbox no responde en 8 s, se avisa el error.
+- Teclado: al abrir la ventanita el foco entra al primer switch; Escape la cierra y devuelve el
+  foco al ícono.
 - Elegir banda solo acepta bandas en vivo; nunca cortar la actual por una selección inválida.
 - Banda con `updated_at` de hace más de 12 h: se trata como no disponible.
 - Ventanita posicionada desde la posición real del ítem (barra expandida, colapsada o, en ventana
   angosta, encima de la fila inferior), con `max-width: calc(100vw - 16px)`.
-- `ns.listenButton` (botón de parlante) queda solo para la barra del narrador.
 - `router.js`: capturar errores de `connect()`; si la carga inicial falla, no quedar "conectado"
   sin datos.
 
@@ -263,19 +267,26 @@ roster). La barra se monta en `document.body`, fija abajo y centrada, despegada 
 con z-index por encima de la página y por debajo del embed del encuentro (la barra de encuentro
 va arriba; no chocan).
 
+**Cargando:** hasta conocer el estado de la banda, una barra neutra ("Banda de sonido · Cargando…"),
+nunca la de "sin banda".
+
 **Sin banda en vivo:** barra compacta con "Lanzar banda de sonido" y "Partituras". Si no se puede
 lanzar, se muestra el motivo encima.
 
 **Barra cerrada (banda en vivo):** pausa/reanudar global; nombre de la música para todos (o "Sin
 música"); un chip por loop sonando para todos (efectos con esquinas cuadradas, yeites redondeados
-y en ámbar); "n de m escuchando"; el **parlante** chico (el mismo componente que en la barra
-lateral: unirse = escuchar, "Unirse" / "Dejar de escuchar"; no existe el texto "Escuchar yo");
-flecha para abrir. Play/pausa global es exclusivo de esta barra.
+y en ámbar); "n de m escuchando" ("Sin jugadores en la crónica" si no hay jugadores); la **nota musical** para
+escuchar, la misma que en la barra lateral (tachada si el narrador no escucha; sin punto en ese
+caso, porque no escuchar es normal para el narrador); flecha para abrir. Lanzada sin partituras:
+sin pausa, "Todavía no hay partituras en esta crónica" y "Cargar partituras". Play/pausa global es exclusivo de esta barra.
 
 **Barra abierta:** crece hacia arriba y la página queda atenuada. Se cierra con la flecha, con un
 click en la zona atenuada o con Escape; el foco no se pierde al abrir/cerrar. De arriba abajo:
-1. Tres columnas. **Playlist**: filas ordenadas por `session_sort`, la que suena para todos
-   resaltada ("sonando"); una que suena solo para un jugador muestra "solo {jugador}" en ámbar.
+0. Arriba: una línea por tipo sin nada "en la partida" ("Sin efectos en la partida · agregar desde
+   Partituras"), y "Terminar banda" como enlace chico a la derecha (con confirmación).
+1. Columnas solo para los tipos con algo en la partida. **Playlist**: filas ordenadas por
+   `session_sort`, con el nombre entero (sin tags), la que suena marcada con fondo e ícono y
+   "para todos"; una que suena solo para un jugador muestra "solo {jugador}" en ámbar.
    Click: reproducir para todos; si ya es la que suena para todos, el click la **apaga** (queda
    sin música). Una que suena solo para un jugador no cuenta como encendida: el click la
    reproduce para todos. Click derecho o "⋯": "Reproducir para…" + jugadores.
@@ -283,15 +294,18 @@ click en la zona atenuada o con Escape; el foco no se pierde al abrir/cerrar. De
    botón de loop por ítem (lo enciende y lo apaga para todos con un click; encendido se ve "on");
    click derecho o
    "⋯": "Una vez para…" / "Loop para…" + jugadores.
-2. **Mezcla**: un deslizador de volumen por cada cosa que suena para todos (sin botones de
-   detener: cada cosa se apaga desde donde se enciende). Los deslizadores aplican local al instante y escriben con throttle (~150 ms). No se redibuja
+2. **Volumen**: un deslizador por cada cosa que suena para todos (sin botones de detener: cada
+   cosa se apaga desde donde se enciende). Excepción: **"Quitar"** aparece solo para algo que
+   sigue sonando y ya no tiene fila ni botón (desmarcado, cambiado de tipo o borrado). Los deslizadores aplican local al instante y escriben con throttle (~150 ms). No se redibuja
    mientras se arrastra uno.
-3. La barra, que abierta suma "Partituras" y, apartado al pie, un botón chico y secundario
-   "Terminar banda" (con confirmación). No hay botón "Silencio".
+3. La barra, que abierta suma "Partituras". No hay botón "Silencio".
 
-**Estados vacíos:** sin partituras en la crónica, o sin ninguna marcada "en la partida" para esa
-columna, se muestra un mensaje y un botón real ("Abrir Partituras" / "Elegir en Partituras") que
-abre el repositorio ahí mismo.
+**Estados vacíos:** sin partituras en la crónica (y nada sonando), un solo mensaje y un solo botón
+"Cargar partituras". La barra no se redibuja si su contenido no cambió ni mientras hay un botón o
+deslizador presionado, para que un click no se pierda.
+
+**Caché:** los archivos de la banda llevan `?v=AAAAMMDD` en `index.html`, `sandbox.html` y
+`SANDBOX_URL` de `engine.js`; subirlo en los tres lugares cuando cambien.
 
 Los errores de una capa (al evaluarse en el navegador del narrador cuando escucha) y de un
 "una vez" se muestran en la fila o el pad que falló.
@@ -400,10 +414,10 @@ misma crónica, en navegadores o perfiles distintos.
     "Música distinta: Horror" con borde ámbar. N1 cambia la general: J2 sigue con Horror. "Volver a la música de
     todos": J2 oye la general actual.
 15. Loop de un yeite solo para J1: solo J1 lo oye; aparece en la línea de audio de J1 en el roster; al desplegarla tiene volumen y un botón para quitarlo.
-16. Volumen de la música y de un loop desde la "Mezcla" (barra abierta): cambia en todos sin cortes.
+16. Volumen de la música y de un loop desde "Volumen" (barra abierta): cambia en todos sin cortes.
 17. N2 abre Sesión Activa: ve lo mismo; cambia la música; N1 lo ve. Los dos mueven volúmenes de
     cosas distintas a la vez sin pisarse.
-18. N1 toca el parlante ("Unirse") en la barra flotante: suena y la barra lateral pasa a verde;
+18. N1 toca la nota ("Unirse") en la barra flotante: suena y la barra lateral pasa a verde;
     apagar el switch en la ventanita de la barra lateral y la barra flotante lo refleja. Los
     jugadores no tienen play/pausa en su control.
 19. J1 recarga y se une: oye la música y los loops actuales, y **no** los efectos de una vez
@@ -439,7 +453,7 @@ misma crónica, en navegadores o perfiles distintos.
     responde mensajes, no envía `hello`).
 34. Barra flotante: solo aparece en Sesión Activa y solo para narradores; sin banda, muestra
     "Lanzar banda de sonido" y "Partituras". Con banda: cerrada muestra pausa, nombre, chips,
-    "n de m escuchando" y el parlante. La flecha la abre; se cierra con la flecha, con un click
+    "n de m escuchando" y la nota. La flecha la abre; se cierra con la flecha, con un click
     fuera o con Escape; el foco queda en la flecha. No tapa ni choca con la barra de encuentro de
     arriba, y al abrir un encuentro (embed) queda por debajo.
 35. Roster: cada tarjeta muestra su línea de audio y se actualiza sola (J1 se une/pausa, N1 manda
