@@ -69,13 +69,19 @@
                         <a href="#" id="theme-toggle" class="icon-btn" title="Cambiar tema" aria-label="Cambiar tema"><i
                                 data-lucide="sun-moon"></i></a>
                     </li>
-                    <li id="menu-soundtrack" class="is-disabled hidden"
+                    <li id="menu-soundtrack" class="is-disabled is-struck hidden"
                         title="Cuando tu Narrador comience una banda de sonido, verás los controles acá.">
-                        <a href="#" id="soundtrack-toggle">
-                            <i data-lucide="music"></i>
-                            <span>Banda</span>
-                            <span class="soundtrack-dot"></span>
-                            <span class="soundtrack-count"></span>
+                        <a href="#" id="soundtrack-toggle" aria-haspopup="dialog" aria-expanded="false"
+                            aria-label="Banda de sonido">
+                            <i class="lucide soundtrack-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"
+                                    stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                    stroke-linejoin="round">
+                                    <path d="M9 18V5l12-2v13"></path>
+                                    <circle cx="6" cy="18" r="3"></circle>
+                                    <circle cx="18" cy="16" r="3"></circle>
+                                    <path class="soundtrack-strike" d="M3 3l18 18"></path>
+                                </svg><i class="soundtrack-dot"></i></i>
+                            <span class="soundtrack-label">Banda</span>
                         </a>
                     </li>
                     <li id="menu-logout" class="hidden"><a href="#" id="logout-link"><i

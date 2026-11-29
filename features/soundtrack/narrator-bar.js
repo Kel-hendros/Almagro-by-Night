@@ -319,7 +319,7 @@
   /** Empty column: says what is missing and opens the scores repository right there. */
   function emptyState(what) {
     var text = scores.length
-      ? "No hay " + what + " marcados «en la partida»."
+      ? "No hay " + what + " «en la partida»."
       : "Todavía no hay partituras en esta crónica.";
     return (
       '<div class="sb-empty"><p class="muted">' + escapeHtml(text) + "</p>" +

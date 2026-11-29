@@ -328,7 +328,7 @@
     }).catch(function () {});
   }
 
-  /** Cut one-shots still sounding (pause, silence). */
+  /** Cut one-shots still sounding (band paused, or the player stops listening). */
   function clearOnce() {
     if (!frame) return Promise.resolve();
     return send("clearOnce").catch(function () {});

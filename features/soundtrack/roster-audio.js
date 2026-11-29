@@ -72,7 +72,7 @@
       escapeHtml(layer.id) + '" value="' + Math.round(Number(layer.volume) * 100) +
       '" aria-label="Volumen de ' + escapeHtml(name) + '">' +
       '<button type="button" class="btn-icon" data-sr-action="stop-layer" data-layer="' +
-      escapeHtml(layer.id) + '" aria-label="Detener ' + escapeHtml(name) +
+      escapeHtml(layer.id) + '" aria-label="Quitar ' + escapeHtml(name) +
       '"><i data-lucide="square"></i></button></div>'
     );
   }

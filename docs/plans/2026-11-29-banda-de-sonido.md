@@ -225,20 +225,33 @@ sobre uno mismo.
 
 ## Control de la barra lateral (todos los usuarios logueados)
 
-- **Sin banda:** grisado. Tooltip: "Cuando tu Narrador comience una banda de sonido, verás los
-  controles acá."
-- **Con banda:** nombre de la crónica (nunca nombres de partituras); punto **rojo titilando** si
-  no se unió, **verde** si escucha; `(n)` y desplegable si hay más de una; un **botón de
-  parlante** (mismo componente y mismas palabras que en la barra del narrador: ícono `volume-2`
-  si escucha y `volume-x` si no; etiqueta y tooltip "Unirse" / "Dejar de escuchar";
-  `aria-pressed`) y el **volumen** local. Unirse = escuchar; el click sigue llamando a
-  `engine.prime()` de forma síncrona. Los jugadores **no** tienen play ni pausa: solo el narrador
-  controla la banda. Si el navegador bloquea el audio aparece "Activar audio" (y el aviso de
-  texto); dejar de escuchar vuelve el punto a rojo.
+Ronda 4 (rediseño; ver `docs/plans/2026-11-29-banda-de-sonido-ronda-4.md`, A1):
+
+- **Un solo ícono: la nota musical.** Tachada = no conectado; sin tachar = conectado. El tachado
+  es una línea extra dibujada sobre el ícono (no hay ícono tachado en Lucide 0.255.0). Un punto
+  sobre el ícono: **rojo titilando** (hay banda, no conectado), **ámbar** (conectando, o problema
+  de carga/audio bloqueado), **verde** (conectado), ninguno (sin banda). El punto vive dentro del
+  ícono, así que se ve también con la barra colapsada y en la fila inferior de ventana angosta.
+- **Sin banda:** ícono apagado y tachado, no abre nada. Tooltip: "Cuando tu Narrador comience una
+  banda de sonido, verás los controles acá."
+- **Expandida:** ícono + nombre de la crónica (puntos suspensivos si no entra); se puede tocar
+  todo el ítem. Nombre: la banda conectada; si no hay conexión y hay una sola, esa; si hay
+  varias, "n bandas" (nunca nombres de partituras). **Colapsada:** solo el ícono con su punto.
+- **Ventanita al tocarlo:** estado (ícono grande + "No estás conectado" / "Conectando…" /
+  "Conectado" / "El navegador bloqueó el audio" / "No se pudo conectar"); **Bandas activas** con un
+  switch (`role="switch"`, `aria-checked`) por crónica en vivo, **una sola a la vez** (prender una
+  apaga la otra, vía `toggleListen`/`selectBand`); el **volumen** local, grisado y deshabilitado
+  mientras no hay conexión; "Activar audio" si el navegador bloqueó el audio; pie "Código fuente".
+- Prender un switch es el gesto que habilita el audio: el click llama a `engine.prime()` de forma
+  síncrona. Los jugadores **no** tienen play ni pausa: solo el narrador controla la banda.
+- **La ventanita se abre sola** (una vez por problema) si la carga falla o el navegador bloquea el
+  audio; muestra el mensaje. Mientras carga Strudel, el punto es ámbar y los switches quedan
+  deshabilitados. Reintentar = volver a prender el switch.
 - Elegir banda solo acepta bandas en vivo; nunca cortar la actual por una selección inválida.
 - Banda con `updated_at` de hace más de 12 h: se trata como no disponible.
-- Popover posicionado desde la posición real del ítem (barra expandida o colapsada), con
-  `max-width: calc(100vw - 16px)`. Pie con enlace "Código fuente" (cortesía AGPL).
+- Ventanita posicionada desde la posición real del ítem (barra expandida, colapsada o, en ventana
+  angosta, encima de la fila inferior), con `max-width: calc(100vw - 16px)`.
+- `ns.listenButton` (botón de parlante) queda solo para la barra del narrador.
 - `router.js`: capturar errores de `connect()`; si la carga inicial falla, no quedar "conectado"
   sin datos.
 
@@ -375,10 +388,10 @@ misma crónica, en navegadores o perfiles distintos.
    orden. N2 ve lo mismo.
 
 **Banda**
-8. Sin banda: control lateral grisado con tooltip.
-9. N1 lanza: J1 y J2 reciben la notificación (sin acción al click) y ven el punto rojo.
+8. Sin banda: ícono de nota grisado y tachado, sin punto, con tooltip; al tocarlo no abre nada.
+9. N1 lanza: J1 y J2 reciben la notificación (sin acción al click) y ven la nota tachada con punto rojo titilando.
    Hasta que alguien toque Unirse, Strudel no se descarga (pestaña Red).
-10. N1 hace click en "Elíseo": J1 se une y suena; punto verde; la línea de audio de J1 en el roster lo muestra escuchando.
+10. N1 hace click en "Elíseo": J1 prende el switch de la banda en la ventanita y suena; nota sin tachar y punto verde (ámbar mientras carga); la línea de audio de J1 en el roster lo muestra escuchando.
 11. N1 hace click en "Combate": reemplaza a Elíseo para todos, con fundido. No avanza sola.
 12. Click en un efecto: suena una vez en todos y se corta solo. Con loop: queda sonando hasta
     apagarlo. Lo mismo con un yeite.
@@ -391,8 +404,8 @@ misma crónica, en navegadores o perfiles distintos.
 17. N2 abre Sesión Activa: ve lo mismo; cambia la música; N1 lo ve. Los dos mueven volúmenes de
     cosas distintas a la vez sin pisarse.
 18. N1 toca el parlante ("Unirse") en la barra flotante: suena y la barra lateral pasa a verde;
-    dejar de escuchar desde la barra lateral (parlante) y la barra flotante lo refleja. Mismo
-    ícono y mismas etiquetas en ambas. Los jugadores no tienen play/pausa en su control.
+    apagar el switch en la ventanita de la barra lateral y la barra flotante lo refleja. Los
+    jugadores no tienen play/pausa en su control.
 19. J1 recarga y se une: oye la música y los loops actuales, y **no** los efectos de una vez
     que ya pasaron.
 20. J2 se une tarde a la crónica (código de invitación) sin recargar: la banda le aparece.
@@ -400,10 +413,10 @@ misma crónica, en navegadores o perfiles distintos.
 22. Pausa global (solo en la barra del narrador): se aplica a todos. Click en la música que
     suena para todos: queda sin música; click en un loop encendido: se apaga.
 23. Una partitura con código roto reproducida: lo demás sigue sonando; la fila o el pad la marca.
-24. Segunda crónica con banda en vivo: `(2)` y cambio de banda desde el desplegable.
+24. Segunda crónica con banda en vivo: la ventanita lista las dos bandas, cada una con su switch; prender una apaga la otra (el audio se mueve) y el nombre de la barra expandida es "2 bandas" si no hay conexión.
 25. N1 termina la banda: se detiene en todos; control grisado. Cerrar sesión: deja de sonar y
     Strudel no se descarga al salir.
-26. Barra lateral colapsada y ventana angosta: el popover queda junto al ítem y dentro de pantalla.
+26. Barra lateral colapsada y ventana angosta (fila de íconos abajo): la nota se ve con su punto de color en las dos, y la ventanita queda junto al ítem (encima de la fila en ventana angosta) y dentro de pantalla. Expandida: el nombre se corta con puntos suspensivos si no entra.
 
 **Sandbox y audio**
 27. Aislamiento: en la consola de la página, inspeccionar el iframe `soundtrack-sandbox` y, desde
@@ -411,15 +424,14 @@ misma crónica, en navegadores o perfiles distintos.
     `parent.localStorage`, `parent.supabase` y `top.location.href`: todos lanzan `SecurityError`.
     Una partitura que intente leerlos falla igual y no puede alcanzar la sesión.
 28. Desbloqueo: en Chrome y en Safari (recién abierto, sin interacción previa) un jugador toca
-    "Unirse" y el audio arranca con ese click. Si el navegador lo bloquea, el popover dice "Tocá de
-    nuevo para activar el audio" y aparece el botón "Activar audio" del iframe, que lo arranca.
+    "Unirse" y el audio arranca con ese click. Si el navegador lo bloquea, la ventanita se abre sola con "El navegador bloqueó el audio" y el botón "Activar audio" (y el del
+    iframe), que lo arranca.
 29. Apagar la música general: con música general y una música personal para J2, un click en la
     fila que suena corta la general para todos y J2 sigue oyendo la suya. Un click en una fila que
     suena solo para J2 la reproduce para todos.
 30. Pausa global durante un efecto "una vez" en curso: se corta de inmediato; al reanudar, la
     música retoma alineada con quien no se movió (no desde el principio).
-31. Carga bloqueada (bloquear `unpkg.com` en la pestaña Red): el popover muestra el error de
-    audio, el parlante ("Unirse") reintenta; al validar una partitura se informa que no se pudo validar.
+31. Carga bloqueada (bloquear `unpkg.com` en la pestaña Red): al prender el switch el punto es ámbar mientras carga; al fallar, la ventanita se abre sola con el error aunque estuviera cerrada, y volver a prender el switch reintenta; al validar una partitura se informa que no se pudo validar.
 32. Una crónica creada (o desarchivada) después de iniciar sesión: el narrador ve la barra de la
     banda sin recargar la página.
 33. Aislamiento del archivo: abrir `features/soundtrack/sandbox.html` directo en una pestaña, o
