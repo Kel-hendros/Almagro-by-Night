@@ -175,6 +175,13 @@ sobre uno mismo.
   La página solo acepta mensajes cuyo `event.source` es el `contentWindow` del iframe; el sandbox
   solo acepta los de `window.parent`. Todo lo que vuelve del sandbox es dato no confiable: se valida
   su forma, se recorta y nunca se usa como HTML ni se evalúa.
+- **El sandbox se niega a funcionar si no está aislado:** `sandbox.js` termina sin registrar el
+  listener ni enviar `hello` salvo que `self.origin === "null"` y tenga `parent` distinto de sí
+  mismo. Abrir `sandbox.html` directo, o enmarcarlo sin el atributo `sandbox`, no hace nada
+  (el archivo es una página estática pública).
+- **Reinicio del sandbox:** el motor descarta el iframe (`engine.reset()`) al desconectar y al
+  cambiar de banda de crónica estando unido; el siguiente "Unirse"/play crea uno nuevo. Los ids de
+  pedido son aleatorios y las tablas de pedidos/errores no tienen prototipo.
 - **Iframe perezoso:** se crea al primer "Unirse" (o al validar una partitura) y nunca para
   parar; oculto con una clase CSS. Si el handshake no llega, se informa el error y se puede
   reintentar.
@@ -230,40 +237,58 @@ sobre uno mismo.
 - `router.js`: capturar errores de `connect()`; si la carga inicial falla, no quedar "conectado"
   sin datos.
 
-## Panel de los narradores (Sesión Activa)
+## Barra flotante de los narradores y audio en el roster (Sesión Activa)
 
-Todo sale de la base: dos narradores ven lo mismo.
+Todo sale de la base: dos narradores ven lo mismo. Solo en Sesión Activa, solo para narradores.
+Código: `features/soundtrack/narrator-bar.js` (barra) y `roster-audio.js` (líneas de audio del
+roster). La barra se monta en `document.body`, fija abajo y centrada, despegada de los bordes,
+con z-index por encima de la página y por debajo del embed del encuentro (la barra de encuentro
+va arriba; no chocan).
 
-**Cabecera**
-- **Lanzar banda** / **Terminar banda**. Si no se puede lanzar, mostrar el motivo.
-- **Pausa global**. **Silencio** (quita solo la música para todos, `target_player_id is null`; la música personal de un jugador se mantiene).
-- **Escuchar**: hace lo mismo que "Unirse" en la barra lateral y refleja el mismo estado. El
-  narrador puede escuchar desde acá, desde la barra lateral, o no escuchar. Oye lo que va para todos.
+**Sin banda en vivo:** barra compacta con "Lanzar banda de sonido" y "Partituras". Si no se puede
+lanzar, se muestra el motivo encima.
 
-**Playlist (música en la partida)**
-- Lista ordenada por `session_sort`, con nombre y tags. La que suena para todos, resaltada.
-- Click: reproducir para todos. Click derecho o "⋯": "Reproducir para…" + lista de jugadores.
+**Barra cerrada (banda en vivo):** pausa/reanudar global; nombre de la música para todos (o "Sin
+música"); un chip por loop sonando para todos (efectos con esquinas cuadradas, yeites redondeados
+y en ámbar); "n de m escuchando"; "Escuchar yo" (lo mismo que "Unirse" en la barra lateral, estado
+espejado); flecha para abrir.
 
-**Efectos** y **Yeites** (dos botoneras separadas, misma mecánica)
-- Click: una vez para todos. Botón de loop por ítem: lo enciende/apaga para todos.
-- Click derecho o "⋯": "Una vez para…" / "Loop para…" + lista de jugadores.
-- Un ítem con loop activo para todos se ve encendido.
+**Barra abierta:** crece hacia arriba y la página queda atenuada. Se cierra con la flecha, con un
+click en la zona atenuada o con Escape; el foco no se pierde al abrir/cerrar. De arriba abajo:
+1. Tres columnas. **Playlist**: filas ordenadas por `session_sort`, la que suena para todos
+   resaltada ("sonando"); una que suena solo para un jugador muestra "solo {jugador}" en ámbar.
+   Click: reproducir para todos. Click derecho o "⋯": "Reproducir para…" + jugadores.
+   **Efectos** (esquinas cuadradas) y **Yeites** (redondeados): click = una vez para todos;
+   botón de loop por ítem (lo enciende/apaga para todos; encendido se ve "on"); click derecho o
+   "⋯": "Una vez para…" / "Loop para…" + jugadores.
+2. **Mezcla**: un deslizador de volumen por cada cosa que suena para todos, con botón de detener.
+   Los deslizadores aplican local al instante y escriben con throttle (~150 ms). No se redibuja
+   mientras se arrastra uno.
+3. La barra, que abierta suma "Silencio" (quita solo la música para todos; la música personal de
+   un jugador se mantiene), "Partituras" y "Terminar banda".
 
-**Sonando ahora**
-- La música general y cada loop para todos, con deslizador de volumen y botón de detener.
-- Deslizadores: aplican local al instante, escriben con throttle (~150 ms).
-- Si una capa falla al evaluarse en el navegador del narrador (cuando escucha), marcarla.
+Los errores de una capa (al evaluarse en el navegador del narrador cuando escucha) y de un
+"una vez" se muestran en la fila o el pad que falló.
 
-**Jugadores** (uno por participante jugador)
-- Si está escuchando y su volumen (Presence).
-- **Qué música oye**, bien claro: "Música de todos: {nombre}" o, destacado, "Música distinta:
-  {nombre}" con botón "Volver a la música de todos".
-- Sus loops personales (efectos/yeites) con volumen y detener.
-- No redibujar la lista mientras un control suyo tiene foco.
+**Audio por jugador: en el roster ("Personajes")**, no hay lista de jugadores aparte. Cada
+tarjeta suma, bajo su contenido, una **línea de audio**: punto (verde = escuchando, rojo = no se
+unió) y lo que oye: la música de todos ("{nombre}") o, en ámbar, "Música distinta: {nombre}" más
+sus loops personales ("+ {yeite} en loop"); "Sin audio: no se unió" si no se unió. Si oye algo
+distinto, la tarjeta se marca con borde ámbar y aparece "Volver a la de todos" (quita su música
+personal y sus loops personales). Un click en la línea despliega sus capas personales, cada una con
+volumen y detener (acá viven los volúmenes personales). No hay botón "mandar sonido" en la
+tarjeta: enviar a un jugador sigue empezando en el "⋯" o click derecho de una fila o pad.
+- `features/active-session/service.js` (`getRosterSummary`) suma `playerId` a cada fila y
+  `view.js` lo pone en `data-player-id` de la tarjeta.
+- `roster-audio.js` decora la lista después de cada render del roster (MutationObserver sobre
+  los hijos directos de `#as-roster-list`) y en cada cambio de la banda (lo llama la barra). Los
+  participantes con rol jugador sin tarjeta en el roster reciben una tarjeta mínima (nombre + línea
+  de audio). Sin banda en vivo no se agrega nada. Al salir de la página se quita todo lo agregado.
+- No se redibuja la línea mientras se arrastra un deslizador personal.
 
 ## Repositorio de partituras
 
-Accesible desde el panel ("Partituras"). Solo narradores.
+Accesible desde la barra ("Partituras"). Solo narradores.
 
 - Lista con búsqueda, filtro por tipo y por tags. Reusar `features/shared/tags.js` y, si encaja
   sin forzarlo, `features/shared/document-list.js` / `ABNShared.documentTypes`
@@ -286,7 +311,11 @@ Accesible desde el panel ("Partituras"). Solo narradores.
   de oyentes (sin autorización de canal). Aceptado; no afecta lo que suena.
 - Una partitura puede hacer pedidos de red desde el sandbox, pero no tiene nada del usuario que
   enviar ni forma de alcanzar la sesión de la página. Un `while(true)` en una partitura puede
-  congelar el motor de audio de quien la escuche (no la página).
+  congelar la pestaña entera de quien la escuche en los navegadores que no ponen los iframes
+  con sandbox en otro proceso (Safari, Firefox), no solo el motor de audio. En Chrome queda
+  acotado al proceso del iframe. La evaluación de una partitura tiene un tope de ~5 s: si no
+  termina, cuenta como error de la partitura (no frena la cola de audio); un bucle síncrono
+  infinito no se puede interrumpir desde dentro.
 - Los jugadores pueden leer el código de lo que les llega (no los nombres).
 - La alineación entre oyentes es aproximada.
 - `supabase-js` sin versión fija en `index.html` (preexistente). Script de Strudel sin SRI.
@@ -330,26 +359,26 @@ misma crónica, en navegadores o perfiles distintos.
 8. Sin banda: control lateral grisado con tooltip.
 9. N1 lanza: J1 y J2 reciben la notificación (sin acción al click) y ven el punto rojo.
    Hasta que alguien toque Unirse, Strudel no se descarga (pestaña Red).
-10. N1 hace click en "Elíseo": J1 se une y suena; punto verde; el panel lo muestra escuchando.
+10. N1 hace click en "Elíseo": J1 se une y suena; punto verde; la línea de audio de J1 en el roster lo muestra escuchando.
 11. N1 hace click en "Combate": reemplaza a Elíseo para todos, con fundido. No avanza sola.
 12. Click en un efecto: suena una vez en todos y se corta solo. Con loop: queda sonando hasta
     apagarlo. Lo mismo con un yeite.
 13. Un yeite a su tempo sobre una música a otro tempo: cada uno suena a su velocidad escrita.
-14. Click derecho en "Horror" → J2: solo J2 la oye y deja de oír la general. El panel lo muestra
-    como "Música distinta". N1 cambia la general: J2 sigue con Horror. "Volver a la música de
+14. Click derecho en "Horror" → J2: solo J2 la oye y deja de oír la general. En el roster, la tarjeta de J2 muestra
+    "Música distinta: Horror" con borde ámbar. N1 cambia la general: J2 sigue con Horror. "Volver a la música de
     todos": J2 oye la general actual.
-15. Loop de un yeite solo para J1: solo J1 lo oye; aparece en su fila con volumen y detener.
-16. Volumen de la música y de un loop desde "Sonando ahora": cambia en todos sin cortes.
+15. Loop de un yeite solo para J1: solo J1 lo oye; aparece en la línea de audio de J1 en el roster; al desplegarla tiene volumen y detener.
+16. Volumen de la música y de un loop desde la "Mezcla" (barra abierta): cambia en todos sin cortes.
 17. N2 abre Sesión Activa: ve lo mismo; cambia la música; N1 lo ve. Los dos mueven volúmenes de
     cosas distintas a la vez sin pisarse.
-18. N1 toca "Escuchar" en el panel: suena y la barra lateral pasa a verde; pausa desde la barra y
-    el panel lo refleja.
+18. N1 toca "Escuchar yo" en la barra flotante: suena y la barra lateral pasa a verde; pausa desde
+    la barra lateral y la barra flotante lo refleja.
 19. J1 recarga y se une: oye la música y los loops actuales, y **no** los efectos de una vez
     que ya pasaron.
 20. J2 se une tarde a la crónica (código de invitación) sin recargar: la banda le aparece.
-21. N1 cierra su pestaña: la banda sigue. Al volver, el panel muestra el estado.
+21. N1 cierra su pestaña: la banda sigue. Al volver, la barra flotante muestra el estado.
 22. Pausa global y Silencio: se aplican a todos.
-23. Una partitura con código roto reproducida: lo demás sigue sonando; el panel la marca.
+23. Una partitura con código roto reproducida: lo demás sigue sonando; la fila o el pad la marca.
 24. Segunda crónica con banda en vivo: `(2)` y cambio de banda desde el desplegable.
 25. N1 termina la banda: se detiene en todos; control grisado. Cerrar sesión: deja de sonar y
     Strudel no se descarga al salir.
@@ -369,5 +398,19 @@ misma crónica, en navegadores o perfiles distintos.
     música retoma alineada con quien no se movió (no desde el principio).
 31. Carga bloqueada (bloquear `unpkg.com` en la pestaña Red): el popover muestra el error de
     audio, "Unirse" reintenta; al validar una partitura se informa que no se pudo validar.
-32. Una crónica creada (o desarchivada) después de iniciar sesión: el narrador ve el panel de la
+32. Una crónica creada (o desarchivada) después de iniciar sesión: el narrador ve la barra de la
     banda sin recargar la página.
+33. Aislamiento del archivo: abrir `features/soundtrack/sandbox.html` directo en una pestaña, o
+    enmarcarlo desde otra página sin el atributo `sandbox`, no hace nada (no carga Strudel, no
+    responde mensajes, no envía `hello`).
+34. Barra flotante: solo aparece en Sesión Activa y solo para narradores; sin banda, muestra
+    "Lanzar banda de sonido" y "Partituras". Con banda: cerrada muestra pausa, nombre, chips,
+    "n de m escuchando" y "Escuchar yo". La flecha la abre; se cierra con la flecha, con un click
+    fuera o con Escape; el foco queda en la flecha. No tapa ni choca con la barra de encuentro de
+    arriba, y al abrir un encuentro (embed) queda por debajo.
+35. Roster: cada tarjeta muestra su línea de audio y se actualiza sola (J1 se une/pausa, N1 manda
+    música a J2). Un jugador sin personaje en la crónica aparece como tarjeta mínima. Recargar el
+    roster (cambiar de crónica y volver) no pierde las líneas. Al salir de Sesión Activa la barra y
+    las líneas desaparecen y la banda sigue sonando.
+36. Una partitura que nunca termina de evaluarse (p. ej. `await new Promise(()=>{})`) se marca
+    como error a los ~5 s y lo demás sigue sonando.
