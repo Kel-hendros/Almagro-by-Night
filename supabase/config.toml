@@ -1,0 +1,8 @@
+# Configuración mínima de Supabase para las Edge Functions del repo.
+# Solo se declara lo que difiere del valor por defecto.
+
+# La función `mcp` valida el token del usuario por su cuenta (withSupabase),
+# y necesita responder sin JWT para que el asistente descubra cómo loguearse
+# (OAuth Protected Resource Metadata).
+[functions.mcp]
+verify_jwt = false

@@ -386,6 +386,7 @@ const routes = {
   "active-session": "fragments/active-session.html",
   "document-archive": "fragments/document-archive.html",
   "revelations-archive": "fragments/revelations-archive.html",
+  "oauth-consent": "fragments/oauth-consent.html",
   "resource-manager": "fragments/resource-manager.html",
   "active-encounter": "fragments/active-encounter.html",
   "temporal-codex": "fragments/temporal-codex.html",
@@ -463,6 +464,13 @@ async function loadRoute(force = false) {
     targetHash = `document-archive?${params.toString()}`;
   }
 
+  // OAuth consent: Supabase Auth may append ?authorization_id= to the URL search instead of the
+  // hash query. Normalize it into the hash so it survives the login redirect.
+  if (baseHash === "oauth-consent" && !new URLSearchParams(queryString || "").get("authorization_id")) {
+    const searchId = new URLSearchParams(window.location.search).get("authorization_id");
+    if (searchId) targetHash = `oauth-consent?authorization_id=${encodeURIComponent(searchId)}`;
+  }
+
   // Previously redirected authenticated users from 'welcome' to 'games'.
   // Now we want them to see the home screen on 'welcome'.
   if (
@@ -476,6 +484,7 @@ async function loadRoute(force = false) {
       baseHash === "revelations-archive" ||
       baseHash === "settings" ||
       baseHash === "active-character-sheet" ||
+      baseHash === "oauth-consent" ||
       baseHash === "dashboard")
   ) {
     if (typeof window.abnSetPendingRoute === "function" && targetHash !== "welcome") {
