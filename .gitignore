@@ -17,3 +17,6 @@ design/
 
 # Project-local experimental file
 js/actions-ui.js
+
+# Claude Code local worktrees (transient repo checkouts)
+.claude/worktrees/
