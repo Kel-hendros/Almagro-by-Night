@@ -208,17 +208,6 @@
       });
     }
 
-    // Tap action for soundtrack: open the sidebar band selector
-    if (notif.type === "soundtrack" && notif.chronicle_id) {
-      card.classList.add("notif-card--clickable");
-      card.addEventListener("click", function () {
-        if (global.ABNSoundtrack?.sidebarPlayer) {
-          if (ns.controller) ns.controller.closeDrawer();
-          global.ABNSoundtrack.sidebarPlayer.openForChronicle(notif.chronicle_id);
-        }
-      });
-    }
-
     return card;
   }
 
@@ -625,18 +614,6 @@
             revelationId: notif.metadata.revelationId,
             chronicleId: notif.chronicle_id,
           });
-        }
-        dismissToast(toast);
-      });
-    }
-
-    // Click action for soundtrack: open the sidebar band selector
-    if (notif.type === "soundtrack" && notif.chronicle_id) {
-      toast.classList.add("notif-toast--clickable");
-      toast.addEventListener("click", function (e) {
-        if (e.target.closest(".notif-toast-close")) return;
-        if (global.ABNSoundtrack?.sidebarPlayer) {
-          global.ABNSoundtrack.sidebarPlayer.openForChronicle(notif.chronicle_id);
         }
         dismissToast(toast);
       });

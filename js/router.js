@@ -344,7 +344,10 @@ async function updateSidebar() {
       liSoundtrack.classList.remove("hidden");
       if (window.ABNSoundtrack?.controller) {
         window.ABNSoundtrack.sidebarPlayer?.init();
-        window.ABNSoundtrack.controller.connect();
+        // A failed connection resets itself; the next sidebar update retries.
+        window.ABNSoundtrack.controller.connect().catch(function (e) {
+          console.warn("ABNSoundtrack: connect failed", e);
+        });
       }
     }
     // Admin-only dashboard

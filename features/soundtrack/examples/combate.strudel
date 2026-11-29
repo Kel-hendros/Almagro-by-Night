@@ -1,0 +1,9 @@
+// Combate (música) - percusión y bajo insistente
+setcps(0.575)
+stack(
+  s("bd*2 [~ bd] bd ~").gain(.8),
+  s("~ sd").gain(0.66),
+  s("hh*8").gain(0.34).degradeBy(0.45),
+  note("<c2 c2 eb2 c2>*4").s("sawtooth").lpf(790)
+    .gain(.35).decay(.2).sustain(.2)
+)

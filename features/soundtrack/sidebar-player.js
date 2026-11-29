@@ -1,20 +1,26 @@
 /**
  * Soundtrack sidebar player - menu item + popover for every logged-in user.
  * States: no band (greyed, tooltip) / band live not joined (red blinking dot)
- * / joined (green dot). Rendering is incremental so the volume slider keeps
- * focus while dragging.
+ * / joined (green dot). Only the band's chronicle name is shown, never score
+ * names. Rendering is incremental so the volume slider keeps focus.
  */
 (function initSoundtrackSidebarPlayer(global) {
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
 
   var TOOLTIP =
     "Cuando tu Narrador comience una banda de sonido, verás los controles acá.";
+  var SOURCE_URL = "https://github.com/Kel-hendros/Almagro-by-Night";
+  var MARGIN = 8;
 
   var popoverEl = null;
   var open = false;
   var listOpen = false;
   var unsubscribe = null;
   var els = {};
+  var joinIcon = "play";
+  var docClickHandler = null;
+  var docKeyHandler = null;
+  var resizeHandler = null;
 
   function escapeHtml(s) {
     return String(s == null ? "" : s)
@@ -37,17 +43,31 @@
       '<div class="soundtrack-band-list hidden" data-role="list"></div>' +
       '<div class="soundtrack-controls">' +
       '<button type="button" class="btn btn--primary soundtrack-join" data-role="join">' +
-      '<i data-lucide="play"></i><span data-role="join-label">Unirse</span></button>' +
+      '<span class="soundtrack-join-icon" data-role="join-icon"><i data-lucide="play"></i></span>' +
+      '<span data-role="join-label">Unirse</span></button>' +
       '<label class="soundtrack-volume"><i data-lucide="volume-2"></i>' +
       '<input type="range" min="0" max="100" step="1" data-role="volume" aria-label="Volumen"></label>' +
+      "</div>" +
+      '<p class="soundtrack-message hidden" data-role="message" role="status"></p>' +
+      '<div class="soundtrack-popover-foot">' +
+      '<a href="' + SOURCE_URL + '" target="_blank" rel="noopener noreferrer">Código fuente</a>' +
       "</div>";
     document.body.appendChild(popoverEl);
-    ["dot", "source", "count", "list", "join", "join-label", "volume"].forEach(function (r) {
-      els[r] = popoverEl.querySelector('[data-role="' + r + '"]');
-    });
+    ["dot", "source", "count", "list", "join", "join-icon", "join-label", "volume", "message"].forEach(
+      function (r) {
+        els[r] = popoverEl.querySelector('[data-role="' + r + '"]');
+      },
+    );
 
     els.join.addEventListener("click", function () {
       var snap = ns.controller.getSnapshot();
+      if (snap.joined && snap.suspended) {
+        // Audio blocked by the browser: retry inside this click (user gesture).
+        ns.engine.resume().then(function () {
+          render(ns.controller.getSnapshot());
+        });
+        return;
+      }
       if (snap.joined) ns.controller.pause();
       else ns.controller.join();
     });
@@ -57,6 +77,7 @@
     els.count.addEventListener("click", function () {
       listOpen = !listOpen;
       els.list.classList.toggle("hidden", !listOpen);
+      position();
     });
     els.list.addEventListener("click", function (e) {
       var item = e.target.closest("[data-chronicle]");
@@ -64,23 +85,49 @@
       listOpen = false;
       els.list.classList.add("hidden");
       ns.controller.selectBand(item.dataset.chronicle);
+      position();
     });
 
-    document.addEventListener("click", function (e) {
+    docClickHandler = function (e) {
       if (!open) return;
       if (e.target.closest(".soundtrack-popover") || e.target.closest("#menu-soundtrack")) return;
       closePopover();
-    });
-    document.addEventListener("keydown", function (e) {
+    };
+    docKeyHandler = function (e) {
       if (open && e.key === "Escape") closePopover();
-    });
+    };
+    resizeHandler = function () {
+      if (open) position();
+    };
+    document.addEventListener("click", docClickHandler);
+    document.addEventListener("keydown", docKeyHandler);
+    global.addEventListener("resize", resizeHandler);
     if (global.lucide) global.lucide.createIcons({ nodes: [popoverEl] });
+  }
+
+  /** Place the popover next to the menu item's real position, on screen. */
+  function position() {
+    var item = document.getElementById("menu-soundtrack");
+    if (!popoverEl || !item) return;
+    var r = item.getBoundingClientRect();
+    var w = popoverEl.offsetWidth;
+    var h = popoverEl.offsetHeight;
+    var vw = global.innerWidth;
+    var vh = global.innerHeight;
+    var left = r.right + MARGIN;
+    if (left + w > vw - MARGIN) left = vw - MARGIN - w;
+    left = Math.max(MARGIN, left);
+    var top = r.bottom - h;
+    if (top < MARGIN) top = MARGIN;
+    if (top + h > vh - MARGIN) top = Math.max(MARGIN, vh - MARGIN - h);
+    popoverEl.style.setProperty("--soundtrack-left", Math.round(left) + "px");
+    popoverEl.style.setProperty("--soundtrack-top", Math.round(top) + "px");
   }
 
   function render(snap) {
     var li = document.getElementById("menu-soundtrack");
     if (!li) return;
-    var hasBand = snap.bands.length > 0 && snap.selectedId;
+    var hasBand = snap.bands.length > 0 && !!snap.selectedId;
     var dotClass = !hasBand ? "" : snap.joined ? "is-joined" : "is-alert";
 
     li.classList.toggle("is-disabled", !hasBand);
@@ -117,18 +164,30 @@
       })
       .join("");
 
-    els["join-label"].textContent = snap.joined ? "Pausar" : "Unirse";
-    var icon = els.join.querySelector("svg, i");
-    if (icon) {
-      var fresh = document.createElement("i");
-      fresh.setAttribute("data-lucide", snap.joined ? "pause" : "play");
-      icon.replaceWith(fresh);
-      if (global.lucide) global.lucide.createIcons({ nodes: [els.join] });
+    var label = snap.joining ? "Cargando…" : snap.joined ? "Pausar" : "Unirse";
+    if (snap.joined && snap.suspended) label = "Activar audio";
+    els["join-label"].textContent = label;
+    els.join.disabled = !!snap.joining;
+    var iconName = snap.joined && !snap.suspended ? "pause" : "play";
+    if (joinIcon !== iconName) {
+      joinIcon = iconName;
+      els["join-icon"].innerHTML = '<i data-lucide="' + iconName + '"></i>';
+      if (global.lucide) global.lucide.createIcons({ nodes: [els["join-icon"]] });
     }
     var vol = String(Math.round(snap.volume * 100));
     if (els.volume.value !== vol && global.document.activeElement !== els.volume) {
       els.volume.value = vol;
     }
+
+    var msg = "";
+    if (snap.audioError) {
+      msg = "No se pudo cargar el audio (" + snap.audioError + "). Tocá Unirse para reintentar.";
+    } else if (snap.suspended) {
+      msg = "El navegador bloqueó el audio. Tocá «Activar audio» para escuchar.";
+    }
+    els.message.textContent = msg;
+    els.message.classList.toggle("hidden", !msg);
+    if (open) position();
   }
 
   function openPopover() {
@@ -138,6 +197,7 @@
     open = true;
     popoverEl.classList.remove("hidden");
     render(ns.controller.getSnapshot());
+    position();
   }
 
   function closePopover() {
@@ -151,11 +211,6 @@
     else openPopover();
   }
 
-  function openForChronicle(chronicleId) {
-    if (chronicleId) ns.controller.selectBand(chronicleId);
-    openPopover();
-  }
-
   function init() {
     if (unsubscribe) return;
     unsubscribe = ns.controller.onChange(render);
@@ -166,12 +221,19 @@
     if (unsubscribe) unsubscribe();
     unsubscribe = null;
     closePopover();
+    if (docClickHandler) document.removeEventListener("click", docClickHandler);
+    if (docKeyHandler) document.removeEventListener("keydown", docKeyHandler);
+    if (resizeHandler) global.removeEventListener("resize", resizeHandler);
+    docClickHandler = docKeyHandler = resizeHandler = null;
+    if (popoverEl) popoverEl.remove();
+    popoverEl = null;
+    joinIcon = "play";
+    els = {};
   }
 
   ns.sidebarPlayer = {
     init: init,
     destroy: destroy,
     togglePopover: togglePopover,
-    openForChronicle: openForChronicle,
   };
 })(window);

@@ -1,20 +1,28 @@
 /**
- * Soundtrack narrator panel - view mounted in Active Session.
- * The band itself lives in ABNSoundtrack.controller (global), so leaving the
- * page does not stop it; this panel is only the control surface.
+ * Soundtrack narrator panel - view mounted in Active Session (narrators only).
+ * Everything shown comes from the database through ABNSoundtrack.controller,
+ * so two narrators see the same thing. The band itself lives in the global
+ * controller: leaving the page does not stop it; this is only the surface.
  */
 (function initSoundtrackNarratorPanel(global) {
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
 
-  var TENSION_THROTTLE_MS = 100;
+  var SCORES_REFRESH_MS = 2000;
+  var MENU_MARGIN = 8;
 
   var host = null;
   var chronicleId = null;
+  var scores = [];
+  var participants = [];
   var unsubscribe = null;
-  var els = {};
-  var playersSig = "";
-  var tensionTimer = null;
-  var pendingTension = null;
+  var releasePresence = null;
+  var menuEl = null;
+  var errorText = "";
+  var busy = false;
+  var renderPending = false;
+  var lastScoresFetch = 0;
+  var requestedPlayers = {};
+  var handlers = {};
 
   function escapeHtml(s) {
     return String(s == null ? "" : s)
@@ -24,163 +32,567 @@
       .replace(/"/g, "&quot;");
   }
 
-  function pieceOptions(selected) {
-    return ns.presets.PIECES.map(function (p) {
-      return (
-        '<option value="' + escapeHtml(p.id) + '"' +
-        (p.id === selected ? " selected" : "") + ">" + escapeHtml(p.name) + "</option>"
-      );
-    }).join("");
+  function tagsLib() {
+    return global.ABNShared && global.ABNShared.tags;
   }
 
-  function layerOptions(selected) {
-    var none = '<option value=""' + (!selected ? " selected" : "") + ">Ninguna</option>";
-    return (
-      none +
-      ns.presets.LAYERS.map(function (l) {
+  function sortedInSession(type) {
+    return scores
+      .filter(function (s) {
+        return s.in_session && s.type === type;
+      })
+      .sort(function (a, b) {
         return (
-          '<option value="' + escapeHtml(l.id) + '"' +
-          (l.id === selected ? " selected" : "") + ">" + escapeHtml(l.name) + "</option>"
+          (a.session_sort || 0) - (b.session_sort || 0) ||
+          String(a.created_at).localeCompare(String(b.created_at))
         );
-      }).join("")
+      });
+  }
+
+  function scoreById(id) {
+    return (
+      scores.filter(function (s) {
+        return s.id === id;
+      })[0] || null
     );
   }
 
-  function pieceName(id) {
-    var p = ns.presets.getPiece(id);
-    return p ? p.name : "";
+  function layerName(layer) {
+    var s = layer.score_id ? scoreById(layer.score_id) : null;
+    return s ? s.name : "(partitura borrada)";
   }
+
+  function players() {
+    return participants.filter(function (p) {
+      return p.role !== "narrator";
+    });
+  }
+
+  function friendlyError(e) {
+    var msg = (e && e.message) || String(e || "");
+    if (msg.indexOf("soundtrack_not_live") >= 0) return "La banda no está en vivo.";
+    if (msg.indexOf("score_not_found") >= 0) return "La partitura ya no existe en el repositorio.";
+    if (msg.indexOf("target_not_participant") >= 0) return "Ese jugador ya no participa de la crónica.";
+    if (msg.indexOf("not_authorized") >= 0) return "No tenés permiso para controlar la banda.";
+    return "No se pudo completar la acción: " + msg;
+  }
+
+  // ---- Data -------------------------------------------------------------------
+
+  async function refreshScores(force) {
+    var now = Date.now();
+    if (!force && now - lastScoresFetch < SCORES_REFRESH_MS) return;
+    lastScoresFetch = now;
+    try {
+      scores = await ns.scoresRepo.load(chronicleId);
+    } catch (e) {
+      console.warn("ABNSoundtrack: scores load error", e);
+    }
+    render();
+  }
+
+  async function refreshParticipants() {
+    try {
+      participants = await ns.service.fetchParticipants(chronicleId);
+    } catch (e) {
+      console.warn("ABNSoundtrack: participants load error", e);
+    }
+    render();
+  }
+
+  /** Run a panel action. `lock` serializes slow, global actions (launch...). */
+  async function run(fn, lock) {
+    if (lock) {
+      if (busy) return;
+      busy = true;
+    }
+    errorText = "";
+    try {
+      await fn();
+    } catch (e) {
+      console.warn("ABNSoundtrack: panel action error", e);
+      errorText = friendlyError(e);
+    }
+    if (lock) busy = false;
+    render(true);
+  }
+
+  // ---- Rendering --------------------------------------------------------------
+
+  function rangeFocused() {
+    var a = document.activeElement;
+    return !!(host && a && host.contains(a) && a.matches && a.matches('input[type="range"]'));
+  }
+
+  function itemTags(s) {
+    var lib = tagsLib();
+    return (s.tags || [])
+      .map(function (t) {
+        return '<span class="abn-tag">' + escapeHtml(lib ? lib.formatLabel(t) : t) + "</span>";
+      })
+      .join("");
+  }
+
+  function slider(layer, label) {
+    return (
+      '<input type="range" class="sp-slider" min="0" max="100" step="1" data-layer="' +
+      escapeHtml(layer.id) + '" value="' + Math.round(Number(layer.volume) * 100) +
+      '" aria-label="Volumen de ' + escapeHtml(label) + '">'
+    );
+  }
+
+  function layerRow(layer, errors) {
+    var name = layerName(layer);
+    var err = errors[layer.id];
+    return (
+      '<div class="sp-layer' + (err ? " has-error" : "") + '">' +
+      '<span class="sp-layer-name">' + escapeHtml(name) + "</span>" +
+      '<span class="sp-layer-type">' + escapeHtml(layer.type === "music" ? "Música" : layer.type === "yeite" ? "Yeite" : "Efecto") + "</span>" +
+      slider(layer, name) +
+      '<button type="button" class="btn-icon" data-action="stop-layer" data-layer="' +
+      escapeHtml(layer.id) + '" aria-label="Detener ' + escapeHtml(name) + '"><i data-lucide="square"></i></button>' +
+      (err ? '<span class="sp-layer-error" title="' + escapeHtml(err) + '">⚠ ' + escapeHtml(err) + "</span>" : "") +
+      "</div>"
+    );
+  }
+
+  function render(force) {
+    if (!host) return;
+    if (!force && rangeFocused()) {
+      renderPending = true;
+      return;
+    }
+    renderPending = false;
+    ensurePresence();
+
+    var view = ns.controller.getBandView(chronicleId);
+    var snap = ns.controller.getSnapshot();
+    var live = !!(view && view.available);
+    var listening = ns.controller.isListening(chronicleId);
+    var layers = view ? view.layers : [];
+    var errors = listening ? ns.controller.getLayerErrors() : {};
+    var playing = view ? view.playing : true;
+    var presence = ns.controller.getPresence(chronicleId);
+    var disabled = !live || busy;
+
+    var reason = "";
+    if (!snap.connected) reason = "Conectando con la banda de sonido…";
+    else if (!view) reason = "Esta crónica no está disponible para la banda de sonido.";
+    else if (snap.audioError && listening) reason = "Audio: " + snap.audioError;
+    else if (listening && snap.suspended)
+      reason = "El navegador bloqueó el audio. Tocá «Escuchar» en la barra lateral para activarlo.";
+    var statusLine = live ? (playing ? "En vivo" : "En vivo · en pausa") : "Sin banda";
+
+    var generalMusic = layers.filter(function (l) {
+      return l.type === "music" && !l.target_player_id;
+    })[0];
+    var loopsAll = layers.filter(function (l) {
+      return l.type !== "music" && l.loop && !l.target_player_id;
+    });
+    var nowPlaying = (generalMusic ? [generalMusic] : []).concat(loopsAll);
+
+    var html = "";
+    html +=
+      '<div class="as-panel-head"><h2>Banda de sonido</h2>' +
+      '<span class="sp-status">' + escapeHtml(statusLine) + "</span>" +
+      '<span class="soundtrack-dot' + (live ? " is-joined" : "") + '"></span></div>';
+
+    html += '<div class="sp-actions">';
+    if (live) {
+      html += '<button type="button" class="btn btn--danger" data-action="end"' +
+        (busy ? " disabled" : "") + ">Terminar banda</button>";
+    } else {
+      html += '<button type="button" class="btn btn--primary" data-action="launch"' +
+        (busy || !view || !snap.connected ? " disabled" : "") + ">Lanzar banda</button>";
+    }
+    html +=
+      '<button type="button" class="btn btn--secondary" data-action="toggle-playing"' +
+      (disabled ? " disabled" : "") + ">" + (playing ? "Pausa global" : "Reanudar") + "</button>" +
+      '<button type="button" class="btn btn--secondary" data-action="silence"' +
+      (disabled ? " disabled" : "") + ">Silencio</button>" +
+      '<button type="button" class="btn btn--secondary" data-action="listen"' +
+      (!live ? " disabled" : "") + ">" + (listening ? "Dejar de escuchar" : "Escuchar") + "</button>" +
+      '<button type="button" class="btn btn--ghost" data-action="repo">Partituras</button>' +
+      "</div>";
+    if (reason) html += '<p class="sp-reason">' + escapeHtml(reason) + "</p>";
+    if (errorText) html += '<p class="sp-error" role="alert">' + escapeHtml(errorText) + "</p>";
+
+    // Playlist
+    var music = sortedInSession("music");
+    html += '<section class="sp-section"><h3>Playlist</h3>';
+    if (!music.length) {
+      html += '<p class="muted">No hay música en la partida. Marcala desde «Partituras».</p>';
+    } else {
+      html += '<ol class="sp-playlist">';
+      music.forEach(function (s) {
+        var on = !!(generalMusic && generalMusic.score_id === s.id);
+        html +=
+          '<li class="sp-track' + (on ? " is-playing" : "") + '" data-score="' + escapeHtml(s.id) + '">' +
+          '<button type="button" class="sp-track-main" data-action="play-all" data-score="' +
+          escapeHtml(s.id) + '"' + (disabled ? " disabled" : "") + ">" +
+          '<i data-lucide="' + (on ? "volume-2" : "play") + '"></i>' +
+          '<span class="sp-track-name">' + escapeHtml(s.name) + "</span>" +
+          '<span class="sp-track-tags">' + itemTags(s) + "</span></button>" +
+          '<button type="button" class="btn-icon" data-action="menu" data-score="' + escapeHtml(s.id) +
+          '" aria-label="Reproducir para un jugador"' + (disabled ? " disabled" : "") +
+          '><i data-lucide="more-horizontal"></i></button></li>';
+      });
+      html += "</ol>";
+    }
+    html += "</section>";
+
+    // Boards
+    [
+      { type: "effect", title: "Efectos" },
+      { type: "yeite", title: "Yeites" },
+    ].forEach(function (board) {
+      var items = sortedInSession(board.type);
+      html += '<section class="sp-section"><h3>' + board.title + "</h3>";
+      if (!items.length) {
+        html += '<p class="muted">Nada en la partida. Marcalos desde «Partituras».</p>';
+      } else {
+        html += '<div class="sp-pads">';
+        items.forEach(function (s) {
+          var loopLayer = loopsAll.filter(function (l) {
+            return l.score_id === s.id;
+          })[0];
+          html +=
+            '<div class="sp-pad' + (loopLayer ? " is-looping" : "") + '">' +
+            '<button type="button" class="sp-pad-main" data-action="play-once" data-score="' +
+            escapeHtml(s.id) + '"' + (disabled ? " disabled" : "") + ">" + escapeHtml(s.name) + "</button>" +
+            '<button type="button" class="btn-icon' + (loopLayer ? " active" : "") +
+            '" data-action="toggle-loop" data-score="' + escapeHtml(s.id) +
+            '" aria-pressed="' + (loopLayer ? "true" : "false") + '" aria-label="Loop para todos"' +
+            (disabled ? " disabled" : "") + '><i data-lucide="repeat"></i></button>' +
+            '<button type="button" class="btn-icon" data-action="menu" data-score="' + escapeHtml(s.id) +
+            '" aria-label="Para un jugador"' + (disabled ? " disabled" : "") +
+            '><i data-lucide="more-horizontal"></i></button></div>';
+        });
+        html += "</div>";
+      }
+      html += "</section>";
+    });
+
+    // Now playing
+    html += '<section class="sp-section"><h3>Sonando ahora</h3>';
+    if (!live || !nowPlaying.length) {
+      html += '<p class="muted">Nada para todos por ahora.</p>';
+    } else {
+      nowPlaying.forEach(function (l) {
+        html += layerRow(l, errors);
+      });
+    }
+    html += "</section>";
+
+    // Players
+    html += '<section class="sp-section"><h3>Jugadores</h3>';
+    var list = players();
+    if (!list.length) {
+      html += '<p class="muted">La crónica todavía no tiene jugadores.</p>';
+    } else {
+      list.forEach(function (p) {
+        var entry = presence.filter(function (e) {
+          return e && e.playerId === p.playerId;
+        })[0];
+        var isListening = !!(entry && entry.listening);
+        var personalMusic = layers.filter(function (l) {
+          return l.type === "music" && l.target_player_id === p.playerId;
+        })[0];
+        var personalLoops = layers.filter(function (l) {
+          return l.type !== "music" && l.loop && l.target_player_id === p.playerId;
+        });
+        html +=
+          '<div class="sp-player">' +
+          '<div class="sp-player-head">' +
+          '<span class="soundtrack-dot ' + (isListening ? "is-joined" : "is-idle") + '"></span>' +
+          '<span class="sp-player-name">' + escapeHtml(p.name) + "</span>" +
+          '<span class="sp-player-info">' +
+          (isListening
+            ? "escuchando · vol " + Math.round((Number(entry.volume) || 0) * 100)
+            : "no escucha") +
+          "</span></div>";
+        if (personalMusic) {
+          html +=
+            '<div class="sp-player-music is-different"><span>Música distinta: <strong>' +
+            escapeHtml(layerName(personalMusic)) + "</strong></span>" +
+            '<button type="button" class="btn btn--secondary" data-action="back-to-all" data-player="' +
+            escapeHtml(p.playerId) + '"' + (busy ? " disabled" : "") +
+            ">Volver a la música de todos</button></div>";
+        } else {
+          html +=
+            '<div class="sp-player-music"><span>Música de todos: <strong>' +
+            escapeHtml(generalMusic ? layerName(generalMusic) : "ninguna") + "</strong></span></div>";
+        }
+        personalLoops.forEach(function (l) {
+          html += layerRow(l, errors);
+        });
+        html += "</div>";
+      });
+    }
+    html += "</section>";
+
+    host.innerHTML = html;
+    if (global.lucide) global.lucide.createIcons({ nodes: [host] });
+  }
+
+  // ---- Presence ---------------------------------------------------------------
+
+  function ensurePresence() {
+    if (releasePresence) return;
+    if (!ns.controller.getSnapshot().connected) return;
+    releasePresence = ns.controller.observePresence(chronicleId);
+  }
+
+  /** Players who appear in presence but not in our roster (joined later). */
+  function checkUnknownPlayers() {
+    var fresh = false;
+    ns.controller.getPresence(chronicleId).forEach(function (e) {
+      if (!e || !e.playerId || requestedPlayers[e.playerId]) return;
+      if (
+        !participants.some(function (p) {
+          return p.playerId === e.playerId;
+        })
+      ) {
+        requestedPlayers[e.playerId] = true;
+        fresh = true;
+      }
+    });
+    if (fresh) refreshParticipants();
+  }
+
+  // ---- Menus (play for one player) ---------------------------------------------
+
+  function closeMenu() {
+    if (menuEl) menuEl.remove();
+    menuEl = null;
+  }
+
+  function openMenu(score, anchor, point) {
+    closeMenu();
+    var list = players();
+    var isMusic = score.type === "music";
+    var html = '<div class="sp-menu" role="menu">';
+    function playersButtons(action) {
+      if (!list.length) return '<p class="muted sp-menu-empty">No hay jugadores.</p>';
+      return list
+        .map(function (p) {
+          return (
+            '<button type="button" class="sp-menu-item" role="menuitem" data-menu-action="' + action +
+            '" data-player="' + escapeHtml(p.playerId) + '">' + escapeHtml(p.name) + "</button>"
+          );
+        })
+        .join("");
+    }
+    if (isMusic) {
+      html += '<div class="sp-menu-title">Reproducir para…</div>' + playersButtons("music-for");
+    } else {
+      html +=
+        '<div class="sp-menu-title">Una vez para…</div>' + playersButtons("once-for") +
+        '<div class="sp-menu-title">Loop para…</div>' + playersButtons("loop-for");
+    }
+    html += "</div>";
+    var wrap = document.createElement("div");
+    wrap.innerHTML = html;
+    menuEl = wrap.firstChild;
+    menuEl.dataset.score = score.id;
+    document.body.appendChild(menuEl);
+
+    var r = anchor ? anchor.getBoundingClientRect() : null;
+    var x = point ? point.x : r.left;
+    var y = point ? point.y : r.bottom + 4;
+    var w = menuEl.offsetWidth;
+    var h = menuEl.offsetHeight;
+    if (x + w > global.innerWidth - MENU_MARGIN) x = global.innerWidth - MENU_MARGIN - w;
+    if (y + h > global.innerHeight - MENU_MARGIN) y = global.innerHeight - MENU_MARGIN - h;
+    menuEl.style.setProperty("--sp-menu-left", Math.max(MENU_MARGIN, Math.round(x)) + "px");
+    menuEl.style.setProperty("--sp-menu-top", Math.max(MENU_MARGIN, Math.round(y)) + "px");
+    var first = menuEl.querySelector("button");
+    if (first) first.focus();
+  }
+
+  // ---- Events ------------------------------------------------------------------
+
+  function onHostClick(e) {
+    var btn = e.target.closest("[data-action]");
+    if (!btn || !host.contains(btn) || btn.disabled) return;
+    var action = btn.dataset.action;
+    var scoreId = btn.dataset.score;
+    var cid = chronicleId;
+    if (action === "launch") return run(function () { return ns.controller.launchBand(cid); }, true);
+    if (action === "end") {
+      return global.ABNShared.modal
+        .confirm("¿Terminar la banda de sonido? Se detiene para todos.", {
+          confirmLabel: "Terminar",
+        })
+        .then(function (ok) {
+          if (ok) return run(function () { return ns.controller.endBand(cid); }, true);
+        });
+    }
+    if (action === "toggle-playing") {
+      var view = ns.controller.getBandView(cid);
+      return run(function () { return ns.controller.setPlaying(cid, !(view && view.playing)); }, true);
+    }
+    if (action === "silence") return run(function () { return ns.controller.silenceMusic(cid); }, true);
+    if (action === "listen") {
+      return run(function () { return ns.controller.toggleListen(cid); }, true);
+    }
+    if (action === "repo") {
+      return ns.scoresRepo.open(cid, {
+        onChange: function (list) {
+          scores = list;
+          render();
+        },
+      });
+    }
+    if (action === "play-all") {
+      return run(function () { return ns.controller.play(cid, scoreId, { targetPlayerId: null }); });
+    }
+    if (action === "play-once") {
+      return run(function () {
+        return ns.controller.play(cid, scoreId, { targetPlayerId: null, loop: false });
+      });
+    }
+    if (action === "toggle-loop") {
+      var v = ns.controller.getBandView(cid);
+      var existing = v
+        ? v.layers.filter(function (l) {
+            return l.score_id === scoreId && l.loop && !l.target_player_id && l.type !== "music";
+          })[0]
+        : null;
+      return run(function () {
+        return existing
+          ? ns.controller.stopLayer(existing.id)
+          : ns.controller.play(cid, scoreId, { targetPlayerId: null, loop: true });
+      });
+    }
+    if (action === "stop-layer") {
+      var layerId = btn.dataset.layer;
+      return run(function () { return ns.controller.stopLayer(layerId); });
+    }
+    if (action === "back-to-all") {
+      var pid = btn.dataset.player;
+      return run(function () { return ns.controller.stopPersonalMusic(cid, pid); });
+    }
+    if (action === "menu") {
+      var score = scoreById(scoreId);
+      if (score) {
+        e.stopPropagation();
+        openMenu(score, btn, null);
+      }
+    }
+  }
+
+  function onHostContext(e) {
+    var item = e.target.closest(".sp-track-main, .sp-pad-main");
+    if (!item || !host.contains(item) || item.disabled) return;
+    var score = scoreById(item.dataset.score);
+    if (!score) return;
+    e.preventDefault();
+    openMenu(score, null, { x: e.clientX, y: e.clientY });
+  }
+
+  function onHostInput(e) {
+    var input = e.target.closest('input[type="range"][data-layer]');
+    if (!input) return;
+    ns.controller.setLayerVolume(input.dataset.layer, Number(input.value) / 100);
+  }
+
+  function onHostFocusOut() {
+    if (!renderPending) return;
+    // Let focus settle on its next target before re-rendering.
+    setTimeout(function () {
+      if (host && renderPending) render();
+    }, 0);
+  }
+
+  function onDocClick(e) {
+    if (!menuEl) return;
+    var item = e.target.closest(".sp-menu-item");
+    if (item && menuEl.contains(item)) {
+      var scoreId = menuEl.dataset.score;
+      var playerId = item.dataset.player;
+      var action = item.dataset.menuAction;
+      closeMenu();
+      run(function () {
+        if (action === "music-for") {
+          return ns.controller.play(chronicleId, scoreId, { targetPlayerId: playerId });
+        }
+        return ns.controller.play(chronicleId, scoreId, {
+          targetPlayerId: playerId,
+          loop: action === "loop-for",
+        });
+      });
+      return;
+    }
+    if (!e.target.closest(".sp-menu")) closeMenu();
+  }
+
+  function onDocKey(e) {
+    if (e.key === "Escape" && menuEl) closeMenu();
+  }
+
+  function onVisibility() {
+    if (document.visibilityState === "visible" && host) refreshScores(false);
+  }
+
+  // ---- Lifecycle ------------------------------------------------------------------
 
   function mount(container, opts) {
     destroy();
     host = container;
     chronicleId = opts.chronicleId;
     if (!host) return;
+    host.classList.add("as-soundtrack");
 
-    host.innerHTML =
-      '<div class="as-panel-head">' +
-      "<h2>Banda de sonido</h2>" +
-      '<span class="soundtrack-dot" data-role="dot"></span>' +
-      "</div>" +
-      '<div class="soundtrack-np-actions">' +
-      '<button type="button" class="btn btn--primary" data-role="toggle">' +
-      "Lanzar banda de sonido</button></div>" +
-      '<div class="soundtrack-np-controls hidden" data-role="controls">' +
-      '<label class="soundtrack-np-field"><span>Pieza</span>' +
-      '<select class="soundtrack-np-select" data-role="piece">' + pieceOptions("") + "</select></label>" +
-      '<label class="soundtrack-np-field"><span>Tensión</span>' +
-      '<input type="range" min="0" max="100" step="1" data-role="tension" aria-label="Tensión">' +
-      '<span class="soundtrack-np-value" data-role="tension-value"></span></label>' +
-      '<button type="button" class="btn btn--secondary" data-role="playpause">Parar música</button>' +
-      '<div class="soundtrack-np-players" data-role="players"></div>' +
-      "</div>";
+    handlers = {
+      click: onHostClick,
+      contextmenu: onHostContext,
+      input: onHostInput,
+      focusout: onHostFocusOut,
+    };
+    host.addEventListener("click", handlers.click);
+    host.addEventListener("contextmenu", handlers.contextmenu);
+    host.addEventListener("input", handlers.input);
+    host.addEventListener("focusout", handlers.focusout);
+    document.addEventListener("click", onDocClick, true);
+    document.addEventListener("keydown", onDocKey);
+    document.addEventListener("visibilitychange", onVisibility);
 
-    ["dot", "toggle", "controls", "piece", "tension", "tension-value", "playpause", "players"].forEach(
-      function (r) {
-        els[r] = host.querySelector('[data-role="' + r + '"]');
-      },
-    );
-
-    els.toggle.addEventListener("click", function () {
-      if (ns.controller.getNarratorState(chronicleId)) ns.controller.endBand(chronicleId);
-      else ns.controller.launchBand(chronicleId);
+    unsubscribe = ns.controller.onChange(function () {
+      checkUnknownPlayers();
+      render();
     });
-    els.piece.addEventListener("change", function () {
-      ns.controller.setNarratorState(chronicleId, { preset: els.piece.value });
-    });
-    els.tension.addEventListener("input", function () {
-      var v = Number(els.tension.value) / 100;
-      els["tension-value"].textContent = els.tension.value;
-      pendingTension = v;
-      if (tensionTimer) return;
-      tensionTimer = setTimeout(function () {
-        tensionTimer = null;
-        if (pendingTension === null) return;
-        ns.controller.setNarratorState(chronicleId, { tension: pendingTension });
-        pendingTension = null;
-      }, TENSION_THROTTLE_MS);
-    });
-    els.playpause.addEventListener("click", function () {
-      var cur = ns.controller.getNarratorState(chronicleId);
-      ns.controller.setNarratorState(chronicleId, { playing: !(cur && cur.playing) });
-    });
-    els.players.addEventListener("change", function (e) {
-      var sel = e.target.closest("[data-player]");
-      if (!sel) return;
-      ns.controller.setPersonalLayer(chronicleId, sel.dataset.player, sel.value);
-    });
-
-    unsubscribe = ns.controller.onChange(render);
     render();
-  }
-
-  function renderPlayers(players, narratorState) {
-    var sig = JSON.stringify([
-      players.map(function (p) {
-        return [p.playerId, p.joined, p.volume, p.nowPlaying, p.personalLayer];
-      }),
-      narratorState.layers,
-    ]);
-    if (sig === playersSig) return;
-    playersSig = sig;
-    if (!players.length) {
-      els.players.innerHTML = '<p class="muted">Ningún jugador conectado a la banda todavía.</p>';
-      return;
-    }
-    els.players.innerHTML = players
-      .map(function (p) {
-        var layer = narratorState.layers[p.playerId] || "";
-        return (
-          '<div class="soundtrack-np-player">' +
-          '<span class="soundtrack-dot ' + (p.joined ? "is-joined" : "is-alert") + '"></span>' +
-          '<span class="soundtrack-np-player-name">' + escapeHtml(p.name || "Jugador") + "</span>" +
-          '<span class="soundtrack-np-player-info">' +
-          (p.joined
-            ? (p.nowPlaying ? escapeHtml(pieceName(p.nowPlaying)) + " · " : "") +
-              "vol " + Math.round((p.volume || 0) * 100)
-            : "sin unirse") +
-          "</span>" +
-          '<select class="soundtrack-np-select" data-player="' + escapeHtml(p.playerId) +
-          '" aria-label="Capa personal">' + layerOptions(layer) + "</select>" +
-          "</div>"
-        );
-      })
-      .join("");
-  }
-
-  function render() {
-    if (!host || !els.toggle) return;
-    var st = ns.controller.getNarratorState(chronicleId);
-    var live = !!st;
-    els.toggle.textContent = live ? "Terminar banda" : "Lanzar banda de sonido";
-    els.toggle.classList.toggle("btn--danger", live);
-    els.toggle.classList.toggle("btn--primary", !live);
-    els.dot.className = "soundtrack-dot " + (live ? "is-joined" : "");
-    els.controls.classList.toggle("hidden", !live);
-    if (!live) {
-      playersSig = "";
-      return;
-    }
-    if (els.piece.value !== st.preset) els.piece.value = st.preset;
-    if (global.document.activeElement !== els.tension) {
-      els.tension.value = String(Math.round(st.tension * 100));
-      els["tension-value"].textContent = els.tension.value;
-    }
-    els.playpause.textContent = st.playing ? "Parar música" : "Reproducir música";
-    renderPlayers(ns.controller.getPlayers(chronicleId), st);
+    refreshScores(true);
+    refreshParticipants();
   }
 
   function destroy() {
     if (unsubscribe) unsubscribe();
     unsubscribe = null;
-    if (tensionTimer) clearTimeout(tensionTimer);
-    tensionTimer = null;
-    pendingTension = null;
-    if (host) host.innerHTML = "";
+    if (releasePresence) releasePresence();
+    releasePresence = null;
+    closeMenu();
+    ns.scoresRepo && ns.scoresRepo.close();
+    document.removeEventListener("click", onDocClick, true);
+    document.removeEventListener("keydown", onDocKey);
+    document.removeEventListener("visibilitychange", onVisibility);
+    if (host) {
+      if (handlers.click) host.removeEventListener("click", handlers.click);
+      if (handlers.contextmenu) host.removeEventListener("contextmenu", handlers.contextmenu);
+      if (handlers.input) host.removeEventListener("input", handlers.input);
+      if (handlers.focusout) host.removeEventListener("focusout", handlers.focusout);
+      host.innerHTML = "";
+    }
+    handlers = {};
     host = null;
     chronicleId = null;
-    els = {};
-    playersSig = "";
+    scores = [];
+    participants = [];
+    requestedPlayers = {};
+    errorText = "";
+    busy = false;
+    renderPending = false;
   }
 
   ns.narratorPanel = {
