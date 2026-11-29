@@ -7,8 +7,11 @@
 (function initSoundtrackScoresRepo(global) {
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
 
-  var MAX_FILE_BYTES = 100 * 1024;
+  // A file of up to MAX_CODE_CHARS bytes never holds more characters than the
+  // code limit, so the two limits agree.
   var MAX_CODE_CHARS = 100000;
+  var MAX_FILE_BYTES = MAX_CODE_CHARS;
+  var INVALID_SCORE = "Archivo no válido. Debe ser código Strudel.";
   var ALLOWED_EXT = ["txt", "js", "strudel"];
   var TYPE_LABELS = { music: "Música", effect: "Efecto", yeite: "Yeite" };
 
@@ -55,7 +58,9 @@
     return sortScores(await ns.service.fetchScores(chronicleId));
   }
 
-  function replaceScore(row) {
+  /** Replace a score in the context `c` (ignored if the modal was closed meanwhile). */
+  function replaceScore(c, row) {
+    if (ctx !== c || !c) return;
     var i = ctx.scores.findIndex(function (s) {
       return s.id === row.id;
     });
@@ -65,6 +70,7 @@
   }
 
   async function toggleInSession(score) {
+    var c = ctx;
     var turningOn = !score.in_session;
     var fields = { in_session: turningOn };
     if (turningOn) {
@@ -74,10 +80,11 @@
       });
       fields.session_sort = max + 1;
     }
-    replaceScore(await ns.service.updateScore(score.id, fields));
+    replaceScore(c, await ns.service.updateScore(score.id, fields));
   }
 
   async function move(score, delta) {
+    var c = ctx;
     var group = sortScores(
       ctx.scores.filter(function (s) {
         return s.in_session && s.type === score.type;
@@ -93,18 +100,20 @@
     group[j] = tmp;
     for (var k = 0; k < group.length; k++) {
       if (group[k].session_sort !== k) {
-        replaceScore(await ns.service.updateScore(group[k].id, { session_sort: k }));
+        replaceScore(c, await ns.service.updateScore(group[k].id, { session_sort: k }));
       }
     }
   }
 
   async function removeScore(score) {
+    var c = ctx;
     var ok = await global.ABNShared.modal.confirm(
       "¿Borrar la partitura «" + score.name + "»? No cambia lo que ya está sonando.",
       { confirmLabel: "Borrar" },
     );
-    if (!ok) return;
+    if (!ok || ctx !== c) return;
     await ns.service.deleteScore(score.id);
+    if (ctx !== c) return;
     ctx.scores = ctx.scores.filter(function (s) {
       return s.id !== score.id;
     });
@@ -275,7 +284,7 @@
       '<label class="sc-field"><span>Nombre</span>' +
       '<input class="sc-input" name="name" type="text" maxlength="120" value="' +
       escapeHtml(s ? s.name : "") + '"></label>' +
-      '<label class="sc-field"><span>Archivo (.txt, .js, .strudel; hasta 100 KB)</span>' +
+      '<label class="sc-field"><span>Archivo (.txt, .js, .strudel; hasta 100 000 caracteres)</span>' +
       '<input class="sc-input" name="file" type="file" accept=".txt,.js,.strudel,text/plain"></label>' +
       '<div class="sc-field"><span>Tags</span><div data-role="form-tags"></div></div>' +
       '<label class="sc-field"><span>Código Strudel (la última expresión es el patrón)</span>' +
@@ -322,6 +331,24 @@
     el.classList.toggle("hidden", !message);
   }
 
+  /**
+   * Test-evaluate code inside the sandbox (never in this page).
+   * Resolves { ok: true } or { ok: false, message }.
+   */
+  async function checkStrudel(code) {
+    var res = await ns.engine.validate(code);
+    if (res.ok) return { ok: true };
+    if (res.unavailable) {
+      return {
+        ok: false,
+        message:
+          "No se pudo validar la partitura (el motor de audio no está disponible" +
+          (res.error ? ": " + res.error : "") + "). Reintentá en un momento.",
+      };
+    }
+    return { ok: false, message: INVALID_SCORE + (res.error ? " " + res.error : "") };
+  }
+
   async function onFileChosen(input) {
     var file = input.files && input.files[0];
     if (!file) return;
@@ -335,24 +362,36 @@
     }
     if (file.size > MAX_FILE_BYTES) {
       input.value = "";
-      showFormError("El archivo supera los 100 KB.");
+      showFormError("El archivo supera los 100 000 caracteres.");
       return;
     }
+    var c = ctx;
     var text;
     try {
       text = await file.text();
     } catch (_e) {
+      if (ctx !== c || !overlay) return;
       input.value = "";
       showFormError("No se pudo leer el archivo.");
       return;
     }
+    if (ctx !== c || !overlay) return;
     if (text.indexOf("\u0000") >= 0) {
       input.value = "";
       showFormError("El archivo no es de texto.");
       return;
     }
+    // The file must be Strudel code: test-evaluate it in the sandbox.
+    var check = await checkStrudel(text);
+    if (ctx !== c || !overlay) return;
+    if (!check.ok) {
+      input.value = "";
+      showFormError(check.message);
+      return;
+    }
     showFormError("");
     var form = overlay.querySelector('[data-role="form"]');
+    if (!form) return;
     form.elements.code.value = text;
     if (!form.elements.name.value.trim()) {
       form.elements.name.value = file.name.replace(/\.[^.]+$/, "").slice(0, 120);
@@ -371,9 +410,17 @@
     if (!(cycles > 0)) return showFormError("La duración debe ser mayor que cero.");
     showFormError("");
 
+    var c = ctx;
     var saveBtn = form.querySelector('[data-role="save"]');
     saveBtn.disabled = true;
     try {
+      var check = await checkStrudel(code);
+      if (ctx !== c) return;
+      if (!check.ok) {
+        showFormError(check.message);
+        saveBtn.disabled = false;
+        return;
+      }
       var fields = {
         type: type,
         name: name,
@@ -389,13 +436,15 @@
       } else {
         row = await ns.service.createScore(ctx.chronicleId, fields);
       }
-      replaceScore(row);
+      if (ctx !== c) return;
+      replaceScore(c, row);
       emitChange();
       ctx.view = "list";
       ctx.editing = null;
       renderList();
     } catch (e) {
       console.warn("ABNSoundtrack: save score error", e);
+      if (ctx !== c) return;
       showFormError("No se pudo guardar: " + ((e && e.message) || "error desconocido"));
       saveBtn.disabled = false;
     }
@@ -412,17 +461,22 @@
   // ---- Events -----------------------------------------------------------------------
 
   async function runAction(fn) {
+    var c = ctx;
     try {
       await fn();
+      if (ctx !== c) return;
       emitChange();
       if (ctx && ctx.view === "list") renderList();
     } catch (e) {
       console.warn("ABNSoundtrack: scores action error", e);
       await alertMsg("No se pudo completar la acción: " + ((e && e.message) || "error"));
-      if (ctx) {
+      if (ctx && ctx === c) {
         try {
-          ctx.scores = await load(ctx.chronicleId);
-          renderList();
+          var fresh = await load(c.chronicleId);
+          if (ctx === c) {
+            ctx.scores = fresh;
+            renderList();
+          }
         } catch (_e) {}
       }
     }
@@ -495,7 +549,7 @@
   async function open(chronicleId, opts) {
     close();
     opts = opts || {};
-    ctx = {
+    var c = (ctx = {
       chronicleId: chronicleId,
       scores: [],
       onChange: opts.onChange || null,
@@ -506,7 +560,7 @@
       editing: null,
       formTags: [],
       composerOpen: false,
-    };
+    });
     overlay = document.createElement("div");
     overlay.className = "app-modal-overlay sc-repo-overlay visible";
     document.body.appendChild(overlay);
@@ -525,12 +579,13 @@
     overlay.querySelector('[data-role="body"]').innerHTML = '<p class="muted">Cargando…</p>';
     try {
       var scores = await load(chronicleId);
-      if (!ctx || ctx.chronicleId !== chronicleId) return;
+      if (ctx !== c) return;
       ctx.scores = scores;
       emitChange();
       renderList();
     } catch (e) {
       console.warn("ABNSoundtrack: load scores error", e);
+      if (ctx !== c || !overlay) return;
       overlay.querySelector('[data-role="body"]').innerHTML =
         '<p class="sc-form-error">No se pudieron cargar las partituras.</p>';
     }

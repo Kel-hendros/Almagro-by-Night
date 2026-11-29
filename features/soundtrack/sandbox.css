@@ -1,0 +1,15 @@
+/* Sandbox frame of the soundtrack engine. System colors only: this document
+   has an opaque origin and cannot read the app's theme variables. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+#resume {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  font: inherit;
+  cursor: pointer;
+}

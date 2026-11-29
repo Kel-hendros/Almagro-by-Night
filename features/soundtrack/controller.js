@@ -17,6 +17,8 @@
   var TRACK_DEBOUNCE_MS = 250;
   var VOLUME_WRITE_MS = 150;
   var LOCAL_VOLUME_HOLD_MS = 600;
+  var TOMBSTONE_MS = 60 * 1000;
+  var PERIODIC_REFRESH_MS = 5 * 60 * 1000;
   var SUBSCRIBE_TIMEOUT_MS = 10000;
 
   var state = {
@@ -50,6 +52,8 @@
   var engineUnsub = null;
   var refreshTimer = null;
   var launchBusy = {};
+  var removedLayers = {}; // layerId -> timestamp (tombstones: an RPC answer must not resurrect them)
+  var visibilityHandler = null;
 
   // ---- Utilities ----------------------------------------------------------
 
@@ -144,6 +148,10 @@
     return ns.engine ? ns.engine.getErrors() : {};
   }
 
+  function getOnceErrors() {
+    return ns.engine ? ns.engine.getOnceErrors() : {};
+  }
+
   function getPresence(chronicleId) {
     var p = presence[chronicleId];
     return p ? p.entries.slice() : [];
@@ -200,7 +208,12 @@
   function applyAudio() {
     var band = state.bands[state.selectedId];
     if (state.joined && band && isAvailable(band)) {
+      // Global pause also cuts one-shots that are still sounding.
+      if (!band.playing) ns.engine.clearOnce();
       ns.engine.setLoops(computeAudible(band));
+      // "Fresh" only matters for the first application of a layer: from now on
+      // a rebuild (pause/resume, personal -> general) aligns by started_at.
+      clearFresh(band);
     } else {
       ns.engine.stop();
     }
@@ -221,6 +234,7 @@
     if (!isAvailable(band) || !band.playing || !isForMe(row)) return;
     ns.engine.playOnce({
       id: row.id,
+      scoreId: row.score_id || null,
       code: row.code,
       volume: Number(row.volume),
       cycles: Number(row.cycles),
@@ -373,6 +387,9 @@
     var band = state.bands[state.selectedId];
     if (!band || !isAvailable(band) || state.joining) return false;
     state.joining = true;
+    // Synchronous part of the click: create the sandbox and queue the audio
+    // unlock before any await, so it is as close to the user gesture as possible.
+    ns.engine.prime();
     notify();
     try {
       ns.engine.setVolume(state.volume);
@@ -460,6 +477,14 @@
   }
 
   /** Insert/replace a loop or music row, mirroring what soundtrack_play does. */
+  function forgetLayer(id) {
+    var now = Date.now();
+    removedLayers[id] = now;
+    Object.keys(removedLayers).forEach(function (k) {
+      if (now - removedLayers[k] > TOMBSTONE_MS) delete removedLayers[k];
+    });
+  }
+
   function upsertLayer(band, row, fresh) {
     var prev = band.layers[row.id];
     var copy = Object.assign({}, row);
@@ -470,9 +495,12 @@
       if (id === row.id) return;
       var sameTarget = (other.target_player_id || null) === (row.target_player_id || null);
       if (!sameTarget) return;
-      if (row.type === "music" && other.type === "music") delete band.layers[id];
-      else if (row.type !== "music" && other.score_id && other.score_id === row.score_id && other.loop) {
+      if (row.type === "music" && other.type === "music") {
         delete band.layers[id];
+        forgetLayer(id);
+      } else if (row.type !== "music" && other.score_id && other.score_id === row.score_id && other.loop) {
+        delete band.layers[id];
+        forgetLayer(id);
       }
     });
     band.layers[row.id] = copy;
@@ -486,12 +514,22 @@
         changed = true;
       }
     });
+    forgetLayer(id);
     return changed;
   }
 
   function processBandEvent(payload) {
+    if (payload.eventType === "DELETE") {
+      // Band row gone (chronicle deleted, access revoked server-side).
+      var gone = payload.old && state.bands[payload.old.chronicle_id];
+      if (gone) {
+        gone.live = false;
+        gone.layers = {};
+      }
+      return;
+    }
     var row = payload.new;
-    if (!row || payload.eventType === "DELETE") return;
+    if (!row) return;
     if (!applyBandRow(row)) {
       scheduleChroniclesRefresh();
       return;
@@ -622,18 +660,37 @@
     }
   }
 
+  async function refreshNow() {
+    if (!state.connected) return;
+    try {
+      await loadChronicles();
+      await reloadState();
+    } catch (e) {
+      console.warn("ABNSoundtrack: refresh error", e);
+    }
+  }
+
   function scheduleChroniclesRefresh() {
     if (refreshTimer) return;
-    refreshTimer = setTimeout(async function () {
+    refreshTimer = setTimeout(function () {
       refreshTimer = null;
-      if (!state.connected) return;
-      try {
-        await loadChronicles();
-        await reloadState();
-      } catch (e) {
-        console.warn("ABNSoundtrack: refresh error", e);
-      }
+      refreshNow();
     }, 400);
+  }
+
+  /** Reload the user's chronicles and bands now (e.g. the panel found no band). */
+  function refreshChronicles() {
+    return refreshNow();
+  }
+
+  /** Periodic / on-focus check: picks up lost access and new chronicles. */
+  function onVisibility() {
+    if (document.visibilityState === "visible" && state.connected) scheduleChroniclesRefresh();
+  }
+
+  function periodicRefresh() {
+    afterStateChange();
+    scheduleChroniclesRefresh();
   }
 
   function onChroniclesChanged() {
@@ -746,9 +803,11 @@
 
   async function silenceMusic(chronicleId) {
     var band = requireNarrator(chronicleId);
-    await ns.service.deleteAllMusic(chronicleId);
+    // Silence removes the music for everyone; personal music stays.
+    await ns.service.deleteMusic(chronicleId, null);
     Object.keys(band.layers).forEach(function (id) {
-      if (band.layers[id].type === "music") delete band.layers[id];
+      var l = band.layers[id];
+      if (l.type === "music" && !l.target_player_id) delete band.layers[id];
     });
     afterStateChange();
   }
@@ -766,7 +825,8 @@
       opts.targetPlayerId || null,
       opts.loop !== false,
     );
-    if (row) {
+    // Realtime may already have replaced/removed this layer: do not resurrect it.
+    if (row && !removedLayers[row.id]) {
       if (row.loop === false) handleOnce(band, row);
       else upsertLayer(band, row, isListening(chronicleId));
     }
@@ -828,6 +888,9 @@
     volumePending = {};
     localVolumeUntil = {};
     seenOnce = {};
+    removedLayers = {};
+    if (visibilityHandler) document.removeEventListener("visibilitychange", visibilityHandler);
+    visibilityHandler = null;
     if (engineUnsub) engineUnsub();
     engineUnsub = null;
     global.removeEventListener("abn-chronicles-changed", onChroniclesChanged);
@@ -879,7 +942,9 @@
       global.addEventListener("abn-chronicles-changed", onChroniclesChanged);
       await openRowsChannel();
       await reloadState();
-      staleTimer = setInterval(afterStateChange, 5 * 60 * 1000);
+      staleTimer = setInterval(periodicRefresh, PERIODIC_REFRESH_MS);
+      visibilityHandler = onVisibility;
+      document.addEventListener("visibilitychange", visibilityHandler);
       state.connecting = false;
       notify();
     } catch (e) {
@@ -904,6 +969,8 @@
     getRole: getRole,
     getPlayerId: getPlayerId,
     getLayerErrors: getLayerErrors,
+    getOnceErrors: getOnceErrors,
+    refreshChronicles: refreshChronicles,
     getPresence: getPresence,
     isListening: isListening,
     observePresence: observePresence,

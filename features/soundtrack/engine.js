@@ -1,46 +1,45 @@
 /**
- * Soundtrack engine - wraps Strudel (@strudel/web@1.3.0, AGPL-3.0).
+ * Soundtrack engine - page side. A thin client of the sandboxed iframe where
+ * Strudel (@strudel/web@1.3.0, AGPL-3.0) and every score run.
  *
- * - Lazy: the script is only appended when someone asks to hear something
- *   (load()). Stopping never loads Strudel.
- * - "Script loaded" and "init done" are separate promises, so a retry never
- *   adds a second <script> nor calls initStrudel twice.
- * - Every layer (music, loop, one-shot) is evaluated on its own, so one broken
- *   score is skipped and reported without silencing the rest. Evaluation does
- *   not use the global evaluate() (it swallows errors): it runs Strudel's own
- *   transpiler and executes the result, which lets us catch errors and
- *   intercept setcps()/setcpm() per layer.
- * - Each layer keeps its own written tempo: the global clock is fixed and a
- *   layer written at C cycles/second is sped up by C / CLOCK_CPS (.fast()).
- * - All layers are combined in a single stack(). Per-layer volume scales the
- *   `gain` of each hap, so the score's own dynamics are preserved.
+ * Why a sandbox: a score is arbitrary JavaScript written by any narrator. It
+ * is never evaluated in this page. The iframe has sandbox="allow-scripts"
+ * (no allow-same-origin): opaque origin, no access to this page, its storage
+ * or its Supabase session. All the engine logic lives in sandbox.js.
+ *
+ * - Lazy: the iframe is only created when someone asks to hear something
+ *   (prime/load/setLoops with layers/validate). Stopping never creates it.
+ * - Messages: the page only accepts messages whose event.source is the
+ *   iframe's contentWindow, and treats everything in them as untrusted data
+ *   (shapes validated, strings only ever shown through textContent/escaping).
+ * - The controller-facing API is the one the in-page engine had, plus
+ *   prime(), validate(), getOnceErrors() and setFrameVisible().
  */
 (function initSoundtrackEngine(global) {
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
 
-  var STRUDEL_URL = "https://unpkg.com/@strudel/web@1.3.0";
-  var SAMPLES = "github:tidalcycles/dirt-samples";
-  var CLOCK_CPS = 0.5; // Strudel's default scheduler tempo; fixed for the session
-  var DEFAULT_GAIN = 0.8; // superdough default gain when a hap has none
-  var FADE_S = 0.25;
-  var ONCE_TAIL_MS = 400;
-  var MAX_ELAPSED_S = 6 * 3600;
+  var TAG = "soundtrack";
+  var SANDBOX_URL = "features/soundtrack/sandbox.html";
+  var HELLO_TIMEOUT_MS = 20000;
+  var LOAD_TIMEOUT_MS = 60000;
+  var VALIDATE_TIMEOUT_MS = 20000;
+  var MAX_TEXT = 300;
+  var STATES = { idle: 1, loading: 1, ready: 1, error: 1 };
 
-  var scriptPromise = null;
-  var initPromise = null;
-  var repl = null;
+  var frame = null;
+  var ready = false;
+  var readyPromise = null;
+  var helloTimer = null;
+  var listening = false;
+  var loadPromise = null;
+  var seq = 0;
+  var pending = {}; // id -> { resolve, reject, timer }
 
   var status = { state: "idle", error: "", suspended: false };
   var statusListeners = [];
-
   var volume = 0.8;
-  var wantedLoops = []; // [{id,type,code,volume,startedAt,fresh}]
-  var wantedOnce = []; // [{id,code,volume,cycles}]
-  var entries = {}; // id -> entry (evaluated layer)
-  var errors = {}; // id -> message
-  var lastMusicKey = "";
-  var rebuildQueue = Promise.resolve();
-  var rebuildPending = false;
+  var layerErrors = {}; // layer id -> message
+  var onceErrors = {}; // score id -> message
   var onceListener = null;
 
   // ---- Status -----------------------------------------------------------
@@ -80,375 +79,208 @@
   }
 
   function getErrors() {
-    return Object.assign({}, errors);
+    return Object.assign({}, layerErrors);
   }
 
-  function checkSuspended() {
-    var suspended = false;
-    try {
-      if (repl && typeof global.getAudioContext === "function") {
-        suspended = global.getAudioContext().state !== "running";
-      }
-    } catch (_e) {}
-    setStatus({ suspended: suspended });
-    return suspended;
+  function getOnceErrors() {
+    return Object.assign({}, onceErrors);
   }
 
-  // ---- Loading ----------------------------------------------------------
+  // ---- Sandbox iframe ---------------------------------------------------
 
-  function loadScript() {
-    if (global.strudel && typeof global.initStrudel === "function") {
-      return Promise.resolve();
-    }
-    if (scriptPromise) return scriptPromise;
-    scriptPromise = new Promise(function (resolve, reject) {
-      var script = document.createElement("script");
-      script.src = STRUDEL_URL;
-      script.async = true;
-      script.onload = function () {
-        if (typeof global.initStrudel === "function") resolve();
-        else {
-          script.remove();
-          reject(new Error("Strudel cargó pero no expone initStrudel"));
-        }
-      };
-      script.onerror = function () {
-        script.remove();
-        reject(new Error("No se pudo descargar Strudel"));
-      };
-      document.head.appendChild(script);
-    }).catch(function (e) {
-      scriptPromise = null; // a retry appends a fresh <script>
-      throw e;
+  function text(v) {
+    return typeof v === "string" ? v.slice(0, MAX_TEXT) : "";
+  }
+
+  function failPending(error) {
+    Object.keys(pending).forEach(function (id) {
+      var p = pending[id];
+      clearTimeout(p.timer);
+      delete pending[id];
+      p.reject(error);
     });
-    return scriptPromise;
+  }
+
+  function onMessage(event) {
+    if (!frame || event.source !== frame.contentWindow) return;
+    var msg = event.data;
+    if (!msg || typeof msg !== "object" || msg.abn !== TAG) return;
+
+    if (typeof msg.event === "string") {
+      handleEvent(msg);
+      return;
+    }
+    var p = pending[msg.id];
+    if (!p) return;
+    delete pending[msg.id];
+    clearTimeout(p.timer);
+    if (msg.ok === true) p.resolve(msg.data);
+    else p.reject(new Error(text(msg.error) || "Error del motor de audio"));
+  }
+
+  function handleEvent(msg) {
+    if (msg.event === "hello") {
+      if (!ready && frame) {
+        ready = true;
+        clearTimeout(helloTimer);
+        if (frame._resolveReady) frame._resolveReady();
+      }
+    } else if (msg.event === "status") {
+      setStatus({
+        state: STATES[msg.state] ? msg.state : "error",
+        error: text(msg.error),
+        suspended: msg.suspended === true,
+      });
+    } else if (msg.event === "layers") {
+      var next = {};
+      var src = msg.errors && typeof msg.errors === "object" ? msg.errors : {};
+      Object.keys(src).forEach(function (id) {
+        if (typeof src[id] === "string") next[id] = text(src[id]);
+      });
+      layerErrors = next;
+      emit();
+    } else if (msg.event === "once-ended") {
+      if (typeof msg.id === "string" && typeof onceListener === "function") onceListener(msg.id);
+    } else if (msg.event === "once-failed") {
+      if (typeof msg.scoreId === "string" && msg.scoreId) {
+        onceErrors[msg.scoreId] = text(msg.message) || "Error en la partitura";
+        emit();
+      }
+    }
+  }
+
+  function destroyFrame() {
+    clearTimeout(helloTimer);
+    failPending(new Error("El motor de audio se reinició"));
+    if (listening) global.removeEventListener("message", onMessage);
+    listening = false;
+    if (frame) frame.remove();
+    frame = null;
+    ready = false;
+    readyPromise = null;
+    loadPromise = null;
+  }
+
+  function ensureFrame() {
+    if (frame) return readyPromise;
+    var f = document.createElement("iframe");
+    f.className = "soundtrack-sandbox";
+    f.setAttribute("sandbox", "allow-scripts"); // never add allow-same-origin
+    f.setAttribute("allow", "autoplay");
+    f.setAttribute("title", "Motor de audio de la banda de sonido");
+    f.setAttribute("aria-hidden", "true");
+    f.tabIndex = -1;
+    frame = f;
+    ready = false;
+    readyPromise = new Promise(function (resolve, reject) {
+      f._resolveReady = resolve;
+      helloTimer = setTimeout(function () {
+        if (frame !== f || ready) return;
+        var err = new Error("No se pudo iniciar el motor de audio");
+        destroyFrame();
+        setStatus({ state: "error", error: err.message });
+        reject(err);
+      }, HELLO_TIMEOUT_MS);
+    });
+    readyPromise.catch(function () {});
+    global.addEventListener("message", onMessage);
+    listening = true;
+    f.src = SANDBOX_URL;
+    document.body.appendChild(f);
+    return readyPromise;
+  }
+
+  function postNow(id, op, args) {
+    var msg = Object.assign({}, args || {}, { abn: TAG, id: id, op: op });
+    frame.contentWindow.postMessage(msg, "*"); // opaque origin: "*" is the only target
+  }
+
+  /**
+   * Send an operation. When the frame is ready the message is posted
+   * synchronously (so it is still inside the user's click); otherwise it waits
+   * for the sandbox handshake.
+   */
+  function send(op, args, timeoutMs) {
+    var wait = ensureFrame();
+    var id = "m" + ++seq;
+    return new Promise(function (resolve, reject) {
+      var p = { resolve: resolve, reject: reject, timer: null };
+      pending[id] = p;
+      if (timeoutMs) {
+        p.timer = setTimeout(function () {
+          delete pending[id];
+          reject(new Error("El motor de audio no respondió"));
+        }, timeoutMs);
+      }
+      var go = function () {
+        if (pending[id]) postNow(id, op, args);
+      };
+      if (ready) go();
+      else wait.then(go, function (e) {
+        if (pending[id]) {
+          delete pending[id];
+          clearTimeout(p.timer);
+          reject(e);
+        }
+      });
+    });
+  }
+
+  // ---- Public API -------------------------------------------------------
+
+  /**
+   * Create the sandbox (if needed) and queue a resume. Call it synchronously
+   * from the user's click, before any await, so the unlock reaches the audio
+   * context as early as possible.
+   */
+  function prime() {
+    send("resume").catch(function () {});
   }
 
   function load() {
-    if (initPromise) return initPromise;
+    if (loadPromise) return loadPromise;
     setStatus({ state: "loading", error: "" });
-    initPromise = loadScript()
+    loadPromise = send("load", { volume: volume }, LOAD_TIMEOUT_MS)
       .then(function () {
-        return global.initStrudel({
-          prebake: function () {
-            // Missing samples must not break synth-only scores.
-            return Promise.resolve(global.samples(SAMPLES)).catch(function (e) {
-              console.warn("ABNSoundtrack.engine: samples error", e);
-            });
-          },
-        });
-      })
-      .then(async function (r) {
-        repl = r;
-        // Fixed global clock. Layers carry their own tempo through .fast().
-        try {
-          repl.setCps(CLOCK_CPS);
-        } catch (_e) {}
-        // One evaluation registers Strudel's repl helpers (e.g. .cpm()).
-        try {
-          await global.evaluate("silence", false);
-        } catch (_e) {}
-        try {
-          repl.setCps(CLOCK_CPS);
-        } catch (_e) {}
-        setStatus({ state: "ready", error: "" });
-        try {
-          await global.getAudioContext().resume();
-        } catch (_e) {}
-        checkSuspended();
-        applyVolume(0.01);
+        return null;
       })
       .catch(function (e) {
-        initPromise = null; // allow a retry (script promise already handled)
-        repl = null;
-        setStatus({
-          state: "error",
-          error: (e && e.message) || "No se pudo iniciar el audio",
-        });
+        loadPromise = null; // the sandbox allows a retry
+        setStatus({ state: "error", error: text(e && e.message) || "No se pudo iniciar el audio" });
         throw e;
       });
-    return initPromise;
+    return loadPromise;
   }
 
-  /** Try to resume a suspended AudioContext (call from a user gesture). */
-  async function resume() {
-    try {
-      if (repl) await global.getAudioContext().resume();
-    } catch (_e) {}
-    return !checkSuspended();
-  }
-
-  // ---- Master volume ----------------------------------------------------
-
-  function getMasterGain() {
-    try {
-      var getter =
-        global.getSuperdoughAudioController ||
-        (global.strudel && global.strudel.getSuperdoughAudioController);
-      return getter().output.destinationGain;
-    } catch (_e) {
-      return null;
-    }
-  }
-
-  function rampMaster(target, seconds) {
-    var node = getMasterGain();
-    if (!node) return;
-    var now = node.context.currentTime;
-    node.gain.cancelScheduledValues(now);
-    node.gain.setValueAtTime(node.gain.value, now);
-    node.gain.linearRampToValueAtTime(target, now + Math.max(0.005, seconds || 0.05));
-  }
-
-  function applyVolume(fadeSeconds) {
-    rampMaster(volume, fadeSeconds);
+  /** Ask the sandbox to resume its AudioContext. Resolves true when running. */
+  function resume() {
+    if (!frame) return Promise.resolve(false);
+    return send("resume")
+      .then(function (data) {
+        return !!(data && data.running);
+      })
+      .catch(function () {
+        return false;
+      });
   }
 
   function setVolume(v) {
     volume = Math.max(0, Math.min(1, Number(v) || 0));
-    if (repl) applyVolume(0.05);
+    if (frame && ready) send("setVolume", { volume: volume }).catch(function () {});
   }
 
   function getVolume() {
     return volume;
   }
 
-  function sleep(ms) {
-    return new Promise(function (r) {
-      setTimeout(r, ms);
-    });
-  }
-
-  // ---- Per-layer evaluation ----------------------------------------------
-
-  function patternOf(value) {
-    return value && value._Pattern ? value.__pure : value;
-  }
-
-  /**
-   * Evaluate one score. Returns { pattern, cps } or throws. `cps` is the tempo
-   * the score asked for with setcps()/setcpm() (null = Strudel default).
-   */
-  async function evalScore(code) {
-    var strudel = global.strudel;
-    if (!strudel || typeof strudel.transpiler !== "function") {
-      throw new Error("Strudel no está listo");
-    }
-    var captured = { cps: null };
-    function capture(divisor) {
-      return function (v) {
-        var n = Number(patternOf(v));
-        if (isFinite(n) && n > 0) captured.cps = n / divisor;
-        return global.silence;
-      };
-    }
-    var overrides = {
-      setcps: capture(1),
-      setCps: capture(1),
-      setcpm: capture(60),
-      setCpm: capture(60),
-    };
-    var saved = {};
-    var names = Object.keys(overrides);
-    names.forEach(function (n) {
-      saved[n] = Object.getOwnPropertyDescriptor(global, n);
-      global[n] = overrides[n];
-    });
-    var pattern;
-    try {
-      var out = strudel.transpiler(code, { id: "abn-soundtrack" });
-      var run = Function('"use strict";return ((async ()=>{' + out.output + "})())");
-      pattern = await run();
-    } finally {
-      names.forEach(function (n) {
-        if (saved[n]) Object.defineProperty(global, n, saved[n]);
-        else delete global[n];
-      });
-    }
-    if (!strudel.isPattern(pattern)) {
-      throw new Error("La partitura no termina en un patrón");
-    }
-    return { pattern: pattern, cps: captured.cps };
-  }
-
-  // ---- Stack building ---------------------------------------------------
-
-  function schedulerNow() {
-    // Global cycle at which new layers can start (next unqueried point).
-    try {
-      var sch = repl.scheduler;
-      return sch.started ? sch.lastEnd : 0;
-    } catch (_e) {
-      return 0;
-    }
-  }
-
-  function withVolume(pattern, vol) {
-    if (vol >= 0.999) return pattern;
-    return pattern.withValue(function (v) {
-      if (!v || typeof v !== "object") return v;
-      var g = typeof v.gain === "number" ? v.gain : DEFAULT_GAIN;
-      return Object.assign({}, v, { gain: g * vol });
-    });
-  }
-
-  function layerPattern(entry) {
-    var p = withVolume(entry.base, entry.volume);
-    if (entry.once) {
-      var from = entry.startCycle;
-      var to = entry.endCycle;
-      p = p.filterHaps(function (h) {
-        if (!h.whole) return false;
-        var b = h.whole.begin.valueOf();
-        return b >= from - 1e-6 && b < to - 1e-6;
-      });
-    }
-    return p;
-  }
-
-  async function ensureEntry(spec, once) {
-    var existing = entries[spec.id];
-    if (existing && existing.code === spec.code) {
-      existing.volume = spec.volume;
-      return existing;
-    }
-    try {
-      var res = await evalScore(spec.code);
-      var ratio = (res.cps || CLOCK_CPS) / CLOCK_CPS;
-      var startCycle = schedulerNow();
-      var elapsed = 0;
-      if (!once && !spec.fresh && spec.startedAt) {
-        elapsed = Math.min(MAX_ELAPSED_S, Math.max(0, (Date.now() - spec.startedAt) / 1000));
-      }
-      // Position in layer time at global cycle t: (t - origin) * ratio.
-      var origin = startCycle - elapsed * CLOCK_CPS;
-      var base = res.pattern.fast(ratio).late(origin);
-      var entry = {
-        id: spec.id,
-        code: spec.code,
-        type: spec.type,
-        volume: spec.volume,
-        base: base,
-        once: !!once,
-        startCycle: startCycle,
-        endCycle: once ? startCycle + (spec.cycles || 1) / ratio : Infinity,
-        cps: res.cps || CLOCK_CPS,
-      };
-      entries[spec.id] = entry;
-      delete errors[spec.id];
-      return entry;
-    } catch (e) {
-      console.warn("ABNSoundtrack.engine: score error", e);
-      errors[spec.id] = (e && e.message) || "Error en la partitura";
-      delete entries[spec.id];
-      return null;
-    }
-  }
-
-  async function doRebuild() {
-    rebuildPending = false;
-    var loops = wantedLoops.slice();
-    var once = wantedOnce.slice();
-    var wantedIds = {};
-    loops.concat(once).forEach(function (l) {
-      wantedIds[l.id] = true;
-    });
-    Object.keys(entries).forEach(function (id) {
-      if (!wantedIds[id]) delete entries[id];
-    });
-    Object.keys(errors).forEach(function (id) {
-      if (!wantedIds[id]) delete errors[id];
-    });
-
-    if (!loops.length && !once.length) {
-      await silence();
-      return;
-    }
-    if (!repl) return;
-
-    var musicKey = loops
-      .filter(function (l) {
-        return l.type === "music";
-      })
-      .map(function (l) {
-        return l.id;
-      })
-      .join(",");
-    var musicChanged = lastMusicKey !== "" && musicKey !== lastMusicKey;
-    var wasRunning = false;
-    try {
-      wasRunning = !!repl.scheduler.started;
-    } catch (_e) {}
-    if (musicChanged && wasRunning) {
-      rampMaster(0, FADE_S);
-      await sleep(FADE_S * 1000);
-    }
-
-    var active = [];
-    for (var i = 0; i < loops.length; i++) {
-      var e1 = await ensureEntry(loops[i], false);
-      if (e1) active.push(e1);
-    }
-    for (var j = 0; j < once.length; j++) {
-      var e2 = await ensureEntry(once[j], true);
-      if (e2) active.push(e2);
-    }
-    emit(); // layer errors may have changed
-
-    if (!active.length) {
-      await silence();
-      return;
-    }
-    var stackFn = global.stack;
-    var pattern = stackFn.apply(null, active.map(layerPattern));
-    await repl.setPattern(pattern, true);
-    lastMusicKey = musicKey;
-    applyVolume(musicChanged ? FADE_S : 0.05);
-    checkSuspended();
-  }
-
-  async function silence() {
-    if (!repl) return;
-    var running = false;
-    try {
-      running = !!repl.scheduler.started;
-    } catch (_e) {}
-    if (running) {
-      var node = getMasterGain();
-      if (node) {
-        rampMaster(0, FADE_S);
-        await sleep(FADE_S * 1000);
-      }
-      try {
-        repl.stop();
-      } catch (_e) {}
-    }
-    entries = {}; // the clock restarts at cycle 0: cached start cycles are stale
-    lastMusicKey = "";
-    applyVolume(0.01);
-  }
-
-  function rebuild() {
-    if (rebuildPending) return rebuildQueue;
-    rebuildPending = true;
-    rebuildQueue = rebuildQueue.then(function () {
-      return doRebuild().catch(function (e) {
-        console.warn("ABNSoundtrack.engine: rebuild error", e);
-      });
-    });
-    return rebuildQueue;
-  }
-
-  // ---- Public API -------------------------------------------------------
-
   /**
    * Set the looping layers that must sound (music + loops).
    * Items: { id, type, code, volume (0..1), startedAt (ms), fresh }.
-   * An empty list silences loops. Never loads Strudel when there is nothing
-   * to play and it was not loaded yet.
+   * An empty list silences loops. Never creates the sandbox when there is
+   * nothing to play and it does not exist yet.
    */
   function setLoops(list) {
-    wantedLoops = (list || []).map(function (l) {
+    var items = (list || []).map(function (l) {
       return {
         id: l.id,
         type: l.type,
@@ -458,68 +290,78 @@
         fresh: !!l.fresh,
       };
     });
-    if (!repl) {
-      if (!wantedLoops.length && !wantedOnce.length) return Promise.resolve();
-      return load().then(rebuild, function () {});
-    }
-    return rebuild();
+    if (!frame && !items.length) return Promise.resolve();
+    if (!loadPromise) load().catch(function () {});
+    return send("setLoops", { list: items }).catch(function (e) {
+      console.warn("ABNSoundtrack.engine: setLoops error", e);
+    });
   }
 
-  /** Play a one-shot layer once: { id, code, volume, cycles }. */
+  /** Play a one-shot layer once: { id, scoreId, code, volume, cycles }. */
   function playOnce(item) {
-    if (!repl) return Promise.resolve();
-    var spec = {
-      id: item.id,
-      code: item.code,
-      volume: item.volume == null ? 1 : Math.max(0, Math.min(1, Number(item.volume))),
-      cycles: Number(item.cycles) > 0 ? Number(item.cycles) : 1,
-    };
-    wantedOnce = wantedOnce.filter(function (o) {
-      return o.id !== spec.id;
-    });
-    wantedOnce.push(spec);
-    var p = rebuild();
-    // Duration: cycles at the score's own tempo. cps is known after eval.
-    p.then(function () {
-      var entry = entries[spec.id];
-      var seconds = entry ? spec.cycles / entry.cps : spec.cycles / CLOCK_CPS;
-      setTimeout(function () {
-        wantedOnce = wantedOnce.filter(function (o) {
-          return o.id !== spec.id;
-        });
-        delete entries[spec.id];
-        delete errors[spec.id];
-        rebuild();
-        if (typeof onceListener === "function") onceListener(spec.id);
-      }, seconds * 1000 + ONCE_TAIL_MS);
-    });
-    return p;
+    if (!frame || !ready) return Promise.resolve();
+    if (item.scoreId) {
+      delete onceErrors[item.scoreId];
+    }
+    return send("playOnce", {
+      item: {
+        id: item.id,
+        scoreId: item.scoreId || null,
+        code: item.code,
+        volume: item.volume,
+        cycles: item.cycles,
+      },
+    }).catch(function () {});
   }
 
-  /** Drop pending one-shots (used when pausing). */
+  /** Cut one-shots still sounding (pause, silence). */
   function clearOnce() {
-    if (!wantedOnce.length) return;
-    wantedOnce = [];
+    if (!frame) return Promise.resolve();
+    return send("clearOnce").catch(function () {});
   }
 
   function setOnceListener(cb) {
     onceListener = cb;
   }
 
-  /** Stop everything. Never loads Strudel. */
+  /** Stop everything. Never creates the sandbox. */
   function stop() {
-    wantedLoops = [];
-    wantedOnce = [];
-    if (!repl) return Promise.resolve();
-    return rebuild();
+    onceErrors = {};
+    if (!frame) return Promise.resolve();
+    return send("stop").catch(function () {});
+  }
+
+  /**
+   * Test-evaluate a score inside the sandbox (never in this page).
+   * Resolves { ok: true } or { ok: false, error, unavailable }.
+   */
+  function validate(code) {
+    return send("validate", { code: String(code) }, VALIDATE_TIMEOUT_MS)
+      .then(function (data) {
+        if (data && data.ok === true) return { ok: true };
+        return { ok: false, error: text(data && data.error) };
+      })
+      .catch(function (e) {
+        return { ok: false, unavailable: true, error: text(e && e.message) };
+      });
+  }
+
+  /** Show the sandbox frame (it holds a fallback "Activar audio" button). */
+  function setFrameVisible(visible) {
+    if (!frame) return;
+    frame.classList.toggle("soundtrack-sandbox--visible", !!visible);
+    frame.setAttribute("aria-hidden", visible ? "false" : "true");
+    frame.tabIndex = visible ? 0 : -1;
   }
 
   ns.engine = {
+    prime: prime,
     load: load,
     resume: resume,
     onChange: onChange,
     getStatus: getStatus,
     getErrors: getErrors,
+    getOnceErrors: getOnceErrors,
     setLoops: setLoops,
     playOnce: playOnce,
     clearOnce: clearOnce,
@@ -527,5 +369,7 @@
     stop: stop,
     setVolume: setVolume,
     getVolume: getVolume,
+    validate: validate,
+    setFrameVisible: setFrameVisible,
   };
 })(window);

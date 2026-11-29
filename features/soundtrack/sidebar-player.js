@@ -18,6 +18,7 @@
   var unsubscribe = null;
   var els = {};
   var joinIcon = "play";
+  var retryHint = false;
   var docClickHandler = null;
   var docKeyHandler = null;
   var resizeHandler = null;
@@ -63,7 +64,8 @@
       var snap = ns.controller.getSnapshot();
       if (snap.joined && snap.suspended) {
         // Audio blocked by the browser: retry inside this click (user gesture).
-        ns.engine.resume().then(function () {
+        ns.engine.resume().then(function (running) {
+          retryHint = !running;
           render(ns.controller.getSnapshot());
         });
         return;
@@ -125,6 +127,10 @@
   }
 
   function render(snap) {
+    if (!snap.suspended) retryHint = false;
+    // Fallback: if the browser still blocks audio, show the sandbox's own
+    // "Activar audio" button (a click inside that frame is always accepted).
+    if (ns.engine) ns.engine.setFrameVisible(snap.suspended && open);
     var li = document.getElementById("menu-soundtrack");
     if (!li) return;
     var hasBand = snap.bands.length > 0 && !!snap.selectedId;
@@ -183,7 +189,9 @@
     if (snap.audioError) {
       msg = "No se pudo cargar el audio (" + snap.audioError + "). Tocá Unirse para reintentar.";
     } else if (snap.suspended) {
-      msg = "El navegador bloqueó el audio. Tocá «Activar audio» para escuchar.";
+      msg = retryHint
+        ? "Tocá de nuevo para activar el audio. Si sigue bloqueado, usá el botón «Activar audio» de abajo a la izquierda."
+        : "El navegador bloqueó el audio. Tocá «Activar audio» para escuchar.";
     }
     els.message.textContent = msg;
     els.message.classList.toggle("hidden", !msg);
@@ -204,6 +212,7 @@
     open = false;
     listOpen = false;
     if (popoverEl) popoverEl.classList.add("hidden");
+    if (ns.engine) ns.engine.setFrameVisible(false);
   }
 
   function togglePopover() {
@@ -228,6 +237,8 @@
     if (popoverEl) popoverEl.remove();
     popoverEl = null;
     joinIcon = "play";
+    retryHint = false;
+    if (ns.engine) ns.engine.setFrameVisible(false);
     els = {};
   }
 

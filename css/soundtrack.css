@@ -321,6 +321,7 @@
 
 .sp-pad {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: 4px;
   min-width: 0;
@@ -612,4 +613,39 @@
 .notif-card--soundtrack .notif-card-icon,
 .notif-toast--soundtrack .notif-toast-icon {
   color: var(--theme-accent);
+}
+
+/* Sandbox iframe of the audio engine: hidden, but still rendered (not
+   display:none) so the browser keeps its audio running. */
+.soundtrack-sandbox {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Fallback: the frame holds an "Activar audio" button the user can click
+   when the browser still blocks audio after the Join click. */
+.soundtrack-sandbox.soundtrack-sandbox--visible {
+  left: 16px;
+  bottom: 16px;
+  width: 180px;
+  height: 48px;
+  z-index: 1300;
+  opacity: 1;
+  pointer-events: auto;
+  border: 1px solid var(--theme-border-divider);
+  border-radius: 10px;
+  background: var(--theme-bg-surface);
+}
+
+.sp-pad-error {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--theme-danger);
 }

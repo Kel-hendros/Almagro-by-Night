@@ -20,6 +20,9 @@
   var errorText = "";
   var busy = false;
   var renderPending = false;
+  var dragging = false;
+  var bandRefreshAsked = false;
+  var unknownScoreAsked = {};
   var lastScoresFetch = 0;
   var requestedPlayers = {};
   var handlers = {};
@@ -119,9 +122,13 @@
 
   // ---- Rendering --------------------------------------------------------------
 
-  function rangeFocused() {
+  /** Layer id of the volume slider that has focus (keyboard use), if any. */
+  function focusedSliderLayer() {
     var a = document.activeElement;
-    return !!(host && a && host.contains(a) && a.matches && a.matches('input[type="range"]'));
+    if (host && a && host.contains(a) && a.matches && a.matches('input[type="range"][data-layer]')) {
+      return a.dataset.layer;
+    }
+    return null;
   }
 
   function itemTags(s) {
@@ -158,7 +165,9 @@
 
   function render(force) {
     if (!host) return;
-    if (!force && rangeFocused()) {
+    // Only an active drag blocks re-rendering (it would replace the slider
+    // under the pointer); the render is applied when the drag ends.
+    if (dragging) {
       renderPending = true;
       return;
     }
@@ -167,10 +176,17 @@
 
     var view = ns.controller.getBandView(chronicleId);
     var snap = ns.controller.getSnapshot();
+    // A chronicle created / un-archived after login may not have a band yet.
+    if (snap.connected && !view && !bandRefreshAsked) {
+      bandRefreshAsked = true;
+      ns.controller.refreshChronicles();
+    }
     var live = !!(view && view.available);
     var listening = ns.controller.isListening(chronicleId);
     var layers = view ? view.layers : [];
     var errors = listening ? ns.controller.getLayerErrors() : {};
+    var onceErrors = listening ? ns.controller.getOnceErrors() : {};
+    checkUnknownScores(layers);
     var playing = view ? view.playing : true;
     var presence = ns.controller.getPresence(chronicleId);
     var disabled = !live || busy;
@@ -266,7 +282,9 @@
             (disabled ? " disabled" : "") + '><i data-lucide="repeat"></i></button>' +
             '<button type="button" class="btn-icon" data-action="menu" data-score="' + escapeHtml(s.id) +
             '" aria-label="Para un jugador"' + (disabled ? " disabled" : "") +
-            '><i data-lucide="more-horizontal"></i></button></div>';
+            '><i data-lucide="more-horizontal"></i></button>' +
+            (onceErrors[s.id] ? '<span class="sp-pad-error">⚠ ' + escapeHtml(onceErrors[s.id]) + "</span>" : "") +
+            "</div>";
         });
         html += "</div>";
       }
@@ -331,8 +349,29 @@
     }
     html += "</section>";
 
+    var keepFocus = focusedSliderLayer();
     host.innerHTML = html;
     if (global.lucide) global.lucide.createIcons({ nodes: [host] });
+    if (keepFocus) {
+      var again = host.querySelector('input[type="range"][data-layer="' + cssEscape(keepFocus) + '"]');
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
+
+  function cssEscape(v) {
+    return global.CSS && global.CSS.escape ? global.CSS.escape(v) : String(v).replace(/"/g, '\\"');
+  }
+
+  /** A second narrator may have added scores this panel has not loaded yet. */
+  function checkUnknownScores(layers) {
+    var unknown = layers.some(function (l) {
+      return l.score_id && !scoreById(l.score_id) && !unknownScoreAsked[l.score_id];
+    });
+    if (!unknown) return;
+    layers.forEach(function (l) {
+      if (l.score_id && !scoreById(l.score_id)) unknownScoreAsked[l.score_id] = true;
+    });
+    refreshScores(false);
   }
 
   // ---- Presence ---------------------------------------------------------------
@@ -497,12 +536,14 @@
     ns.controller.setLayerVolume(input.dataset.layer, Number(input.value) / 100);
   }
 
-  function onHostFocusOut() {
-    if (!renderPending) return;
-    // Let focus settle on its next target before re-rendering.
-    setTimeout(function () {
-      if (host && renderPending) render();
-    }, 0);
+  function onHostPointerDown(e) {
+    if (e.target.closest && e.target.closest('input[type="range"]')) dragging = true;
+  }
+
+  function onDocPointerEnd() {
+    if (!dragging) return;
+    dragging = false;
+    if (renderPending && host) render();
   }
 
   function onDocClick(e) {
@@ -548,12 +589,14 @@
       click: onHostClick,
       contextmenu: onHostContext,
       input: onHostInput,
-      focusout: onHostFocusOut,
+      pointerdown: onHostPointerDown,
     };
     host.addEventListener("click", handlers.click);
     host.addEventListener("contextmenu", handlers.contextmenu);
     host.addEventListener("input", handlers.input);
-    host.addEventListener("focusout", handlers.focusout);
+    host.addEventListener("pointerdown", handlers.pointerdown);
+    document.addEventListener("pointerup", onDocPointerEnd, true);
+    document.addEventListener("pointercancel", onDocPointerEnd, true);
     document.addEventListener("click", onDocClick, true);
     document.addEventListener("keydown", onDocKey);
     document.addEventListener("visibilitychange", onVisibility);
@@ -574,6 +617,8 @@
     releasePresence = null;
     closeMenu();
     ns.scoresRepo && ns.scoresRepo.close();
+    document.removeEventListener("pointerup", onDocPointerEnd, true);
+    document.removeEventListener("pointercancel", onDocPointerEnd, true);
     document.removeEventListener("click", onDocClick, true);
     document.removeEventListener("keydown", onDocKey);
     document.removeEventListener("visibilitychange", onVisibility);
@@ -581,7 +626,7 @@
       if (handlers.click) host.removeEventListener("click", handlers.click);
       if (handlers.contextmenu) host.removeEventListener("contextmenu", handlers.contextmenu);
       if (handlers.input) host.removeEventListener("input", handlers.input);
-      if (handlers.focusout) host.removeEventListener("focusout", handlers.focusout);
+      if (handlers.pointerdown) host.removeEventListener("pointerdown", handlers.pointerdown);
       host.innerHTML = "";
     }
     handlers = {};
@@ -593,6 +638,9 @@
     errorText = "";
     busy = false;
     renderPending = false;
+    dragging = false;
+    bandRefreshAsked = false;
+    unknownScoreAsked = {};
   }
 
   ns.narratorPanel = {

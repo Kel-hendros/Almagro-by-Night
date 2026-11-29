@@ -108,17 +108,6 @@
     must(await q);
   }
 
-  /** Silence: remove ALL music of the chronicle (general and personal). */
-  async function deleteAllMusic(chronicleId) {
-    must(
-      await sb()
-        .from("chronicle_soundtrack_layers")
-        .delete()
-        .eq("chronicle_id", chronicleId)
-        .eq("type", "music"),
-    );
-  }
-
   // ---- Scores repository --------------------------------------------------
 
   async function fetchScores(chronicleId) {
@@ -239,7 +228,6 @@
     setLayerVolume: setLayerVolume,
     deleteLayer: deleteLayer,
     deleteMusic: deleteMusic,
-    deleteAllMusic: deleteAllMusic,
     fetchScores: fetchScores,
     createScore: createScore,
     updateScore: updateScore,

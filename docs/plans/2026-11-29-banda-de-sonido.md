@@ -161,8 +161,32 @@ sobre uno mismo.
 - En `features/notifications/view.js`: ícono `music`, **sin acción al click** (quitar el
   `openForChronicle` de la v1).
 
-## Motor (`engine.js`)
+## Motor (`engine.js` + `sandbox.js`)
 
+- **El motor corre en un iframe aislado (sandbox).** Una partitura es JavaScript arbitrario
+  escrito por un narrador; nunca se evalúa en la página principal. Strudel y todo el código de
+  partituras viven en `features/soundtrack/sandbox.html` + `sandbox.js`, cargado en un
+  `<iframe sandbox="allow-scripts" allow="autoplay">` (sin `allow-same-origin`: origen opaco, sin
+  acceso a `localStorage`, `parent`, `supabase` ni al token de sesión). `engine.js` en la página
+  es un cliente fino con la misma API que usa el controlador (`load`, `resume`, `setLoops`,
+  `playOnce`, `clearOnce`, `stop`, `setVolume`, más `prime`, `validate`, `getOnceErrors`).
+- **Mensajería (`postMessage`).** Página → sandbox: `{abn:"soundtrack", id, op, ...}`; respuestas
+  `{id, ok, data|error}` y eventos (`hello`, `status`, `layers`, `once-ended`, `once-failed`).
+  La página solo acepta mensajes cuyo `event.source` es el `contentWindow` del iframe; el sandbox
+  solo acepta los de `window.parent`. Todo lo que vuelve del sandbox es dato no confiable: se valida
+  su forma, se recorta y nunca se usa como HTML ni se evalúa.
+- **Iframe perezoso:** se crea al primer "Unirse" (o al validar una partitura) y nunca para
+  parar; oculto con una clase CSS. Si el handshake no llega, se informa el error y se puede
+  reintentar.
+- **Desbloqueo del audio:** el click de "Unirse" envía el mensaje `resume` al sandbox de forma
+  síncrona (`engine.prime()`). Si el `AudioContext` sigue `suspended`, el sandbox lo informa y el
+  popover muestra "Tocá de nuevo para activar el audio"; además aparece un botón mínimo "Activar
+  audio" dentro del iframe (un click dentro del propio frame siempre lo desbloquea, Safari).
+- **Espera de init:** el sandbox no informa `ready` hasta que termina el prebake de Strudel.
+- **Validación al cargar o editar una partitura:** se evalúa de prueba dentro del sandbox; si
+  falla o no termina en un patrón, se rechaza con "Archivo no válido. Debe ser código Strudel."
+  (más el detalle del error). Aplica al subir un archivo y al guardar. Límite: 100 000
+  caracteres (un archivo de hasta 100 000 bytes).
 - `@strudel/web@1.3.0`, versión fija, carga perezosa. **Nunca cargar Strudel para parar.**
 - Separar "script cargado" de "init hecho": reintentar no agrega otro `<script>` ni repite
   `initStrudel`. Si la carga falla o el `AudioContext` queda `suspended`, avisar en el control.
@@ -212,7 +236,7 @@ Todo sale de la base: dos narradores ven lo mismo.
 
 **Cabecera**
 - **Lanzar banda** / **Terminar banda**. Si no se puede lanzar, mostrar el motivo.
-- **Pausa global**. **Silencio** (quita la música de todos).
+- **Pausa global**. **Silencio** (quita solo la música para todos, `target_player_id is null`; la música personal de un jugador se mantiene).
 - **Escuchar**: hace lo mismo que "Unirse" en la barra lateral y refleja el mismo estado. El
   narrador puede escuchar desde acá, desde la barra lateral, o no escuchar. Oye lo que va para todos.
 
@@ -244,7 +268,7 @@ Accesible desde el panel ("Partituras"). Solo narradores.
 - Lista con búsqueda, filtro por tipo y por tags. Reusar `features/shared/tags.js` y, si encaja
   sin forzarlo, `features/shared/document-list.js` / `ABNShared.documentTypes`
   (modelos: `document-types/objeto.js` + `object-screen.js`).
-- **Cargar partitura**: subir un archivo de texto (`.txt`, `.js`, `.strudel`; hasta 100 KB) o
+- **Cargar partitura**: subir un archivo de texto (`.txt`, `.js`, `.strudel`; hasta 100 000 caracteres) o
   pegar el código. Campos: tipo, nombre (por defecto el del archivo), tags, código y, para
   efectos y yeites, "duración de una pasada (ciclos)".
 - Editar y borrar.
@@ -257,7 +281,12 @@ Accesible desde el panel ("Partituras"). Solo narradores.
 
 ## Limitaciones conocidas
 
-- Presence es falsificable por un jugador sobre sí mismo.
+- El canal Presence es público y se cruza por el `playerId` del payload: un jugador puede
+  aparecer como otro, y cualquiera que conozca el id de la crónica puede leer nombres y volúmenes
+  de oyentes (sin autorización de canal). Aceptado; no afecta lo que suena.
+- Una partitura puede hacer pedidos de red desde el sandbox, pero no tiene nada del usuario que
+  enviar ni forma de alcanzar la sesión de la página. Un `while(true)` en una partitura puede
+  congelar el motor de audio de quien la escuche (no la página).
 - Los jugadores pueden leer el código de lo que les llega (no los nombres).
 - La alineación entre oyentes es aproximada.
 - `supabase-js` sin versión fija en `index.html` (preexistente). Script de Strudel sin SRI.
@@ -282,15 +311,18 @@ misma crónica, en navegadores o perfiles distintos.
 
 **Permisos (desde la consola del navegador con `window.supabase`)**
 1. J1 hace `select` de `chronicle_scores`: cero filas.
-2. J1 intenta `update` de `chronicle_soundtracks`, `insert` en `chronicle_soundtrack_layers` y
-   llamar a `soundtrack_play`: rechazado.
+2. J1 intenta `update` de `chronicle_soundtracks` (devuelve 0 filas afectadas, sin error: RLS
+   filtra), `insert` en `chronicle_soundtrack_layers` (error de RLS) y llamar a `soundtrack_play`
+   (error `not_authorized`): ninguno cambia nada.
 3. Con una música personal para J2, J1 no la ve en `select` de `chronicle_soundtrack_layers`.
 4. Un usuario que no participa de la crónica no ve ni la banda ni las capas.
 
 **Repositorio y preparación**
 5. N1 carga una música subiendo un archivo de `examples/` (el nombre se completa solo) y un
    yeite pegando el código, con duración de 2 ciclos. Les pone tags y las encuentra buscando.
-6. Edita una; borra otra. Un archivo de más de 100 KB o que no es texto se rechaza con mensaje.
+6. Edita una; borra otra. Un archivo de más de 100 000 caracteres o que no es texto se rechaza con
+   mensaje. Subir un archivo de texto que no es Strudel (p. ej. un `.txt` con prosa) se rechaza al
+   subirlo con "Archivo no válido. Debe ser código Strudel." y el detalle del error.
 7. Marca varias "en la partida" y las ordena: aparecen en la playlist y en sus botoneras, en ese
    orden. N2 ve lo mismo.
 
@@ -322,3 +354,20 @@ misma crónica, en navegadores o perfiles distintos.
 25. N1 termina la banda: se detiene en todos; control grisado. Cerrar sesión: deja de sonar y
     Strudel no se descarga al salir.
 26. Barra lateral colapsada y ventana angosta: el popover queda junto al ítem y dentro de pantalla.
+
+**Sandbox y audio**
+27. Aislamiento: en la consola de la página, inspeccionar el iframe `soundtrack-sandbox` y, desde
+    su contexto (selector de frame de las DevTools), probar `localStorage`, `document.cookie`,
+    `parent.localStorage`, `parent.supabase` y `top.location.href`: todos lanzan `SecurityError`.
+    Una partitura que intente leerlos falla igual y no puede alcanzar la sesión.
+28. Desbloqueo: en Chrome y en Safari (recién abierto, sin interacción previa) un jugador toca
+    "Unirse" y el audio arranca con ese click. Si el navegador lo bloquea, el popover dice "Tocá de
+    nuevo para activar el audio" y aparece el botón "Activar audio" del iframe, que lo arranca.
+29. Silencio: con música general y una música personal para J2, "Silencio" corta la general para
+    todos y J2 sigue oyendo la suya.
+30. Pausa global durante un efecto "una vez" en curso: se corta de inmediato; al reanudar, la
+    música retoma alineada con quien no se movió (no desde el principio).
+31. Carga bloqueada (bloquear `unpkg.com` en la pestaña Red): el popover muestra el error de
+    audio, "Unirse" reintenta; al validar una partitura se informa que no se pudo validar.
+32. Una crónica creada (o desarchivada) después de iniciar sesión: el narrador ve el panel de la
+    banda sin recargar la página.
