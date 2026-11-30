@@ -30,6 +30,7 @@
     if (msg.indexOf("layer_not_found") >= 0) return "Ese sonido ya no está elegido.";
     if (msg.indexOf("target_not_participant") >= 0) return "Ese jugador ya no participa de la crónica.";
     if (msg.indexOf("not_authorized") >= 0) return "No tenés permiso para controlar la banda.";
+    if (msg.indexOf("No se pudo") === 0) return msg; // already written for the user
     return "No se pudo completar la acción: " + msg;
   }
 

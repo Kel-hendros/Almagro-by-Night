@@ -956,7 +956,9 @@
     if (!res.ok) {
       previewId = null;
       notify();
-      throw new Error(res.error || "No se pudo reproducir la partitura.");
+      throw new Error(
+        "No se pudo reproducir la escucha previa" + (res.error ? " (" + res.error + ")." : "."),
+      );
     }
   }
 
