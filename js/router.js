@@ -306,7 +306,10 @@ async function updateSidebar() {
   if (session) {
     liWelcome?.classList.add("hidden");
     liUser?.classList.remove("hidden");
-    liGames?.classList.remove("hidden");
+    // "Almagro de Noche" (guerra de pandillas / games) oculto del nav por ahora:
+    // la sección no se usa. Las rutas #games/#game siguen funcionando si se
+    // navega directo; solo escondemos la entrada del menú.
+    // liGames?.classList.remove("hidden");
     liLogout?.classList.remove("hidden");
     liSettings?.classList.remove("hidden");
     liQuickActions?.classList.remove("hidden");
