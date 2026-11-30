@@ -431,9 +431,15 @@
         return;
     }
 
-    const [currentPlayer, chronicleResult] = await Promise.all([
+    // Single parallel burst: player identity, chronicle row, and the whole
+    // dashboard payload. These are independent, so there is no reason to wait
+    // for one before firing the next. fetchDashboardData already returns every
+    // participant with their role, so we derive isNarrator from it instead of
+    // making a separate getParticipation round-trip.
+    const [currentPlayer, chronicleResult, dashboardData] = await Promise.all([
         service().getCurrentPlayerByUserId(session.user.id),
         service().getChronicleById(chronicleId),
+        service().fetchDashboardData(chronicleId),
     ]);
     const { data: chronicle, error: cErr } = chronicleResult || {};
 
@@ -448,10 +454,19 @@
         return;
     }
 
-    // Check participation
-    const participation = await service().getParticipation(chronicleId, currentPlayer.id);
+    const {
+        participants = [],
+        characters = [],
+        encountersCount: _encountersCount,
+        sessionsCount,
+        game,
+        latestRecap,
+    } = dashboardData || {};
 
-    const isNarrator = participation?.role === "narrator" || chronicle.creator_id === currentPlayer.id;
+    // Derive participation/role from the dashboard payload we already fetched.
+    const myParticipation = participants.find((p) => p.player_id === currentPlayer.id);
+    const isNarrator =
+        myParticipation?.role === "narrator" || chronicle.creator_id === currentPlayer.id;
 
     const activeSessionBtn = document.getElementById("cd-open-active-session");
     if (activeSessionBtn) {
@@ -464,9 +479,27 @@
     await ns.header?.populate({ chronicleId, chronicle, isNarrator });
     ns.banner?.init({ chronicle, isNarrator });
 
+    // ── Territory is the heaviest tab (3 queries + MapLibre + map tiles).
+    //    Load it lazily the first time the "territorio" tab is opened instead
+    //    of eagerly on every chronicle entry.
+    const territoryConfig = {
+        chronicleId,
+        currentPlayerId: currentPlayer.id,
+        currentPlayerName: currentPlayer.name || "",
+        isNarrator,
+    };
+    let territoryInitialized = false;
+    async function ensureTerritoryLoaded() {
+        if (!territoryInitialized) {
+            territoryInitialized = true;
+            await ns.territory?.init(territoryConfig);
+            if (window.lucide) lucide.createIcons();
+        }
+        ns.territory?.handleTabActivated?.("territorio");
+    }
+
     // ── Tab switching ──
     const tabButtons = getChronicleTabButtons();
-    const tabPanels = getChronicleTabPanels();
 
     const scrollContainer = document.querySelector(".content");
 
@@ -474,7 +507,11 @@
         const scrollPos = scrollContainer?.scrollTop || 0;
         applyChronicleTab(target, { persist: true });
         if (scrollContainer) scrollContainer.scrollTop = scrollPos;
-        ns.territory?.handleTabActivated?.(target);
+        if (target === "territorio") {
+            void ensureTerritoryLoaded();
+        } else {
+            ns.territory?.handleTabActivated?.(target);
+        }
     }
 
     tabButtons.forEach(btn => {
@@ -484,15 +521,6 @@
     // Restore last active tab
     const initialTab = recapIdFromQuery ? "diario" : getSavedChronicleTab();
     if (initialTab) switchTab(initialTab);
-
-    const {
-        participants,
-        characters,
-        encountersCount: _encountersCount,
-        sessionsCount,
-        game,
-        latestRecap,
-    } = await service().fetchDashboardData(chronicleId);
 
     // Game — store for later use
     if (game) {
@@ -533,23 +561,7 @@
         onRemoveChar: (sheetId) => participantsApi.removeCharFromChronicle?.(sheetId),
     });
 
-    const myChars = charsByUserId[session.user.id] || [];
-    const summaryApi = (await ns.summary?.init({
-        chronicleId,
-        chronicle,
-        isNarrator,
-        latestRecap,
-        myChars,
-        participantsCount: participants.length,
-        charactersCount: characters.length,
-        sessionsCount: sessionsCount || 0,
-        onRequestAddCharacter: () => {
-            switchTab("jugadores");
-            participantsApi.openCharPicker?.();
-        },
-    })) || {};
-
-    // ── Diario sub-tabs ──
+    // ── Diario sub-tabs (synchronous DOM wiring) ──
     const diarioTabs = document.querySelectorAll(".cd-diario-tab");
     const diarioCols = document.querySelectorAll(".cd-diario-col");
     diarioTabs.forEach((tab) => {
@@ -566,41 +578,61 @@
         });
     });
 
-    await ns.recaps?.init({
-        chronicleId,
-        chronicleName: chronicle.name || "Crónica",
-        currentPlayerId: currentPlayer.id,
-        isNarrator,
-        initialRecapId: recapIdFromQuery,
-        previewLines: summaryApi.previewLines || ns.summary?.previewLines,
-        onLastSessionRefresh: summaryApi.refreshLastSessionCard,
-    });
+    const myChars = charsByUserId[session.user.id] || [];
 
-    await ns.notes?.init({
-        chronicleId,
-        currentPlayerId: currentPlayer.id,
-    });
+    // ── Independent content blocks run concurrently instead of in a waterfall.
+    //    summary / recaps / notes / mesa each hit the network on their own;
+    //    serializing them was the main reason the first load felt slow.
+    //    recaps only calls onLastSessionRefresh on a later user action, so a
+    //    lazy wrapper over summaryApi is safe even though they resolve together.
+    let summaryApi = {};
+    const onLastSessionRefresh = () => summaryApi.refreshLastSessionCard?.();
 
-    // ── Revelaciones tab ──
+    await Promise.all([
+        (async () => {
+            summaryApi = (await ns.summary?.init({
+                chronicleId,
+                chronicle,
+                isNarrator,
+                latestRecap,
+                myChars,
+                participantsCount: participants.length,
+                charactersCount: characters.length,
+                sessionsCount: sessionsCount || 0,
+                onRequestAddCharacter: () => {
+                    switchTab("jugadores");
+                    participantsApi.openCharPicker?.();
+                },
+            })) || {};
+        })(),
+        ns.recaps?.init({
+            chronicleId,
+            chronicleName: chronicle.name || "Crónica",
+            currentPlayerId: currentPlayer.id,
+            isNarrator,
+            initialRecapId: recapIdFromQuery,
+            previewLines: ns.summary?.previewLines,
+            onLastSessionRefresh,
+        }),
+        ns.notes?.init({
+            chronicleId,
+            currentPlayerId: currentPlayer.id,
+        }),
+        ns.mesa?.init({
+            chronicleId,
+            isNarrator,
+            currentUserId: session.user.id,
+            isChronicleOwner: chronicle.creator_id === currentPlayer.id,
+        }),
+    ]);
+
+    // ── Revelaciones tab (kicks off its own background fetch) ──
     initRevelaciones(chronicleId, currentPlayer.id, isNarrator);
 
-    await ns.mesa?.init({
-        chronicleId,
-        isNarrator,
-        currentUserId: session.user.id,
-        isChronicleOwner: chronicle.creator_id === currentPlayer.id,
-    });
-
-    await ns.territory?.init({
-        chronicleId,
-        currentPlayerId: currentPlayer.id,
-        currentPlayerName: currentPlayer.name || "",
-        isNarrator,
-    });
-
+    // If the chronicle opened straight onto the territory tab, load it now.
     const activeTab = document.querySelector("#chronicle-tabs .app-tab.active")?.dataset.tab;
-    if (activeTab) {
-        ns.territory?.handleTabActivated?.(activeTab);
+    if (activeTab === "territorio") {
+        void ensureTerritoryLoaded();
     }
 
     // Refresh lucide icons
