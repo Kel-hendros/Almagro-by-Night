@@ -218,21 +218,26 @@ as $$
 declare
   v_me uuid;
   v_live boolean;
-  v_old public.chronicle_soundtrack_layers;
+  v_chronicle uuid;
+  v_old_paused boolean;
+  v_old_loop boolean;
   v_row public.chronicle_soundtrack_layers;
   v_paused boolean;
   v_loop boolean;
 begin
-  select * into v_old
-  from public.chronicle_soundtrack_layers
-  where id = p_layer_id;
+  -- A variables sueltas: "loop" es palabra clave de PL/pgSQL y no se puede
+  -- leer como campo de un registro.
+  select l.chronicle_id, l.paused, l."loop"
+    into v_chronicle, v_old_paused, v_old_loop
+  from public.chronicle_soundtrack_layers l
+  where l.id = p_layer_id;
 
   if not found then
     raise exception 'layer_not_found';
   end if;
 
   if auth.uid() is null
-     or not public.is_narrator_or_chronicle_owner(v_old.chronicle_id) then
+     or not public.is_narrator_or_chronicle_owner(v_chronicle) then
     raise exception 'not_authorized' using errcode = '42501';
   end if;
 
@@ -240,11 +245,11 @@ begin
 
   select s.live and s.updated_at > now() - interval '12 hours' into v_live
   from public.chronicle_soundtracks s
-  where s.chronicle_id = v_old.chronicle_id
+  where s.chronicle_id = v_chronicle
   for update;
 
-  v_paused := coalesce(p_paused, v_old.paused);
-  v_loop := coalesce(p_loop, v_old.loop);
+  v_paused := coalesce(p_paused, v_old_paused);
+  v_loop := coalesce(p_loop, v_old_loop);
 
   if not v_paused and not coalesce(v_live, false) then
     raise exception 'soundtrack_not_live';
@@ -252,11 +257,11 @@ begin
 
   update public.chronicle_soundtrack_layers
     set paused = v_paused,
-        loop = v_loop,
+        "loop" = v_loop,
         started_at = case
           -- Darle play (aunque ya figurara sin pausa: un "una vez" que terminó)
           -- o cambiar el modo mientras suena.
-          when not v_paused and (p_paused is not null or v_loop is distinct from v_old.loop)
+          when not v_paused and (p_paused is not null or v_loop is distinct from v_old_loop)
             then now()
           else started_at
         end
@@ -266,7 +271,7 @@ begin
   if coalesce(v_live, false) then
     update public.chronicle_soundtracks
       set updated_by = v_me
-      where chronicle_id = v_old.chronicle_id;
+      where chronicle_id = v_chronicle;
   end if;
 
   return v_row;

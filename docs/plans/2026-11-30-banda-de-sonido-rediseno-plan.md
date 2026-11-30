@@ -6,14 +6,26 @@ Se trabaja directo, sin rondas de subagentes. Nada se sube sin el OK del usuario
 
 ## Estado (2026-11-29)
 
-Fases 0 a 7 **implementadas en la rama**, sin subir. Probado en el navegador integrado solo lo
-visual (tarjeta, lista de canal, controlador, Partituras, apilado de modales, popup del
-jugador). **Falta:**
+Fases 0 a 7 **implementadas en la rama**, sin subir. `sql/soundtracks_redesign.sql` **ya está
+aplicado en producción** (dos migraciones: `soundtracks_redesign` y
+`soundtracks_redesign_update_layer_fix`; el archivo del repo tiene la versión final).
 
-1. **Correr `sql/soundtracks_redesign.sql`** en Supabase (lo corre el usuario). Hasta entonces
-   elegir, pausar y cambiar el modo fallan: la base todavía no tiene la pausa por sonido.
-2. Probar el audio y las acciones con dos navegadores (narrador y jugador): el navegador
-   integrado bloquea el motor de audio.
+Probado en el navegador integrado, contra la base real, en la crónica de prueba:
+- Tarjeta: play, pausa, una vez/loop, volumen; un "una vez" que termina se ve detenido y se
+  puede volver a tocar.
+- Lista de canal: play, "+" (queda en pausa), "solo para un jugador".
+- Personajes: fila propia con sus controles; pausar y quitar con el tachito.
+- Transmisión: apagar (con confirmación) deja todo en pausa y deshabilita play y escuchar;
+  elegir con "+" sigue funcionando; prender no hace sonar nada.
+- Controlador: ordenar arrastrando y con Alt + flechas, sacar de la partida, sumar desde
+  Partituras. Apilado de ventanas (Escape cierra solo la de arriba).
+- Lógica del oyente, con el motor de audio simulado: recibe los loops correctos, un "una vez"
+  se toca una sola vez y se corta al pausarlo, dejar de escuchar detiene todo.
+
+**Falta (solo se puede en un navegador común; el integrado bloquea el motor de audio):**
+1. Escuchar de verdad: que suene lo que la tarjeta dice, y la escucha previa.
+2. Un jugador real en otro navegador: que oiga lo general, que lo propio reemplace solo ese
+   canal, y que no vea lo de otros jugadores.
 3. Mirar los temas claro y de facción a ojo.
 
 Cómo quedó, por archivo (`features/soundtrack/`):
