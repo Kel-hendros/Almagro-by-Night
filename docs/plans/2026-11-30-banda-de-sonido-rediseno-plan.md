@@ -4,6 +4,38 @@ Qué se construye: ver `2026-11-30-banda-de-sonido-rediseno-narrador.md` (decisi
 de diseño, filas F y G. Este documento dice **cómo**. Rama: `feature/banda-de-sonido`.
 Se trabaja directo, sin rondas de subagentes. Nada se sube sin el OK del usuario.
 
+## Estado (2026-11-29)
+
+Fases 0 a 7 **implementadas en la rama**, sin subir. Probado en el navegador integrado solo lo
+visual (tarjeta, lista de canal, controlador, Partituras, apilado de modales, popup del
+jugador). **Falta:**
+
+1. **Correr `sql/soundtracks_redesign.sql`** en Supabase (lo corre el usuario). Hasta entonces
+   elegir, pausar y cambiar el modo fallan: la base todavía no tiene la pausa por sonido.
+2. Probar el audio y las acciones con dos navegadores (narrador y jugador): el navegador
+   integrado bloquea el motor de audio.
+3. Mirar los temas claro y de facción a ojo.
+
+Cómo quedó, por archivo (`features/soundtrack/`):
+- `icons.js`: íconos de canal. `channel-row.js`: la fila de canal y ayudantes de interfaz.
+- `session-card.js`: tarjeta de Sesión Activa + lista de cada canal. Reemplaza a
+  `narrator-bar.js` (borrado).
+- `roster-audio.js`: línea de estado y filas propias en cada personaje.
+- `session-prep.js`: el controlador (preparar). `scores-repo.js`: ventana de Partituras.
+- `controller.js` / `service.js` / `engine.js` / `sandbox.js`: pausa por sonido, un sonido por
+  canal y destino, transmisión, escucha previa.
+
+Decisiones tomadas al implementar:
+- Algo propio de un jugador reemplaza a lo general **en ese canal** (no en los otros), aunque
+  esté en pausa. Al quitarlo vuelve a lo de todos.
+- Un "una vez" que terminó se ve como detenido; el cálculo de cuánto dura supone el tempo por
+  defecto (si la partitura cambia el tempo, la marca puede adelantarse o atrasarse un poco; el
+  sonido no se ve afectado). Darle play lo vuelve a tocar desde el principio.
+- La duración en ciclos ahora se pide también para la música (sirve cuando suena una vez).
+- Una partitura recién cargada queda sumada a la partida, última de su tipo.
+- La explosión se dibujó como ícono propio, igual que la clave de sol.
+- `.doc-switch` (documentos) no se migró al interruptor compartido: queda pendiente aparte.
+
 ---
 
 ## Parte A — Reglas de estilo (revisión hecha antes de planificar)

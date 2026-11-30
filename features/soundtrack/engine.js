@@ -20,7 +20,7 @@
 
   var TAG = "soundtrack";
   // Bump the version here, in sandbox.html and in index.html when soundtrack files change.
-  var SANDBOX_URL = "features/soundtrack/sandbox.html?v=20261130b";
+  var SANDBOX_URL = "features/soundtrack/sandbox.html?v=20261201a";
   // The sandbox page is tiny (Strudel and samples load later, under LOAD_TIMEOUT_MS):
   // its handshake is near-instant, so a missing one means the frame is blocked.
   // Fail after 8 s instead of leaving the user 20 s without an answer.
@@ -338,6 +338,37 @@
     return send("clearOnce").catch(function () {});
   }
 
+  /** Cut one one-shot that is still sounding (it was paused or replaced). */
+  function cutOnce(id) {
+    if (!frame) return Promise.resolve();
+    return send("cutOnce", { onceId: String(id) }).catch(function () {});
+  }
+
+  /**
+   * Audition a score in this browser only, independent of any band. Call it
+   * from the user's click. Resolves { ok } or { ok: false, error }.
+   */
+  function setPreview(code) {
+    if (!code) {
+      if (!frame) return Promise.resolve({ ok: true });
+      return send("setPreview", { code: "" }).then(
+        function () { return { ok: true }; },
+        function () { return { ok: true }; },
+      );
+    }
+    prime();
+    if (!loadPromise) load().catch(function () {});
+    return send("setPreview", { code: String(code) }, LOAD_TIMEOUT_MS).then(
+      function (data) {
+        if (data && data.ok === false) return { ok: false, error: text(data.error) };
+        return { ok: true };
+      },
+      function (e) {
+        return { ok: false, error: text(e && e.message) };
+      },
+    );
+  }
+
   /** Forget one-shot errors (a band was ended or relaunched). */
   function clearOnceErrors() {
     if (!Object.keys(onceErrors).length) return;
@@ -402,6 +433,8 @@
     setLoops: setLoops,
     playOnce: playOnce,
     clearOnce: clearOnce,
+    cutOnce: cutOnce,
+    setPreview: setPreview,
     clearOnceErrors: clearOnceErrors,
     setOnceListener: setOnceListener,
     stop: stop,

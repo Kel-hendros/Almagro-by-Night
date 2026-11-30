@@ -1,5 +1,11 @@
 # Banda de sonido en vivo (Strudel) — Plan v3
 
+> **2026-11-29 — Rediseño del narrador.** La barra flotante de las rondas 2 a 6 fue reemplazada
+> por la tarjeta "Banda de sonido" de Sesión Activa y la ventana de preparar. Ver
+> `2026-11-30-banda-de-sonido-rediseno-narrador.md` (decisiones) y
+> `2026-11-30-banda-de-sonido-rediseno-plan.md` (plan y estado). Lo que este documento dice
+> sobre la barra del narrador, la pausa general y "Lanzar / Terminar banda" ya no vale.
+
 **Fecha:** 2026-11-29 (tercera versión: playlist, efectos y yeites)
 **Rama:** `feature/banda-de-sonido` (base `main`). Ya contiene la v1; este plan la rehace encima.
 **Estado:** borrador para aprobar por el usuario

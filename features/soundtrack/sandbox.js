@@ -49,6 +49,8 @@
   var volume = 0.8;
   var wantedLoops = []; // [{id,type,code,volume,startedAt,fresh}]
   var wantedOnce = []; // [{id,scoreId,code,volume,cycles}]
+  var wantedPreview = null; // {id,type,code,volume}: a narrator's private audition
+  var PREVIEW_ID = "__preview";
   var onceTimers = {}; // id -> timer
   var entries = {}; // id -> entry (evaluated layer)
   var errors = {}; // id -> message
@@ -388,6 +390,7 @@
   async function doRebuild() {
     rebuildPending = false;
     var loops = wantedLoops.slice();
+    if (wantedPreview) loops.push(wantedPreview);
     var once = wantedOnce.slice();
     var wantedIds = {};
     loops.concat(once).forEach(function (l) {
@@ -508,10 +511,44 @@
       };
     });
     if (!repl) {
-      if (!wantedLoops.length && !wantedOnce.length) return Promise.resolve();
+      if (!wantedLoops.length && !wantedOnce.length && !wantedPreview) return Promise.resolve();
       return load().then(rebuild, function () {});
     }
     return rebuild();
+  }
+
+  /**
+   * Audition one score, independent of the band: it survives stop() and is
+   * only heard in this browser. Empty code ends it. Resolves { ok, error }.
+   */
+  function setPreview(code) {
+    if (code == null || code === "") {
+      if (!wantedPreview) return Promise.resolve({ ok: true });
+      wantedPreview = null;
+      return (repl ? rebuild() : Promise.resolve()).then(function () {
+        return { ok: true };
+      });
+    }
+    wantedPreview = { id: PREVIEW_ID, type: "preview", code: String(code), volume: 1, startedAt: 0, fresh: true };
+    delete entries[PREVIEW_ID]; // always from the top
+    return (repl ? rebuild() : load().then(rebuild)).then(function () {
+      if (errors[PREVIEW_ID]) {
+        var message = cut(errors[PREVIEW_ID]);
+        wantedPreview = null;
+        return rebuild().then(function () {
+          return { ok: false, error: message };
+        });
+      }
+      return { ok: true };
+    });
+  }
+
+  /** Cut one one-shot that is still sounding (it was paused or replaced). */
+  function cutOnce(id) {
+    id = String(id);
+    if (!wantedOnce.some(function (o) { return o.id === id; })) return Promise.resolve();
+    dropOnce(id);
+    return repl ? rebuild() : Promise.resolve();
   }
 
   function dropOnce(id) {
@@ -601,6 +638,10 @@
         return setLoops(msg.list);
       case "playOnce":
         return playOnce(msg.item || {});
+      case "cutOnce":
+        return cutOnce(msg.onceId);
+      case "setPreview":
+        return setPreview(msg.code);
       case "clearOnce":
         return clearOnce();
       case "stop":

@@ -35,7 +35,7 @@
     audioWanted: false, // the user asked to listen: only then do audio problems matter to them
   };
 
-  // band: { chronicleId, name, role, live, playing, updatedAt, startedAt, layers }
+  // band: { chronicleId, name, role, live, updatedAt, startedAt, layers }
   var presence = {}; // chronicleId -> { channel, entries, refs, payload, subscribed }
   var selectionHold = null; // { chronicleId, release }
   var rowsChannel = null;
@@ -50,7 +50,13 @@
   var volumeTimers = {}; // layerId -> timer
   var volumePending = {}; // layerId -> volume
   var localVolumeUntil = {}; // layerId -> timestamp
-  var seenOnce = {}; // layerId -> true (dedupe RPC result vs realtime event)
+  var ONCE_CPS = 0.5; // the sandbox clock; used to estimate when a "once" ends
+  var ONCE_TAIL_MS = 400;
+  var playedOnce = {}; // "layerId|started_at" -> true (each start is reacted to once)
+  var pendingOnce = {}; // key -> true: a "once" that just started and must be played here
+  var activeOnce = {}; // layerId -> key: one-shots sounding in this browser
+  var onceUiTimer = null;
+  var previewId = null; // score the narrator is auditioning (this browser only)
   var engineUnsub = null;
   var refreshTimer = null;
   var launchBusy = {};
@@ -132,9 +138,9 @@
       role: b.role,
       live: b.live,
       available: isAvailable(b),
-      playing: b.playing,
       layers: Object.keys(b.layers).map(function (id) {
-        return Object.assign({}, b.layers[id]);
+        var l = b.layers[id];
+        return Object.assign({}, l, { sounding: isSounding(b, l) });
       }),
     };
   }
@@ -182,27 +188,31 @@
     return !row.target_player_id || row.target_player_id === state.playerId;
   }
 
-  /** What this listener must hear (loops + music) from a band's rows. */
-  function computeAudible(band) {
-    if (!band || !isAvailable(band) || !band.playing) return [];
-    var mine = Object.keys(band.layers)
-      .map(function (id) {
-        return band.layers[id];
-      })
-      .filter(isForMe);
-    var personal = null;
-    var general = null;
-    var others = [];
-    mine.forEach(function (r) {
-      if (r.type === "music") {
-        if (r.target_player_id) personal = r;
-        else general = r;
-      } else if (r.loop) {
-        others.push(r);
-      }
+  function onceKey(row) {
+    return row.id + "|" + (row.started_at || "");
+  }
+
+  /** Is this sound playing right now for whoever it targets? (UI) */
+  function isSounding(band, row) {
+    if (!isAvailable(band) || row.paused) return false;
+    return row.loop !== false || Date.now() < (row._onceUntil || 0);
+  }
+
+  /**
+   * The one sound per channel this listener gets: something chosen just for
+   * them replaces the general one of that channel, even while it is paused.
+   */
+  function chosenForMe(band) {
+    var byType = {};
+    Object.keys(band.layers).forEach(function (id) {
+      var r = band.layers[id];
+      if (!isForMe(r)) return;
+      var cur = byType[r.type];
+      if (!cur || (r.target_player_id && !cur.target_player_id)) byType[r.type] = r;
     });
-    var music = personal || general;
-    return (music ? [music] : []).concat(others).map(toEngineLayer);
+    return Object.keys(byType).map(function (t) {
+      return byType[t];
+    });
   }
 
   /** Rows that already existed when we start listening align by started_at. */
@@ -215,16 +225,48 @@
 
   function applyAudio() {
     var band = state.bands[state.selectedId];
-    if (state.joined && band && isAvailable(band)) {
-      // Global pause also cuts one-shots that are still sounding.
-      if (!band.playing) ns.engine.clearOnce();
-      ns.engine.setLoops(computeAudible(band));
-      // "Fresh" only matters for the first application of a layer: from now on
-      // a rebuild (pause/resume, personal -> general) aligns by started_at.
-      clearFresh(band);
-    } else {
+    if (!(state.joined && band && isAvailable(band))) {
+      activeOnce = {};
+      pendingOnce = {};
       ns.engine.stop();
+      return;
     }
+    var chosen = chosenForMe(band).filter(function (r) {
+      return !r.paused;
+    });
+    var wantedOnce = {};
+    chosen.forEach(function (r) {
+      if (r.loop !== false) return;
+      var key = onceKey(r);
+      wantedOnce[r.id] = key;
+      if (!pendingOnce[key]) return;
+      delete pendingOnce[key];
+      activeOnce[r.id] = key;
+      ns.engine.playOnce({
+        id: r.id,
+        scoreId: r.score_id || null,
+        code: r.code,
+        volume: Number(r.volume),
+        cycles: Number(r.cycles),
+      });
+    });
+    // A one-shot that was paused, replaced or removed stops right away.
+    Object.keys(activeOnce).forEach(function (id) {
+      if (wantedOnce[id] === activeOnce[id]) return;
+      delete activeOnce[id];
+      ns.engine.cutOnce(id);
+    });
+    pendingOnce = {};
+    ns.engine.setLoops(
+      chosen
+        .filter(function (r) {
+          return r.loop !== false;
+        })
+        .map(toEngineLayer),
+    );
+    // "Fresh" only matters for the first application of a layer: from now on
+    // a rebuild aligns by started_at.
+    clearFresh(band);
   }
 
   function scheduleApply() {
@@ -235,18 +277,26 @@
     }, APPLY_DEBOUNCE_MS);
   }
 
-  function handleOnce(band, row) {
-    if (seenOnce[row.id]) return;
-    seenOnce[row.id] = true;
-    if (!state.joined || band.chronicleId !== state.selectedId) return;
-    if (!isAvailable(band) || !band.playing || !isForMe(row)) return;
-    ns.engine.playOnce({
-      id: row.id,
-      scoreId: row.score_id || null,
-      code: row.code,
-      volume: Number(row.volume),
-      cycles: Number(row.cycles),
+  /** Re-render when the next "once" is due to end, so it shows as stopped. */
+  function scheduleOnceUi() {
+    if (onceUiTimer) clearTimeout(onceUiTimer);
+    onceUiTimer = null;
+    var now = Date.now();
+    var next = 0;
+    Object.keys(state.bands).forEach(function (cid) {
+      var band = state.bands[cid];
+      Object.keys(band.layers).forEach(function (id) {
+        var r = band.layers[id];
+        if (r.loop !== false || r.paused || !(r._onceUntil > now)) return;
+        if (!next || r._onceUntil < next) next = r._onceUntil;
+      });
     });
+    if (!next) return;
+    onceUiTimer = setTimeout(function () {
+      onceUiTimer = null;
+      scheduleOnceUi();
+      notify();
+    }, next - now + 50);
   }
 
   // ---- Presence -------------------------------------------------------------
@@ -395,6 +445,7 @@
   function afterStateChange() {
     reconcileSelection();
     scheduleApply();
+    scheduleOnceUi();
     scheduleTrack();
     notify();
   }
@@ -440,7 +491,8 @@
   function pause() {
     state.joined = false;
     state.audioWanted = false;
-    ns.engine.clearOnce();
+    activeOnce = {};
+    pendingOnce = {};
     ns.engine.stop();
     scheduleTrack();
     notify();
@@ -478,7 +530,6 @@
       name: c.name,
       role: c.role === "narrator" || c.creator_id === playerId ? "narrator" : "player",
       live: false,
-      playing: true,
       updatedAt: 0,
       startedAt: 0,
       layers: {},
@@ -489,14 +540,12 @@
     var band = state.bands[row.chronicle_id];
     if (!band) return false;
     band.live = !!row.live;
-    band.playing = row.playing !== false;
     band.updatedAt = row.updated_at ? Date.parse(row.updated_at) : Date.now();
     band.startedAt = row.started_at ? Date.parse(row.started_at) : 0;
-    if (!band.live) band.layers = {};
+    // Layers are kept: what was chosen stays chosen (paused) while it is off.
     return true;
   }
 
-  /** Insert/replace a loop or music row, mirroring what soundtrack_play does. */
   function forgetLayer(id) {
     var now = Date.now();
     removedLayers[id] = now;
@@ -505,20 +554,39 @@
     });
   }
 
-  function upsertLayer(band, row, fresh) {
+  /**
+   * Insert/replace a layer row, mirroring soundtrack_play: one sound per
+   * channel and destination. viaEvent = it just happened (realtime or our own
+   * RPC answer), as opposed to a row read while (re)loading.
+   */
+  function upsertLayer(band, row, viaEvent) {
     var prev = band.layers[row.id];
     var copy = Object.assign({}, row);
     copy.volume = Number(copy.volume);
-    copy._fresh = prev ? prev._fresh : !!fresh;
+    copy.paused = !!copy.paused;
+    var key = onceKey(copy);
+    var restarted = !prev || prev.started_at !== copy.started_at;
+    var startedMs = copy.started_at ? Date.parse(copy.started_at) : 0;
+    if (!playedOnce[key]) {
+      playedOnce[key] = true;
+      if (viaEvent) {
+        startedMs = Date.now(); // our clock, not the server's
+        if (copy.loop === false && !copy.paused && isListening(band.chronicleId)) {
+          pendingOnce[key] = true;
+        }
+      }
+    } else if (prev && !restarted) {
+      startedMs = prev._startedMs || startedMs;
+    }
+    copy._startedMs = startedMs;
+    copy._onceUntil =
+      startedMs + ((Number(copy.cycles) || 1) / ONCE_CPS) * 1000 + ONCE_TAIL_MS;
+    copy._fresh = restarted ? !!viaEvent && isListening(band.chronicleId) : !!prev._fresh;
     Object.keys(band.layers).forEach(function (id) {
       var other = band.layers[id];
       if (id === row.id) return;
       var sameTarget = (other.target_player_id || null) === (row.target_player_id || null);
-      if (!sameTarget) return;
-      if (row.type === "music" && other.type === "music") {
-        delete band.layers[id];
-        forgetLayer(id);
-      } else if (row.type !== "music" && other.score_id && other.score_id === row.score_id && other.loop) {
+      if (sameTarget && other.type === row.type) {
         delete band.layers[id];
         forgetLayer(id);
       }
@@ -569,19 +637,12 @@
       scheduleChroniclesRefresh();
       return;
     }
-    if (payload.eventType === "INSERT") {
-      if (row.loop === false) {
-        handleOnce(band, row);
-        return;
-      }
-      upsertLayer(band, row, isListening(band.chronicleId));
-      return;
+    if (removedLayers[row.id]) return;
+    // Our own volume drag is ahead of the echo: keep the local value.
+    if (band.layers[row.id] && Date.now() < (localVolumeUntil[row.id] || 0)) {
+      row = Object.assign({}, row, { volume: band.layers[row.id].volume });
     }
-    // UPDATE: volume changes (ignore our own just-written value)
-    var cur = band.layers[row.id];
-    if (!cur) return;
-    if (Date.now() < (localVolumeUntil[row.id] || 0)) return;
-    cur.volume = Number(row.volume);
+    upsertLayer(band, row, true);
   }
 
   function dispatch(kind, payload) {
@@ -630,38 +691,26 @@
         return !state.bands[r.chronicle_id];
       });
       if (unknown) await loadChronicles();
-      var liveIds = liveRows
-        .map(function (r) {
-          return r.chronicle_id;
-        })
-        .filter(function (id) {
-          return !!state.bands[id];
-        });
-      var layerRows = await ns.service.fetchLayers(liveIds);
+      // Every band, not only the live ones: what is chosen outlives the transmission.
+      var wantedIds = Object.keys(state.bands);
+      var layerRows = await ns.service.fetchLayers(wantedIds);
 
       Object.keys(state.bands).forEach(function (id) {
         var band = state.bands[id];
         var row = liveRows.filter(function (r) {
           return r.chronicle_id === id;
         })[0];
-        if (!row) {
-          band.live = false;
-          band.layers = {};
-          return;
-        }
         var before = band.layers;
-        applyBandRow(row);
         band.layers = {};
+        if (row) applyBandRow(row);
+        else band.live = false;
         layerRows
           .filter(function (l) {
             return l.chronicle_id === id;
           })
           .forEach(function (l) {
-            var prev = before[l.id];
-            var copy = Object.assign({}, l);
-            copy.volume = Number(copy.volume);
-            copy._fresh = prev ? prev._fresh : false;
-            band.layers[l.id] = copy;
+            if (before[l.id]) band.layers[l.id] = before[l.id]; // keeps its local marks
+            upsertLayer(band, l, false);
           });
       });
     } finally {
@@ -774,6 +823,13 @@
     return band;
   }
 
+  function pauseAllLocal(band) {
+    Object.keys(band.layers).forEach(function (id) {
+      band.layers[id].paused = true;
+    });
+  }
+
+  /** Turn the transmission on: players get the notice and can join. Nothing sounds by itself. */
   async function launchBand(chronicleId) {
     var band = requireNarrator(chronicleId);
     if (launchBusy[chronicleId]) return;
@@ -781,8 +837,11 @@
     try {
       var wasLive = isAvailable(band);
       var row = await ns.service.launch(chronicleId);
-      // A one-shot error from the previous run must not reappear on this one.
-      if (!wasLive) ns.engine.clearOnceErrors();
+      if (!wasLive) {
+        // A one-shot error from the previous run must not reappear on this one.
+        ns.engine.clearOnceErrors();
+        pauseAllLocal(band);
+      }
       applyBandRow(row);
       afterStateChange();
       if (!wasLive) {
@@ -808,26 +867,32 @@
     }
   }
 
+  /** Turn the transmission off for everyone. What was chosen stays, paused. */
   async function endBand(chronicleId) {
     var band = requireNarrator(chronicleId);
     await ns.service.end(chronicleId);
     ns.engine.clearOnceErrors();
     band.live = false;
-    band.layers = {};
+    pauseAllLocal(band);
     afterStateChange();
   }
 
-  async function setPlaying(chronicleId, playing) {
-    var band = requireNarrator(chronicleId);
-    await ns.service.setPlaying(chronicleId, playing, state.playerId);
-    band.playing = !!playing;
-    band.updatedAt = Date.now();
+  function setTransmission(chronicleId, on) {
+    return on ? launchBand(chronicleId) : endBand(chronicleId);
+  }
+
+  function acceptRow(band, row) {
+    // Realtime may already have replaced/removed this layer: do not resurrect it.
+    if (row && !removedLayers[row.id]) upsertLayer(band, row, true);
+    band.updatedAt = isAvailable(band) ? Date.now() : band.updatedAt;
     afterStateChange();
+    return row;
   }
 
   /**
-   * Play a score. opts: { targetPlayerId (null = everyone), loop }.
-   * Music is always a loop and replaces the previous music of that target.
+   * Choose a score for its channel. opts: { targetPlayerId (null = everyone),
+   * paused (true = chosen but silent), loop (default true) }. It replaces
+   * whatever that channel had for that destination.
    */
   async function play(chronicleId, scoreId, opts) {
     var band = requireNarrator(chronicleId);
@@ -837,31 +902,69 @@
       scoreId,
       opts.targetPlayerId || null,
       opts.loop !== false,
+      !!opts.paused,
     );
-    // Realtime may already have replaced/removed this layer: do not resurrect it.
-    if (row && !removedLayers[row.id]) {
-      if (row.loop === false) handleOnce(band, row);
-      else upsertLayer(band, row, isListening(chronicleId));
-    }
-    band.updatedAt = Date.now();
-    afterStateChange();
-    return row;
+    return acceptRow(band, row);
   }
 
+  function findLayerBand(layerId) {
+    var found = null;
+    Object.keys(state.bands).forEach(function (cid) {
+      if (state.bands[cid].layers[layerId]) found = state.bands[cid];
+    });
+    return found;
+  }
+
+  async function updateLayer(layerId, patch) {
+    var band = findLayerBand(layerId);
+    if (!band) return null;
+    requireNarrator(band.chronicleId);
+    var row = await ns.service.updateLayer(layerId, patch);
+    return acceptRow(band, row);
+  }
+
+  function setLayerPaused(layerId, paused) {
+    return updateLayer(layerId, { paused: !!paused });
+  }
+
+  function setLayerLoop(layerId, loop) {
+    return updateLayer(layerId, { loop: !!loop });
+  }
+
+  /** Remove a chosen sound (e.g. a player's own one: they go back to the general one). */
   async function stopLayer(layerId) {
     await ns.service.deleteLayer(layerId);
     removeLayerEverywhere(layerId);
     afterStateChange();
   }
 
-  async function stopPersonalMusic(chronicleId, playerId) {
-    var band = requireNarrator(chronicleId);
-    await ns.service.deleteMusic(chronicleId, playerId);
-    Object.keys(band.layers).forEach(function (id) {
-      var l = band.layers[id];
-      if (l.type === "music" && l.target_player_id === playerId) delete band.layers[id];
-    });
-    afterStateChange();
+  // ---- Preview (narrator only, this browser only) ---------------------------------
+
+  function getPreviewId() {
+    return previewId;
+  }
+
+  /** Audition a score without transmitting it. One at a time. Call from a click. */
+  async function preview(score) {
+    if (!score || !score.code) return;
+    var id = score.id || "draft";
+    previewId = id;
+    notify();
+    ns.engine.setVolume(state.volume);
+    var res = await ns.engine.setPreview(score.code);
+    if (previewId !== id) return; // another preview (or a stop) took over
+    if (!res.ok) {
+      previewId = null;
+      notify();
+      throw new Error(res.error || "No se pudo reproducir la partitura.");
+    }
+  }
+
+  function stopPreview() {
+    if (!previewId) return;
+    previewId = null;
+    ns.engine.setPreview("");
+    notify();
   }
 
   /** Volume of a layer: applies locally right away, writes throttled. */
@@ -901,7 +1004,12 @@
     volumeTimers = {};
     volumePending = {};
     localVolumeUntil = {};
-    seenOnce = {};
+    playedOnce = {};
+    pendingOnce = {};
+    activeOnce = {};
+    if (onceUiTimer) clearTimeout(onceUiTimer);
+    onceUiTimer = null;
+    previewId = null;
     removedLayers = {};
     if (visibilityHandler) document.removeEventListener("visibilitychange", visibilityHandler);
     visibilityHandler = null;
@@ -966,7 +1074,9 @@
       if (stale()) return;
       state.connected = true; // channel callbacks check this flag
       engineUnsub = ns.engine.onChange(notify);
-      ns.engine.setOnceListener(null);
+      ns.engine.setOnceListener(function (id) {
+        delete activeOnce[id];
+      });
       global.addEventListener("abn-chronicles-changed", onChroniclesChanged);
       await openRowsChannel();
       if (stale()) return bail();
@@ -1012,10 +1122,14 @@
     setVolume: setVolume,
     launchBand: launchBand,
     endBand: endBand,
-    setPlaying: setPlaying,
+    setTransmission: setTransmission,
     play: play,
+    setLayerPaused: setLayerPaused,
+    setLayerLoop: setLayerLoop,
     stopLayer: stopLayer,
-    stopPersonalMusic: stopPersonalMusic,
+    preview: preview,
+    stopPreview: stopPreview,
+    getPreviewId: getPreviewId,
     setLayerVolume: setLayerVolume,
   };
 })(window);

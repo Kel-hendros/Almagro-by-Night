@@ -33,7 +33,6 @@
         .from("chronicle_soundtrack_layers")
         .select("*")
         .in("chronicle_id", chronicleIds)
-        .eq("loop", true) // "once" rows are only reacted to when they arrive live
         .order("started_at", { ascending: true }),
     ) || [];
   }
@@ -64,24 +63,28 @@
     must(await sb().rpc("soundtrack_end", { p_chronicle_id: chronicleId }));
   }
 
-  async function setPlaying(chronicleId, playing, playerId) {
-    must(
-      await sb()
-        .from("chronicle_soundtracks")
-        .update({ playing: !!playing, updated_by: playerId || null })
-        .eq("chronicle_id", chronicleId),
-    );
-  }
-
-  async function play(chronicleId, scoreId, targetPlayerId, loop) {
+  /**
+   * Choose a score for its channel (general, or for one player). It replaces
+   * whatever that channel had for that destination. paused = chosen, silent.
+   */
+  async function play(chronicleId, scoreId, targetPlayerId, loop, paused) {
     return must(
       await sb().rpc("soundtrack_play", {
         p_chronicle_id: chronicleId,
         p_score_id: scoreId,
         p_target_player_id: targetPlayerId || null,
         p_loop: loop !== false,
+        p_paused: !!paused,
       }),
     );
+  }
+
+  /** Play/pause and once/loop of a chosen sound. Pass only what changes. */
+  async function updateLayer(layerId, patch) {
+    var args = { p_layer_id: layerId };
+    if (patch && typeof patch.paused === "boolean") args.p_paused = patch.paused;
+    if (patch && typeof patch.loop === "boolean") args.p_loop = patch.loop;
+    return must(await sb().rpc("soundtrack_update_layer", args));
   }
 
   async function setLayerVolume(layerId, volume) {
@@ -95,17 +98,6 @@
 
   async function deleteLayer(layerId) {
     must(await sb().from("chronicle_soundtrack_layers").delete().eq("id", layerId));
-  }
-
-  /** Remove the music of one destination (null = general). */
-  async function deleteMusic(chronicleId, targetPlayerId) {
-    var q = sb()
-      .from("chronicle_soundtrack_layers")
-      .delete()
-      .eq("chronicle_id", chronicleId)
-      .eq("type", "music");
-    q = targetPlayerId ? q.eq("target_player_id", targetPlayerId) : q.is("target_player_id", null);
-    must(await q);
   }
 
   // ---- Scores repository --------------------------------------------------
@@ -223,11 +215,10 @@
     fetchParticipants: fetchParticipants,
     launch: launch,
     end: end,
-    setPlaying: setPlaying,
     play: play,
+    updateLayer: updateLayer,
     setLayerVolume: setLayerVolume,
     deleteLayer: deleteLayer,
-    deleteMusic: deleteMusic,
     fetchScores: fetchScores,
     createScore: createScore,
     updateScore: updateScore,

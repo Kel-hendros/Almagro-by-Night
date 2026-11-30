@@ -37,6 +37,13 @@
     --auth-copy-size: 1.3rem;
     --auth-signature-size: 1.3rem;
 
+    --app-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    /* Elevation (shadows are theme-independent) */
+    --shadow-popover: 0 8px 28px rgba(0, 0, 0, 0.4);
+    --shadow-modal: 0 14px 36px rgba(0, 0, 0, 0.35);
+    --shadow-drag: 0 8px 20px rgba(0, 0, 0, 0.55);
+
     /* Sidebar sizing */
     --sidebar-width-expanded: 180px;
     --sidebar-width-collapsed: 76px;

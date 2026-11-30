@@ -349,8 +349,11 @@
     handleEncounterState(null);
     bindUIActions();
 
-    // Floating soundtrack bar + per-player audio lines in the roster.
-    global.ABNSoundtrack?.narratorBar?.mount({ chronicleId: state.chronicleId });
+    // Soundtrack card (narrators) + per-player audio in the roster.
+    global.ABNSoundtrack?.sessionCard?.mount({
+      chronicleId: state.chronicleId,
+      host: document.getElementById("as-soundtrack"),
+    });
     global.ABNSoundtrack?.rosterAudio?.mount(document.getElementById("as-roster-list"));
 
     await reconnectEncounterBridge();
@@ -366,7 +369,7 @@
     initToken += 1;
     // Surfaces only: the band itself keeps playing (global ABNSoundtrack engine).
     global.ABNSoundtrack?.rosterAudio?.unmount();
-    global.ABNSoundtrack?.narratorBar?.destroy();
+    global.ABNSoundtrack?.sessionCard?.destroy();
     state.encounterBridge?.destroy?.();
     state.encounterBridge = null;
     service().unsubscribeChannel(state.encountersChannel);

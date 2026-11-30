@@ -1,8 +1,11 @@
 /**
- * Soundtrack scores repository - narrators only.
- * Modal to load (upload a text file or paste code), edit and delete scores,
- * filter them (search, type, tags) and mark which ones are "in the session"
- * (they become the playlist and the effects / yeites boards).
+ * Soundtrack scores window ("Partituras") - narrators only.
+ * The one place for the chronicle's scores: a tab per type, search and tags;
+ * a click on a row adds it to / takes it out of the session ("la partida");
+ * "Cargar partitura" loads a new one (upload a text file or paste code) with
+ * the current type already chosen; the pencil edits (deleting lives in there).
+ * Ordering the session is done in the prep window (session-prep.js), not here.
+ * Opened by the "+" of each column of the prep window, already on that type.
  */
 (function initSoundtrackScoresRepo(global) {
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
@@ -16,7 +19,7 @@
   var TYPE_LABELS = { music: "Música", effect: "Efecto", yeite: "Yeite" };
 
   var overlay = null;
-  var keyHandler = null;
+  var modal = null;
   var ctx = null; // { chronicleId, scores, onChange, search, type, tag, view, editing, formTags, composerOpen, busy }
 
   function escapeHtml(s) {
@@ -83,40 +86,19 @@
     replaceScore(c, await ns.service.updateScore(score.id, fields));
   }
 
-  async function move(score, delta) {
-    var c = ctx;
-    var group = sortScores(
-      ctx.scores.filter(function (s) {
-        return s.in_session && s.type === score.type;
-      }),
-    );
-    var i = group.findIndex(function (s) {
-      return s.id === score.id;
-    });
-    var j = i + delta;
-    if (i < 0 || j < 0 || j >= group.length) return;
-    var tmp = group[i];
-    group[i] = group[j];
-    group[j] = tmp;
-    for (var k = 0; k < group.length; k++) {
-      if (group[k].session_sort !== k) {
-        replaceScore(c, await ns.service.updateScore(group[k].id, { session_sort: k }));
-      }
-    }
-  }
-
   async function removeScore(score) {
     var c = ctx;
     var ok = await global.ABNShared.modal.confirm(
       "¿Borrar la partitura «" + score.name + "»? No cambia lo que ya está sonando.",
       { confirmLabel: "Borrar" },
     );
-    if (!ok || ctx !== c) return;
+    if (!ok || ctx !== c) return false;
     await ns.service.deleteScore(score.id);
-    if (ctx !== c) return;
+    if (ctx !== c) return false;
     ctx.scores = ctx.scores.filter(function (s) {
       return s.id !== score.id;
     });
+    return true;
   }
 
   // ---- Rendering ----------------------------------------------------------------
@@ -147,6 +129,7 @@
       '<div class="app-modal sc-repo" role="dialog" aria-modal="true" aria-label="Partituras">' +
       '<div class="app-modal-header">' +
       '<h2 class="app-modal-title" data-role="title">Partituras</h2>' +
+      '<div class="sc-head-tools" data-role="head-tools"></div>' +
       '<button type="button" class="btn-modal-close" data-action="close" aria-label="Cerrar">' +
       '<i data-lucide="x"></i></button>' +
       "</div>" +
@@ -155,108 +138,122 @@
     if (global.lucide) global.lucide.createIcons({ nodes: [overlay] });
   }
 
+  function setHeadTools(html) {
+    var el = overlay.querySelector('[data-role="head-tools"]');
+    el.innerHTML = html;
+    if (html && global.lucide) global.lucide.createIcons({ nodes: [el] });
+  }
+
+  function renderTabs() {
+    var el = overlay.querySelector('[data-role="tabs"]');
+    if (!el) return;
+    el.innerHTML = ns.icons.order
+      .map(function (t) {
+        var count = ctx.scores.filter(function (s) {
+          return s.type === t;
+        }).length;
+        var on = ctx.type === t;
+        return (
+          '<button type="button" role="tab" class="app-tab sc-tab' + (on ? " active" : "") +
+          '" data-action="tab" data-type="' + t + '" aria-selected="' + (on ? "true" : "false") + '">' +
+          ns.icons.forType(t) + "<span>" + ns.icons.types[t].plural + " · " + count + "</span></button>"
+        );
+      })
+      .join("");
+    if (global.lucide) global.lucide.createIcons({ nodes: [el] });
+  }
+
   function renderList() {
     var body = overlay.querySelector('[data-role="body"]');
     overlay.querySelector('[data-role="title"]').textContent = "Partituras";
+    setHeadTools(
+      '<button type="button" class="btn btn--secondary" data-action="new">' +
+        '<i data-lucide="plus"></i><span>Cargar partitura</span></button>',
+    );
     body.innerHTML =
-      '<div class="sc-toolbar">' +
-      '<input type="search" class="sc-input" data-role="search" placeholder="Buscar…" ' +
+      '<div class="app-tabs app-tabs--underline" role="tablist" data-role="tabs"></div>' +
+      '<input type="search" class="app-input sc-input" data-role="search" placeholder="Buscar…" ' +
       'aria-label="Buscar partituras" value="' + escapeHtml(ctx.search) + '">' +
-      '<select class="sc-input" data-role="type" aria-label="Filtrar por tipo">' +
-      '<option value="">Todos los tipos</option>' +
-      Object.keys(TYPE_LABELS)
-        .map(function (t) {
-          return (
-            '<option value="' + t + '"' + (ctx.type === t ? " selected" : "") + ">" +
-            TYPE_LABELS[t] + "</option>"
-          );
-        })
-        .join("") +
-      "</select>" +
-      '<button type="button" class="btn btn--primary" data-action="new" aria-label="Cargar partitura">' +
-      '<i data-lucide="plus"></i><span>Cargar partitura</span></button>' +
-      "</div>" +
       '<div class="sc-tags" data-role="tags"></div>' +
-      '<div class="sc-list" data-role="list"></div>';
-
-    var tagsLib = tagsApi();
-    if (tagsLib) {
-      var stats = tagsLib.collectStats(ctx.scores, {
-        getTags: function (s) {
-          return s.tags;
-        },
-        selectedTag: ctx.tag,
-      });
-      tagsLib.renderFilterBar({
-        container: body.querySelector('[data-role="tags"]'),
-        stats: stats,
-        selectedTag: ctx.tag,
-        onToggle: function (key) {
-          ctx.tag = ctx.tag === key ? null : key;
-          renderList();
-        },
-      });
-    }
+      '<div class="sc-list" data-role="list"></div>' +
+      '<div class="sc-foot"><span class="sc-foot-text" data-role="count"></span>' +
+      '<button type="button" class="btn btn--primary" data-action="close">Listo</button></div>';
+    renderTabs();
+    renderTagBar();
     renderItems();
-    if (global.lucide) global.lucide.createIcons({ nodes: [body] });
+  }
+
+  function renderTagBar() {
+    var tagsLib = tagsApi();
+    var container = overlay.querySelector('[data-role="tags"]');
+    if (!tagsLib || !container) return;
+    var ofType = ctx.scores.filter(function (s) {
+      return s.type === ctx.type;
+    });
+    var stats = tagsLib.collectStats(ofType, {
+      getTags: function (s) {
+        return s.tags;
+      },
+      selectedTag: ctx.tag,
+    });
+    tagsLib.renderFilterBar({
+      container: container,
+      stats: stats,
+      selectedTag: ctx.tag,
+      onToggle: function (key) {
+        ctx.tag = ctx.tag === key ? null : key;
+        renderTagBar();
+        renderItems();
+      },
+    });
   }
 
   function renderItems() {
     var list = overlay.querySelector('[data-role="list"]');
     if (!list) return;
     var tagsLib = tagsApi();
+    var t = ns.icons.types[ctx.type];
+    var ofType = ctx.scores.filter(function (s) {
+      return s.type === ctx.type;
+    });
     var items = filteredScores();
+    var count = overlay.querySelector('[data-role="count"]');
+    if (count) {
+      var inSession = ofType.filter(function (s) {
+        return s.in_session;
+      }).length;
+      count.textContent =
+        inSession + " en la partida" +
+        (items.length !== ofType.length ? " · " + items.length + " de " + ofType.length + " a la vista" : "");
+    }
     if (!items.length) {
       list.innerHTML =
         '<p class="muted">' +
-        (ctx.scores.length
-          ? "Ninguna partitura coincide con el filtro."
-          : "Todavía no hay partituras. Cargá una subiendo un archivo o pegando el código.") +
+        (ofType.length
+          ? "Nada coincide con el filtro."
+          : "Todavía no hay " + escapeHtml(t.plural.toLowerCase()) +
+            ". Cargá una partitura subiendo un archivo o pegando el código.") +
         "</p>";
       return;
     }
     list.innerHTML = items
       .map(function (s) {
-        var group = sortScores(
-          ctx.scores.filter(function (o) {
-            return o.in_session && o.type === s.type;
-          }),
-        );
-        var idx = group.findIndex(function (o) {
-          return o.id === s.id;
-        });
         var tags = (s.tags || [])
-          .map(function (t) {
-            return (
-              '<span class="abn-tag">' +
-              escapeHtml(tagsLib ? tagsLib.formatLabel(t) : t) +
-              "</span>"
-            );
+          .map(function (tag) {
+            return escapeHtml(tagsLib ? tagsLib.formatLabel(tag) : tag);
           })
-          .join("");
-        var meta =
-          TYPE_LABELS[s.type] + (s.type !== "music" ? " · " + Number(s.cycles) + " ciclos" : "");
+          .join(" · ");
         return (
-          '<div class="sc-item" data-id="' + escapeHtml(s.id) + '">' +
-          '<div class="sc-item-main">' +
+          '<div class="sc-item' + (s.in_session ? " is-in" : "") + '" data-id="' + escapeHtml(s.id) + '">' +
+          '<button type="button" role="checkbox" class="sc-item-main" data-action="session" aria-checked="' +
+          (s.in_session ? "true" : "false") + '" title="' +
+          (s.in_session ? "Sacar de la partida" : "Sumar a la partida") + '">' +
+          '<span class="sc-check" aria-hidden="true">' + (s.in_session ? '<i data-lucide="check"></i>' : "") + "</span>" +
           '<span class="sc-item-name">' + escapeHtml(s.name) + "</span>" +
-          '<span class="sc-item-meta">' + escapeHtml(meta) + "</span>" +
-          (tags ? '<span class="sc-item-tags">' + tags + "</span>" : "") +
-          "</div>" +
-          '<label class="sc-switch" title="Incluir en la partida">' +
-          '<input type="checkbox" data-action="session"' + (s.in_session ? " checked" : "") + ">" +
-          "<span>En la partida</span></label>" +
-          '<div class="sc-item-actions">' +
-          '<button type="button" class="btn-icon" data-action="up" aria-label="Subir"' +
-          (s.in_session && idx > 0 ? "" : " disabled") + '><i data-lucide="chevron-up"></i></button>' +
-          '<button type="button" class="btn-icon" data-action="down" aria-label="Bajar"' +
-          (s.in_session && idx >= 0 && idx < group.length - 1 ? "" : " disabled") +
-          '><i data-lucide="chevron-down"></i></button>' +
-          '<button type="button" class="btn-icon" data-action="edit" aria-label="Editar">' +
-          '<i data-lucide="pencil"></i></button>' +
-          '<button type="button" class="btn-icon btn-icon--danger" data-action="delete" aria-label="Borrar">' +
-          '<i data-lucide="trash-2"></i></button>' +
-          "</div></div>"
+          '<span class="sc-item-tags">' + tags + "</span></button>" +
+          '<button type="button" class="btn-icon btn-icon--md btn-icon--plain" data-action="edit" aria-label="Editar ' +
+          escapeHtml(s.name) + '" title="Editar"><i data-lucide="pencil"></i></button>' +
+          "</div>"
         );
       })
       .join("");
@@ -267,11 +264,12 @@
     var s = ctx.editing;
     var body = overlay.querySelector('[data-role="body"]');
     overlay.querySelector('[data-role="title"]').textContent = s ? "Editar partitura" : "Cargar partitura";
-    var type = (s && s.type) || "music";
+    var type = (s && s.type) || ctx.type || "music";
+    setHeadTools("");
     body.innerHTML =
       '<form class="sc-form" data-role="form" novalidate>' +
-      '<label class="sc-field"><span>Tipo</span>' +
-      '<select class="sc-input" name="type">' +
+      '<label class="sc-field"><span class="app-label">Tipo</span>' +
+      '<select class="app-input sc-input" name="type">' +
       Object.keys(TYPE_LABELS)
         .map(function (t) {
           return (
@@ -281,21 +279,24 @@
         })
         .join("") +
       "</select></label>" +
-      '<label class="sc-field"><span>Nombre</span>' +
-      '<input class="sc-input" name="name" type="text" maxlength="120" value="' +
+      '<label class="sc-field"><span class="app-label">Nombre</span>' +
+      '<input class="app-input sc-input" name="name" type="text" maxlength="120" value="' +
       escapeHtml(s ? s.name : "") + '"></label>' +
-      '<label class="sc-field"><span>Archivo (.txt, .js, .strudel; hasta 100 000 caracteres)</span>' +
-      '<input class="sc-input" name="file" type="file" accept=".txt,.js,.strudel,text/plain"></label>' +
-      '<div class="sc-field"><span>Tags</span><div data-role="form-tags"></div></div>' +
-      '<label class="sc-field"><span>Código Strudel (la última expresión es el patrón)</span>' +
-      '<textarea class="sc-input sc-code" name="code" rows="10" spellcheck="false">' +
+      '<label class="sc-field"><span class="app-label">Archivo (.txt, .js, .strudel; hasta 100 000 caracteres)</span>' +
+      '<input class="app-input sc-input" name="file" type="file" accept=".txt,.js,.strudel,text/plain"></label>' +
+      '<div class="sc-field"><span class="app-label">Tags</span><div data-role="form-tags"></div></div>' +
+      '<label class="sc-field"><span class="app-label">Código Strudel (la última expresión es el patrón)</span>' +
+      '<textarea class="app-input sc-input sc-code" name="code" rows="10" spellcheck="false">' +
       escapeHtml(s ? s.code : "") + "</textarea></label>" +
-      '<label class="sc-field' + (type === "music" ? " hidden" : "") + '" data-role="cycles-field">' +
-      "<span>Duración de una pasada (ciclos)</span>" +
-      '<input class="sc-input" name="cycles" type="number" min="0.25" step="0.25" value="' +
+      '<label class="sc-field">' +
+      '<span class="app-label">Duración de una pasada (ciclos): lo que dura cuando suena una sola vez</span>' +
+      '<input class="app-input sc-input" name="cycles" type="number" min="0.25" step="0.25" value="' +
       escapeHtml(s ? Number(s.cycles) : 1) + '"></label>' +
-      '<p class="sc-form-error hidden" data-role="error" role="alert"></p>' +
+      '<p class="app-msg error sc-form-error hidden" data-role="error" role="alert"></p>' +
       '<div class="app-modal-actions">' +
+      (s
+        ? '<button type="button" class="btn btn--danger sc-form-delete" data-action="delete">Borrar partitura</button>'
+        : "") +
       '<button type="button" class="btn btn--ghost" data-action="cancel-form">Cancelar</button>' +
       '<button type="submit" class="btn btn--primary" data-role="save">Guardar</button>' +
       "</div></form>";
@@ -402,7 +403,7 @@
     var type = form.elements.type.value;
     var name = form.elements.name.value.trim();
     var code = form.elements.code.value;
-    var cycles = type === "music" ? 1 : Number(form.elements.cycles.value);
+    var cycles = Number(form.elements.cycles.value);
     if (!name) return showFormError("Poné un nombre.");
     if (name.length > 120) return showFormError("El nombre admite hasta 120 caracteres.");
     if (!code.trim()) return showFormError("Falta el código.");
@@ -434,6 +435,13 @@
         if (ctx.editing.type !== type) fields.in_session = false;
         row = await ns.service.updateScore(ctx.editing.id, fields);
       } else {
+        // A new score joins the session right away, last of its type.
+        var max = -1;
+        ctx.scores.forEach(function (o) {
+          if (o.in_session && o.type === type) max = Math.max(max, o.session_sort || 0);
+        });
+        fields.in_session = true;
+        fields.session_sort = max + 1;
         row = await ns.service.createScore(ctx.chronicleId, fields);
       }
       if (ctx !== c) return;
@@ -441,6 +449,7 @@
       emitChange();
       ctx.view = "list";
       ctx.editing = null;
+      ctx.type = row.type;
       renderList();
     } catch (e) {
       console.warn("ABNSoundtrack: save score error", e);
@@ -483,7 +492,6 @@
   }
 
   function onClick(e) {
-    if (e.target === overlay) return close();
     var btn = e.target.closest("[data-action]");
     if (!btn || !ctx) return;
     var action = btn.dataset.action;
@@ -495,38 +503,35 @@
       : null;
     if (action === "close") return close();
     if (action === "new") return openForm(null);
+    if (action === "tab") {
+      ctx.type = btn.dataset.type;
+      ctx.tag = null;
+      renderTabs();
+      renderTagBar();
+      return renderItems();
+    }
     if (action === "cancel-form") {
       ctx.view = "list";
       ctx.editing = null;
       return renderList();
     }
+    if (action === "delete" && ctx.editing) {
+      var editing = ctx.editing;
+      return runAction(async function () {
+        if (await removeScore(editing)) {
+          ctx.view = "list";
+          ctx.editing = null;
+        }
+      });
+    }
     if (!score) return;
     if (action === "edit") return openForm(score);
-    if (action === "delete") return runAction(function () { return removeScore(score); });
-    if (action === "up") return runAction(function () { return move(score, -1); });
-    if (action === "down") return runAction(function () { return move(score, 1); });
+    if (action === "session") return runAction(function () { return toggleInSession(score); });
   }
 
   function onChangeEvt(e) {
     if (!ctx) return;
-    var t = e.target;
-    if (t.dataset && t.dataset.action === "session") {
-      var itemEl = t.closest(".sc-item");
-      var score = ctx.scores.filter(function (s) {
-        return s.id === itemEl.dataset.id;
-      })[0];
-      if (score) runAction(function () { return toggleInSession(score); });
-      return;
-    }
-    if (t.dataset && t.dataset.role === "type") {
-      ctx.type = t.value;
-      return renderItems();
-    }
-    if (t.name === "file") return onFileChosen(t);
-    if (t.name === "type") {
-      var field = overlay.querySelector('[data-role="cycles-field"]');
-      if (field) field.classList.toggle("hidden", t.value === "music");
-    }
+    if (e.target.name === "file") return onFileChosen(e.target);
   }
 
   function onInput(e) {
@@ -546,6 +551,7 @@
 
   // ---- Open / close -------------------------------------------------------------------
 
+  /** opts: { type (tab to open on), onChange(scores) }. */
   async function open(chronicleId, opts) {
     close();
     opts = opts || {};
@@ -554,7 +560,7 @@
       scores: [],
       onChange: opts.onChange || null,
       search: "",
-      type: "",
+      type: ns.icons.types[opts.type] ? opts.type : "music",
       tag: null,
       view: "list",
       editing: null,
@@ -562,19 +568,15 @@
       composerOpen: false,
     });
     overlay = document.createElement("div");
-    overlay.className = "app-modal-overlay sc-repo-overlay visible";
+    overlay.className = "app-modal-overlay sc-repo-overlay";
     document.body.appendChild(overlay);
     overlay.addEventListener("click", onClick);
     overlay.addEventListener("change", onChangeEvt);
     overlay.addEventListener("input", onInput);
     overlay.addEventListener("submit", onSubmit);
-    keyHandler = function (e) {
-      if (e.key !== "Escape") return;
-      // A confirm/alert on top handles its own Escape.
-      if (document.querySelector(".app-confirm-overlay.visible, .app-alert-overlay.visible")) return;
-      close();
-    };
-    document.addEventListener("keydown", keyHandler);
+    // Shared open/close behaviour (backdrop, Escape, stacking with other dialogs).
+    modal = global.ABNShared.modal.createController({ overlay: overlay, onClose: dispose });
+    modal.open();
     renderShell();
     overlay.querySelector('[data-role="body"]').innerHTML = '<p class="muted">Cargando…</p>';
     try {
@@ -587,16 +589,22 @@
       console.warn("ABNSoundtrack: load scores error", e);
       if (ctx !== c || !overlay) return;
       overlay.querySelector('[data-role="body"]').innerHTML =
-        '<p class="sc-form-error">No se pudieron cargar las partituras.</p>';
+        '<p class="app-msg error">No se pudieron cargar las partituras.</p>';
     }
   }
 
-  function close() {
-    if (keyHandler) document.removeEventListener("keydown", keyHandler);
-    keyHandler = null;
+  function dispose() {
+    var m = modal;
+    modal = null;
+    if (m) m.destroy();
     if (overlay) overlay.remove();
     overlay = null;
     ctx = null;
+  }
+
+  function close() {
+    if (modal) modal.close();
+    else dispose();
   }
 
   ns.scoresRepo = {

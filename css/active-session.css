@@ -437,7 +437,8 @@
 }
 
 /* Shortcuts panel */
-.as-shortcuts {
+.as-shortcuts,
+.as-soundtrack {
   border: 1px solid var(--theme-border-divider);
   background: var(--theme-bg-surface);
   border-radius: 12px;

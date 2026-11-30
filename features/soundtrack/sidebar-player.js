@@ -10,7 +10,7 @@
  * score names. Rendering is incremental so controls keep focus.
  *
  * Connecting = listening. Players never play/pause the band; only the narrator
- * does. ns.noteSvg (the note icon) is reused by the narrator bar's listen button.
+ * does. ns.noteSvg (the note icon) is reused by the session card's listen button.
  */
 (function initSoundtrackSidebarPlayer(global) {
   var ns = (global.ABNSoundtrack = global.ABNSoundtrack || {});
@@ -45,7 +45,7 @@
   function ensurePopover() {
     if (popoverEl) return;
     popoverEl = document.createElement("div");
-    popoverEl.className = "soundtrack-popover hidden";
+    popoverEl.className = "app-popover soundtrack-popover hidden";
     popoverEl.setAttribute("role", "dialog");
     popoverEl.setAttribute("aria-label", "Banda de sonido");
     popoverEl.innerHTML =
@@ -128,8 +128,8 @@
     left = Math.max(MARGIN, left);
     if (top + h > vh - MARGIN) top = vh - MARGIN - h;
     top = Math.max(MARGIN, top);
-    popoverEl.style.setProperty("--soundtrack-left", Math.round(left) + "px");
-    popoverEl.style.setProperty("--soundtrack-top", Math.round(top) + "px");
+    popoverEl.style.setProperty("--popover-left", Math.round(left) + "px");
+    popoverEl.style.setProperty("--popover-top", Math.round(top) + "px");
   }
 
   /** Connection state shown by the icon and the dot. */
@@ -181,9 +181,9 @@
         .map(function (b) {
           return (
             '<div class="soundtrack-band-row"><span class="soundtrack-band-name">' + escapeHtml(b.name) +
-            '</span><button type="button" role="switch" class="soundtrack-switch" data-chronicle="' +
+            '</span><button type="button" role="switch" class="app-switch app-switch--success soundtrack-switch" data-chronicle="' +
             escapeHtml(b.chronicleId) + '" aria-checked="false" aria-label="Conectarse a ' +
-            escapeHtml(b.name) + '"><span class="soundtrack-switch-knob"></span></button></div>'
+            escapeHtml(b.name) + '"><span class="app-switch-knob"></span></button></div>'
           );
         })
         .join("");
@@ -335,7 +335,7 @@
     els = {};
   }
 
-  // The narrator bar draws the same struck note + status dot as this control.
+  // The narrator's session card draws the same struck note + status dot as this control.
   ns.noteSvg = NOTE_SVG;
   ns.sidebarPlayer = {
     init: init,
