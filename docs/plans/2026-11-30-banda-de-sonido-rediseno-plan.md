@@ -4,7 +4,7 @@ Qué se construye: ver `2026-11-30-banda-de-sonido-rediseno-narrador.md` (decisi
 de diseño, filas F y G. Este documento dice **cómo**. Rama: `feature/banda-de-sonido`.
 Se trabaja directo, sin rondas de subagentes. Nada se sube sin el OK del usuario.
 
-## Estado (2026-11-29)
+## Estado (2026-11-29): fases 0 a 7 implementadas y verificadas
 
 Fases 0 a 7 **implementadas en la rama**, sin subir. `sql/soundtracks_redesign.sql` **ya está
 aplicado en producción** (dos migraciones: `soundtracks_redesign` y
@@ -32,8 +32,17 @@ Probado además fuera del navegador integrado:
   modificar ninguna fila y no puede elegir (`not_authorized`).
 - El usuario confirmó en su navegador que anda.
 
-Queda a ojo: los temas claro y de facción, y un repaso de los modales de otras pantallas
-(cambió `features/shared/modal.js`).
+- **Temas:** tarjeta, lista de canal, fila propia de un personaje, controlador y Partituras
+  mirados en Anarquista, Claro y Camarilla. Apareció un error real en el tema claro (los
+  nombres del controlador heredaban el color de la página y quedaban invisibles): corregido
+  fijando el color de texto de las dos ventanas con el token. También se subió el contraste de
+  los íconos principales de la tarjeta.
+- **Modales de otras pantallas** (cambió `features/shared/modal.js`): en Crónicas, "Nueva
+  Crónica" y "Unirse con Código" abren y cierran con Escape y con click de fondo; con una
+  confirmación encima, Escape cierra solo la confirmación.
+
+**Verificación completa. No queda nada pendiente del plan.** Lo único que no se hizo es subir:
+la rama no se mezcló en `main` ni se publicó.
 
 Cómo quedó, por archivo (`features/soundtrack/`):
 - `icons.js`: íconos de canal. `channel-row.js`: la fila de canal y ayudantes de interfaz.
