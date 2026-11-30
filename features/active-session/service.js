@@ -284,9 +284,11 @@
     const participants = participantsResult.data || [];
     const characters = charsResult.data || [];
     const playerNameByUserId = new Map();
+    const playerIdByUserId = new Map();
     participants.forEach((p) => {
       if (p?.player?.user_id) {
         playerNameByUserId.set(p.player.user_id, p.player.name || "Jugador");
+        playerIdByUserId.set(p.player.user_id, p.player.id || p.player_id || "");
       }
     });
 
@@ -300,6 +302,7 @@
           id: sheet.id,
           name: sheet.name || "Sin hoja",
           playerName: playerNameByUserId.get(sheet.user_id) || "Jugador",
+          playerId: playerIdByUserId.get(sheet.user_id) || "",
           avatarUrl: data.avatarThumbUrl || sheet.avatar_url || data.avatar_url || "",
           clan: v20.clan,
           humanity: v20.humanity,

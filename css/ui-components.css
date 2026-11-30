@@ -124,6 +124,170 @@
     opacity: 0.75;
 }
 
+.btn-icon--md {
+    width: 30px;
+    height: 30px;
+}
+
+.btn-icon--lg {
+    width: 36px;
+    height: 36px;
+}
+
+.btn-icon--md .lucide {
+    width: 14px;
+    height: 14px;
+}
+
+.btn-icon--lg .lucide {
+    width: 16px;
+    height: 16px;
+}
+
+.btn-icon--round {
+    border-radius: 50%;
+}
+
+/* Dashed outline: an action that only affects the current user (e.g. a preview). */
+.btn-icon--dashed {
+    border-style: dashed;
+    border-color: var(--color-text-secondary);
+}
+
+.btn-icon--plain {
+    border-color: transparent;
+    background: transparent;
+}
+
+.btn-icon[aria-pressed="true"],
+.btn-icon.is-on {
+    border-color: var(--color-text-primary);
+    background: var(--color-text-primary);
+    color: var(--color-bg-surface);
+}
+
+.btn-icon[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.btn-icon:focus-visible,
+.app-switch:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* ── Switch ── <button type="button" role="switch" class="app-switch" aria-checked="false">
+   <span class="app-switch-knob"></span></button> */
+.app-switch {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    width: 44px;
+    height: 26px;
+    padding: 2px;
+    box-sizing: border-box;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 13px;
+    background: transparent;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.app-switch-knob {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--color-text-secondary);
+    transition: transform 0.15s ease;
+}
+
+.app-switch[aria-checked="true"] {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+}
+
+.app-switch--success[aria-checked="true"] {
+    border-color: var(--color-success);
+    background: var(--color-success);
+}
+
+.app-switch[aria-checked="true"] .app-switch-knob {
+    background: var(--color-text-on-accent);
+    transform: translateX(18px);
+}
+
+.app-switch[aria-disabled="true"],
+.app-switch:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* ── Popover ── floating box placed by JS through --popover-left / --popover-top */
+.app-popover {
+    position: fixed;
+    left: var(--popover-left, 8px);
+    top: var(--popover-top, 8px);
+    z-index: 1250;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    box-sizing: border-box;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 12px;
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    box-shadow: var(--shadow-popover);
+}
+
+.app-popover.hidden {
+    display: none;
+}
+
+/* ── "Now sounding" indicator ── <span class="abn-eq"><span></span><span></span><span></span></span> */
+@keyframes abn-eq {
+    from { transform: scaleY(0.25); }
+    to { transform: scaleY(1); }
+}
+
+.abn-eq {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 14px;
+}
+
+.abn-eq > span {
+    width: 3px;
+    height: 14px;
+    border-radius: 1px;
+    background: currentColor;
+    transform-origin: bottom;
+    animation: abn-eq 0.7s ease-in-out infinite alternate;
+}
+
+.abn-eq > span:nth-child(2) {
+    animation-duration: 0.5s;
+    animation-delay: 0.15s;
+}
+
+.abn-eq > span:nth-child(3) {
+    animation-duration: 0.9s;
+    animation-delay: 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .abn-eq > span {
+        animation: none;
+        transform: scaleY(0.7);
+    }
+}
+
 .app-modal-overlay {
     position: fixed;
     inset: 0;
@@ -147,7 +311,7 @@
     border-radius: 14px;
     padding: 1rem;
     background: var(--theme-bg-surface);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+    box-shadow: var(--shadow-modal);
 }
 
 .app-modal-header {

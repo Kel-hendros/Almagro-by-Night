@@ -1,0 +1,9 @@
+// Investigación / Misterio (música) - bajo grave, notas sueltas y ruido
+setcps(0.224)
+stack(
+  note("<c1 c1 db1 c1>").s("sawtooth").lpf(310)
+    .attack(2).release(3).room(.8).gain(.45),
+  note("<e4 ~ bb3 ~ [g4 ab4] ~ f#3 ~>").s("sine").delay(.6).delaytime(.4).room(.9)
+    .degradeBy(0.48).gain(.25),
+  s("pink").lpf(1150).gain(0.07)
+)

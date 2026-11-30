@@ -13,7 +13,8 @@ alter table public.chronicle_notifications
   add constraint chronicle_notifications_type_check
   check (type in (
     'dice_roll', 'revelation', 'session_start',
-    'session_end', 'player_joined', 'system', 'muestra', 'sms'
+    'session_end', 'player_joined', 'system', 'muestra', 'sms',
+    'soundtrack'
   ));
 
 alter table public.chronicle_notifications

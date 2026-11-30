@@ -169,6 +169,8 @@
       });
     if (participantError) throw participantError;
 
+    // Features that depend on the user's chronicles (e.g. soundtrack) reload.
+    window.dispatchEvent(new CustomEvent("abn-chronicles-changed"));
     return chronicle;
   }
 
@@ -177,6 +179,8 @@
       p_code: code,
     });
     if (error) throw error;
+    // Features that depend on the user's chronicles (e.g. soundtrack) reload.
+    window.dispatchEvent(new CustomEvent("abn-chronicles-changed"));
     return data;
   }
 

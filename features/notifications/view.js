@@ -39,6 +39,11 @@
     system: { label: "Sistema", icon: "info", cssClass: "notif-card--system" },
     muestra: { label: "Muestra", icon: "eye", cssClass: "notif-card--muestra" },
     sms: { label: "SMS", icon: "smartphone", cssClass: "notif-card--sms" },
+    soundtrack: {
+      label: "Banda de sonido",
+      icon: "music",
+      cssClass: "notif-card--soundtrack",
+    },
   };
 
   var FILTER_CHIPS = [

@@ -106,7 +106,13 @@
       .from("chronicles")
       .update(patch)
       .eq("id", chronicleId);
-    if (!error) invalidateChronicleCaches(chronicleId);
+    if (!error) {
+      invalidateChronicleCaches(chronicleId);
+      // Archiving / un-archiving changes which chronicles can have a band.
+      if (patch && Object.prototype.hasOwnProperty.call(patch, "status")) {
+        window.dispatchEvent(new CustomEvent("abn-chronicles-changed"));
+      }
+    }
     return { error: error || null };
   }
 

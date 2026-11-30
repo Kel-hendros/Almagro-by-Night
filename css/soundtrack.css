@@ -1,0 +1,965 @@
+/* ── Soundtrack: sidebar item + popover (everyone), then the narrator surfaces ── */
+
+/* Indicator dot */
+.soundtrack-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: transparent;
+}
+
+.soundtrack-dot.is-joined {
+  background: var(--theme-success);
+}
+
+.soundtrack-dot.is-alert {
+  background: var(--theme-danger);
+  animation: soundtrack-blink 1s ease-in-out infinite;
+}
+
+.soundtrack-dot.is-pending {
+  background: var(--theme-warning);
+}
+
+@keyframes soundtrack-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soundtrack-dot.is-alert {
+    animation: none;
+  }
+}
+
+/* Sidebar item: one music-note icon (struck = not connected) + chronicle name */
+#menu-soundtrack > a {
+  position: relative;
+}
+
+#menu-soundtrack.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#menu-soundtrack.is-disabled > a {
+  cursor: not-allowed;
+}
+
+#menu-soundtrack.is-pending > a {
+  color: var(--theme-warning);
+}
+
+/* The icon is an <i class="lucide"> on purpose: the collapsed and narrow
+   sidebar rules keep ".lucide" children visible and size them, and hide every
+   other child. The dot lives inside it so it shows in all three layouts. */
+.soundtrack-icon {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  font-style: normal;
+}
+
+.soundtrack-icon > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.soundtrack-icon > .soundtrack-dot {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  width: 8px;
+  height: 8px;
+}
+
+.soundtrack-icon--large {
+  width: 22px;
+  height: 22px;
+}
+
+.soundtrack-icon--large > .soundtrack-dot {
+  width: 9px;
+  height: 9px;
+}
+
+.soundtrack-strike {
+  display: none;
+}
+
+#menu-soundtrack.is-struck .soundtrack-strike,
+.soundtrack-icon.is-struck .soundtrack-strike {
+  display: inline;
+}
+
+#menu-soundtrack .soundtrack-label {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Popover */
+.soundtrack-popover {
+  width: 260px;
+}
+
+.soundtrack-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--theme-border-divider);
+}
+
+.soundtrack-status .soundtrack-icon {
+  color: var(--theme-text-secondary);
+}
+
+.soundtrack-status .soundtrack-icon:not(.is-struck) {
+  color: var(--theme-text-primary);
+}
+
+.soundtrack-status .soundtrack-icon.is-pending {
+  color: var(--theme-warning);
+}
+
+.soundtrack-status-text {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.soundtrack-bands {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.soundtrack-section-label {
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--theme-text-secondary);
+}
+
+.soundtrack-band-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.soundtrack-band-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--theme-text-secondary);
+}
+
+.soundtrack-band-row.is-on {
+  color: var(--theme-text-primary);
+}
+
+.soundtrack-band-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.soundtrack-switch[aria-disabled="true"] {
+  cursor: progress;
+}
+
+.soundtrack-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--theme-border-divider);
+}
+
+.soundtrack-controls.is-disabled {
+  opacity: 0.35;
+}
+
+.soundtrack-volume-value {
+  width: 2ch;
+  min-width: 22px;
+  text-align: right;
+  font-size: 0.85rem;
+  color: var(--theme-text-secondary);
+}
+
+.soundtrack-activate.hidden {
+  display: none;
+}
+
+.soundtrack-volume {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--theme-text-secondary);
+}
+
+.soundtrack-volume svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.soundtrack-volume input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--theme-accent);
+}
+
+.soundtrack-message {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--theme-warning, var(--theme-danger));
+}
+
+.soundtrack-message.hidden {
+  display: none;
+}
+
+/* ── Narrator surfaces ─────────────────────────────────────────────────
+   Session card (Active Session), channel rows, channel picker, roster
+   lines, prep window and scores window. Shared pieces (.btn-icon*,
+   .app-switch, .app-popover, .app-modal*, .app-tabs, .app-input, .abn-eq)
+   live in ui-components.css; only layout and states are defined here. */
+
+/* Custom soundtrack icons (clef, burst) sized like Lucide ones */
+.st-icon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  font-style: normal;
+}
+
+.st-icon > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.btn-icon .st-icon,
+.btn-icon--lg .st-icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* Session card */
+.st-card-head {
+  gap: 10px;
+}
+
+.st-card-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Shared .btn-icon is muted by default; these are the card's main controls. */
+.st-card-tools .btn-icon,
+.st-prep-col-head .btn-icon {
+  color: var(--color-text-primary);
+}
+
+.st-card-listen .soundtrack-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-primary);
+}
+
+.st-card-listen .soundtrack-icon.is-struck {
+  color: var(--color-text-secondary);
+}
+
+.st-card-note {
+  margin: 0 0 12px;
+  color: var(--color-text-secondary);
+}
+
+.st-card-note.is-warn {
+  color: var(--color-warning);
+}
+
+.st-card-cta {
+  width: 100%;
+}
+
+.st-card-msg {
+  margin: 10px 0 0;
+}
+
+.st-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Channel row: icon, bars, name, once/loop, play/pause, volume, (remove) */
+.st-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  min-width: 0;
+  color: var(--color-text-secondary);
+}
+
+.st-row.is-sounding {
+  color: var(--color-text-primary);
+}
+
+.st-row.is-empty {
+  color: var(--color-text-muted);
+}
+
+.st-row-icon {
+  flex: 0 0 auto;
+  color: inherit;
+}
+
+.st-row-icon--static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+}
+
+.st-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.st-row.is-empty .st-row-name {
+  font-weight: 400;
+}
+
+.st-row .btn-icon--md {
+  flex: 0 0 auto;
+  color: var(--color-text-primary);
+}
+
+.st-row .st-row-remove {
+  color: var(--color-text-secondary);
+}
+
+/* Volume: five stepped bars (a coarse control, not a fine slider) */
+.st-vol {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 20px;
+}
+
+.st-vol-step {
+  width: 7px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: var(--color-border-subtle);
+  cursor: pointer;
+}
+
+.st-vol-step:nth-child(1) { height: 6px; }
+.st-vol-step:nth-child(2) { height: 9px; }
+.st-vol-step:nth-child(3) { height: 12px; }
+.st-vol-step:nth-child(4) { height: 15px; }
+.st-vol-step:nth-child(5) { height: 18px; }
+
+.st-vol-step.is-on {
+  background: var(--color-text-muted);
+}
+
+.st-row.is-sounding .st-vol-step.is-on {
+  background: var(--color-text-primary);
+}
+
+.st-vol-step:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* A sound only one player hears */
+.st-row.is-personal,
+.st-row.is-personal.is-sounding {
+  color: var(--color-warning);
+}
+
+.st-row.is-personal .st-row-icon--static {
+  border: 1px solid var(--color-warning);
+  border-radius: 8px;
+}
+
+.st-row.is-personal.is-sounding .st-vol-step.is-on {
+  background: var(--color-warning);
+}
+
+/* Channel picker (popover to the left of the channel icon) */
+.st-pick {
+  width: 340px;
+}
+
+.st-pick-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary);
+}
+
+.st-pick-search {
+  margin: 0;
+}
+
+.st-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.st-pick-item,
+.st-pick-player {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 4px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.st-pick-item:hover,
+.st-pick-player:hover {
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+}
+
+.st-pick-item.is-current {
+  border-color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+}
+
+.st-pick-player.is-current {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.st-pick-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.st-pick-item .btn-icon,
+.st-pick-player .btn-icon {
+  flex: 0 0 auto;
+  color: var(--color-text-primary);
+}
+
+.st-pick-item .btn-icon.is-on {
+  color: var(--color-bg-surface);
+}
+
+.st-pick-players {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 6px 14px;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border-subtle);
+}
+
+.st-pick-label {
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.st-pick-player .st-pick-name {
+  font-weight: 400;
+}
+
+.st-pick-empty {
+  margin: 4px 0;
+  color: var(--color-text-secondary);
+}
+
+/* Per-player audio in the Active Session roster */
+.as-card.has-audio {
+  flex-wrap: wrap;
+}
+
+.sa-audio {
+  flex: 0 0 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.as-card.has-audio-own {
+  border-color: var(--color-warning);
+}
+
+.sa-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.sa-line.is-own {
+  color: var(--color-warning);
+}
+
+.sa-line .soundtrack-dot.is-off {
+  background: var(--color-danger);
+}
+
+.sa-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Prep window ("el controlador") */
+.st-prep {
+  width: min(100%, 1040px);
+  color: var(--color-text-primary);
+  height: 80vh;
+  max-height: calc(100vh - 2rem);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.st-prep-cols {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.st-prep-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+}
+
+.st-prep-col + .st-prep-col {
+  border-left: 1px solid var(--color-border-subtle);
+}
+
+.st-prep-col-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-primary);
+}
+
+.st-prep-col-title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.st-prep-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.st-prep-empty {
+  margin: 8px 0;
+  color: var(--color-text-secondary);
+}
+
+.st-prep-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.st-prep-item:hover,
+.st-prep-item.is-previewing {
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+}
+
+.st-prep-item.is-sounding {
+  border-color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+}
+
+.st-prep-item.is-own {
+  border-color: var(--color-warning);
+}
+
+.st-prep-item.is-own .abn-eq {
+  color: var(--color-warning);
+}
+
+.st-prep-item.is-dragging {
+  opacity: 0.5;
+  border-color: var(--color-text-muted);
+  box-shadow: var(--shadow-drag);
+}
+
+/* Where the dragged row will land */
+.st-prep-item.is-drop-before::before,
+.st-prep-item.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+}
+
+.st-prep-item.is-drop-before::before {
+  top: -2px;
+}
+
+.st-prep-item.is-drop-after::after {
+  bottom: -2px;
+}
+
+.st-prep-grip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: grab;
+}
+
+.st-prep-grip:active {
+  cursor: grabbing;
+}
+
+.st-prep-grip .lucide {
+  width: 14px;
+  height: 14px;
+}
+
+.st-prep-grip:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.st-prep-item .btn-icon {
+  flex: 0 0 auto;
+}
+
+.st-prep-item .btn-icon--dashed {
+  color: var(--color-text-primary);
+}
+
+.st-prep-item .btn-icon--dashed.is-on {
+  color: var(--color-bg-surface);
+}
+
+.st-prep-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.st-prep-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.st-prep-hint {
+  flex: 1 1 auto;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 760px) {
+  .st-prep-cols {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .st-prep-col + .st-prep-col {
+    border-left: none;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .st-prep-list {
+    overflow-y: visible;
+  }
+}
+
+/* Scores window ("Partituras"): always the same size, whatever it shows */
+.sc-repo {
+  width: min(100%, 760px);
+  color: var(--color-text-primary);
+  height: 85vh;
+  max-height: calc(100vh - 2rem);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sc-repo .app-modal-title {
+  flex: 1 1 auto;
+}
+
+.sc-head-tools:empty {
+  display: none;
+}
+
+.sc-repo-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sc-input {
+  margin: 0;
+}
+
+.sc-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sc-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sc-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 8px;
+}
+
+.sc-item:hover,
+.sc-item.is-in {
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+}
+
+.sc-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--app-font-body);
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sc-item-main:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.sc-check {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+  color: var(--color-text-on-accent);
+}
+
+.sc-item.is-in .sc-check {
+  border-color: var(--color-success);
+  background: var(--color-success);
+}
+
+.sc-check .lucide {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+.sc-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.sc-item-tags {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.sc-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sc-foot-text {
+  flex: 1 1 auto;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.sc-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.sc-field {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The code field takes the remaining height of the fixed-height window. */
+.sc-field:has(> .sc-code) {
+  flex: 1 1 auto;
+  min-height: 8rem;
+}
+
+.sc-code {
+  flex: 1 1 auto;
+  resize: none;
+  font-family: var(--app-font-mono);
+  font-size: 0.85rem;
+}
+
+.sc-form-error {
+  margin: 0;
+  min-height: 0;
+  color: var(--color-danger);
+}
+
+.sc-form-error.hidden {
+  display: none;
+}
+
+.sc-form-delete {
+  margin-right: auto;
+}
+
+/* Notification card/toast accents */
+.notif-card--soundtrack .notif-card-icon,
+.notif-toast--soundtrack .notif-toast-icon {
+  color: var(--theme-accent);
+}
+
+/* Sandbox iframe of the audio engine: hidden, but still rendered (not
+   display:none) so the browser keeps its audio running. */
+.soundtrack-sandbox {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Fallback: the frame holds an "Activar audio" button the user can click
+   when the browser still blocks audio after the Join click. */
+.soundtrack-sandbox.soundtrack-sandbox--visible {
+  left: 16px;
+  bottom: 16px;
+  width: 180px;
+  height: 48px;
+  z-index: 1300;
+  opacity: 1;
+  pointer-events: auto;
+  border: 1px solid var(--theme-border-divider);
+  border-radius: 10px;
+  background: var(--theme-bg-surface);
+}
+
+/* Roster card made by the soundtrack for a player without a character sheet */
+.as-card--minimal {
+  min-height: 0;
+}
+
+.as-roster-list.has-minimal > p.muted {
+  display: none;
+}

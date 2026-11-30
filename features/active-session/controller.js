@@ -3,6 +3,9 @@
   const service = () => ns.service;
   const view = () => ns.view;
 
+  // Bumped on every init/destroy: an init that was overtaken by a navigation stops.
+  let initToken = 0;
+
   const state = {
     chronicleId: null,
     currentPlayerId: null,
@@ -284,6 +287,7 @@
   async function initPage() {
     // Defensive cleanup in case this route is reloaded with force=true.
     destroyPage();
+    const token = initToken;
 
     const ctx = service().getHashContext();
     if (!ctx.chronicleId) {
@@ -337,9 +341,20 @@
     view().renderRoster(roster);
     await loadEncounters();
 
+    // The route may have changed while the awaits above were pending: do not
+    // mount anything (the soundtrack bar included) over another screen.
+    if (token !== initToken) return;
+
     mountEncounterOverlay();
     handleEncounterState(null);
     bindUIActions();
+
+    // Soundtrack card (narrators) + per-player audio in the roster.
+    global.ABNSoundtrack?.sessionCard?.mount({
+      chronicleId: state.chronicleId,
+      host: document.getElementById("as-soundtrack"),
+    });
+    global.ABNSoundtrack?.rosterAudio?.mount(document.getElementById("as-roster-list"));
 
     await reconnectEncounterBridge();
     state.encountersChannel = service().subscribeSessionEncounters({
@@ -351,6 +366,10 @@
   }
 
   function destroyPage() {
+    initToken += 1;
+    // Surfaces only: the band itself keeps playing (global ABNSoundtrack engine).
+    global.ABNSoundtrack?.rosterAudio?.unmount();
+    global.ABNSoundtrack?.sessionCard?.destroy();
     state.encounterBridge?.destroy?.();
     state.encounterBridge = null;
     service().unsubscribeChannel(state.encountersChannel);

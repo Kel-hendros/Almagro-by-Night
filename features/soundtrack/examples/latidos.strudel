@@ -1,0 +1,3 @@
+// Latidos (yeite) - dos golpes graves, como un corazón
+note("[c1 c1] ~ ~ ~").s("sine").decay(.15).sustain(0).lpf(140)
+  .fast(1.45).gain(.9)

@@ -47,6 +47,12 @@ Definidos en `css/ui-components.css`:
 - `.btn`, `.btn--primary`, `.btn--secondary`, `.btn--ghost`, `.btn--danger`
 - `.btn-row`
 - `.btn-icon`, `.btn-icon--danger`
+- Tamaños y variantes de `.btn-icon`: `--md` (30px), `--lg` (36px), `--round`, `--plain` (sin borde), `--dashed` (acción que solo afecta a quien la toca, p. ej. una escucha previa). Estado activo: `.is-on` o `aria-pressed="true"`.
+- `.app-switch` (+ `--success`): interruptor. Es un `<button role="switch" aria-checked>` con un `<span class="app-switch-knob">`.
+- `.app-popover`: caja flotante. Se ubica desde JS con las variables `--popover-left` / `--popover-top`.
+- `.abn-eq`: tres barritas animadas de "esto está sonando".
+
+Tokens de elevación y tipografía (en `css/theme-tokens.css`): `--shadow-popover`, `--shadow-modal`, `--shadow-drag`, `--app-font-mono`.
 
 Regla:
 - Reutilizar componentes compartidos antes de crear variantes locales.
@@ -78,6 +84,7 @@ Regla de promoción:
 - tecla `Escape` para cerrar
 - botones de cierre registrados por selector/elemento
 - Regla: evitar volver a implementar listeners de overlay/cierre dentro de cada feature.
+- Modales apilados: solo el de más arriba reacciona a `Escape` y al click de fondo, y ninguno reacciona mientras haya una confirmación, alerta o prompt encima. No hace falta manejarlo en cada feature.
 - Para la hoja de personaje (`features/character-sheets/script.js`), usar `createSheetModalController(...)` como wrapper compatible sobre la API shared.
 - En `features/character-sheets`, extraer subsistemas grandes a `features/character-sheets/modules/*.js` y dejar en `script.js` solo funciones-bridge de compatibilidad.
 

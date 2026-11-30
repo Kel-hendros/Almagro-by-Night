@@ -1,0 +1,9 @@
+// Elíseo (música) - pad lento y sereno
+setcps(0.25)
+const chords = "<[c3,e3,g3,b3] [a2,c3,e3,g3] [f2,a2,c3,e3] [g2,b2,d3,f3]>"
+stack(
+  note(chords).s("sawtooth").lpf(sine.range(300, 1750).slow(8))
+    .attack(1.2).release(2.5).room(.9).size(.9).gain(.3),
+  note("<e4 g4 b4 a4 d5 c5>*2").s("triangle").delay(.5).delaytime(.375).room(.8)
+    .degradeBy(0.55).gain(.18)
+)

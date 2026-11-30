@@ -4,8 +4,22 @@
     {
       "name": "almagro-dev",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["serve", "-l", "8080"],
+      "runtimeArgs": [
+        "serve",
+        "-l",
+        "8080"
+      ],
       "port": 8080
+    },
+    {
+      "name": "almagro-3000",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "serve",
+        "-l",
+        "3000"
+      ],
+      "port": 3000
     }
   ],
   "autoVerify": false

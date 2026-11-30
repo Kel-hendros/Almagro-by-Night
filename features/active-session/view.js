@@ -84,7 +84,7 @@
           .join("");
 
         return `
-          <article class="as-card">
+          <article class="as-card" data-player-id="${escapeHtml(row.playerId || "")}">
             <div class="as-avatar">${avatarInner}</div>
             <div class="as-card-body">
               <h3>${escapeHtml(charName)}</h3>

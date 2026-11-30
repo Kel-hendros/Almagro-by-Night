@@ -11,6 +11,35 @@
     return target;
   }
 
+  // Overlays opened through createController, oldest first. Only the top one
+  // reacts to Escape / backdrop clicks, and none does while a confirm, alert or
+  // prompt dialog is showing on top of it.
+  const openStack = [];
+  const DIALOG_SELECTOR =
+    ".app-confirm-overlay.visible, .app-alert-overlay.visible, .app-prompt-overlay.visible";
+
+  function isTopmost(overlay) {
+    const dialog = document.querySelector(DIALOG_SELECTOR);
+    if (dialog && dialog !== overlay) return false;
+    // Forget overlays that were hidden or removed without going through close().
+    for (let i = openStack.length - 1; i >= 0; i -= 1) {
+      const entry = openStack[i];
+      if (!entry.overlay.isConnected || !entry.overlay.classList.contains(entry.visibleClass)) {
+        openStack.splice(i, 1);
+      }
+    }
+    const tracked = openStack.some((entry) => entry.overlay === overlay);
+    // Shown by toggling the class directly (not through open()): keep the old behaviour.
+    if (!tracked) return true;
+    return openStack[openStack.length - 1].overlay === overlay;
+  }
+
+  function untrack(overlay) {
+    for (let i = openStack.length - 1; i >= 0; i -= 1) {
+      if (openStack[i].overlay === overlay) openStack.splice(i, 1);
+    }
+  }
+
   function createController(options = {}) {
     const overlay = resolveElement(options.overlay);
     if (!overlay) {
@@ -43,24 +72,27 @@
     function open() {
       if (isOpen()) return;
       overlay.classList.add(visibleClass);
+      untrack(overlay);
+      openStack.push({ overlay, visibleClass });
       if (onOpen) onOpen(overlay);
     }
 
     function close() {
       if (!isOpen()) return;
       overlay.classList.remove(visibleClass);
+      untrack(overlay);
       if (onClose) onClose(overlay);
     }
 
     function onOverlayClick(event) {
       if (!closeOnBackdrop) return;
-      if (event.target === overlay) close();
+      if (event.target === overlay && isTopmost(overlay)) close();
     }
 
     function onKeyDown(event) {
       if (!closeOnEscape) return;
       if (event.key !== "Escape") return;
-      if (isOpen()) close();
+      if (isOpen() && isTopmost(overlay)) close();
     }
 
     overlay.addEventListener("click", onOverlayClick);
@@ -68,6 +100,7 @@
     closeButtons.forEach((button) => button.addEventListener("click", close));
 
     function destroy() {
+      untrack(overlay);
       overlay.removeEventListener("click", onOverlayClick);
       document.removeEventListener("keydown", onKeyDown);
       closeButtons.forEach((button) =>
