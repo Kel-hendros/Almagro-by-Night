@@ -22,11 +22,18 @@ Probado en el navegador integrado, contra la base real, en la crónica de prueba
 - Lógica del oyente, con el motor de audio simulado: recibe los loops correctos, un "una vez"
   se toca una sola vez y se corta al pausarlo, dejar de escuchar detiene todo.
 
-**Falta (solo se puede en un navegador común; el integrado bloquea el motor de audio):**
-1. Escuchar de verdad: que suene lo que la tarjeta dice, y la escucha previa.
-2. Un jugador real en otro navegador: que oiga lo general, que lo propio reemplace solo ese
-   canal, y que no vea lo de otros jugadores.
-3. Mirar los temas claro y de facción a ojo.
+Probado además fuera del navegador integrado:
+- **Motor de audio real** (Chrome sin ventana, página de prueba temporal que carga `engine.js`
+  y el sandbox): Strudel carga, el audio queda activo, la escucha previa suena y se detiene,
+  una partitura inválida devuelve su error, un loop y un "una vez" conviven, el "una vez" de
+  1 ciclo avisa que terminó a los 2,4 s y se puede cortar antes. Sin errores de capa.
+- **Qué ve un jugador** (en la base, con la identidad del jugador de la crónica de prueba y
+  deshaciendo todo al final): ve lo de todos y lo propio, no ve lo de otro jugador, no puede
+  modificar ninguna fila y no puede elegir (`not_authorized`).
+- El usuario confirmó en su navegador que anda.
+
+Queda a ojo: los temas claro y de facción, y un repaso de los modales de otras pantallas
+(cambió `features/shared/modal.js`).
 
 Cómo quedó, por archivo (`features/soundtrack/`):
 - `icons.js`: íconos de canal. `channel-row.js`: la fila de canal y ayudantes de interfaz.
