@@ -32,6 +32,11 @@ export interface MapWall {
   type: 'solid' | 'door';
   /** Solo puertas: abierta deja pasar luz y vista. */
   open?: boolean;
+  /**
+   * Con qué otras paredes se dibujó de un tirón (`chainId` de Atlas): un clic las selecciona juntas.
+   * Todavía no se guarda: dura hasta recargar la escena.
+   */
+  chainId?: string;
 }
 
 /** Una luz puesta en el mapa. Los radios se cuentan en celdas. */

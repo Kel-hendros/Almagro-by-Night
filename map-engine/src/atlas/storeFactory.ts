@@ -9,10 +9,35 @@
 // Sin esto `Mutate` no conoce a 'zustand/subscribeWithSelector'.
 import type {} from 'zustand/middleware';
 import type { Mutate, StoreApi } from 'zustand/vanilla';
+import type { AddedKind, ObjectChanges, ObjectInputs, PatchedKind } from './stores/sceneObjectKinds';
+import type { HistoryState } from './stores/history';
 import type { ViewState } from './types/viewState';
+import type { WallInput } from './types/wallTypes';
 
 /** Lo que nuestro motor le muestra a las piezas de Atlas de su estado (`engine/atlasStore.ts` lo arma). */
-export type ViewAtlasState = Pick<ViewState, 'lighting' | 'exploredBrush'>;
+type ShownState = Pick<
+  ViewState,
+  // De la escena
+  | 'objects' | 'grid' | 'lighting' | 'mapPath'
+  // De la pantalla: la herramienta en uso y lo que eligió en ella
+  | 'activeTool' | 'lightingTool' | 'exploredBrush' | 'toolSwitches' | 'lightPopover'
+>;
 
-/** El estado como lo leen las piezas de Atlas: leerlo, y seguir sus cambios (enteros o de una parte). */
-export type ViewAtlasStore = Mutate<StoreApi<ViewAtlasState>, [['zustand/subscribeWithSelector', never]]>;
+/** Las acciones de Atlas que nuestro motor sabe hacer, con las firmas de Atlas (`SceneObjectsSlice`, `uiSlice`). */
+interface ShownActions {
+  addObject<K extends AddedKind>(kind: K, data: ObjectInputs[K]): string;
+  patchObject<K extends PatchedKind>(kind: K, id: string, changes: ObjectChanges[K]): void;
+  removeObjects(ids: readonly string[]): void;
+  editWalls(remove: readonly string[], add: readonly WallInput[]): string[];
+  toggleDoor(id: string): void;
+  openLightPopover(lightId: string): void;
+  closeLightPopover(): void;
+}
+
+export type ViewAtlasState = ShownState & ShownActions;
+
+/**
+ * El estado como lo leen las piezas de Atlas: leerlo, seguir sus cambios (enteros o de una parte),
+ * y su historial de deshacer (`temporal`), que es el de nuestra escena.
+ */
+export type ViewAtlasStore = Mutate<StoreApi<ViewAtlasState>, [['zustand/subscribeWithSelector', never]]> & { temporal?: StoreApi<HistoryState> };

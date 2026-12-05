@@ -11,7 +11,6 @@ import { MapImage } from './MapImage';
 import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './sceneStore';
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
-import { WallLayer } from './WallLayer';
 import { getHistoryStore } from '../atlas/stores/history';
 import { FogLayer } from './FogLayer';
 import type { FogChoice } from './FogTool';
@@ -56,7 +55,6 @@ export class MapView {
     private readonly map: MapImage,
     private readonly grid: GridSystem,
     private readonly tokens: TokenLayer,
-    private readonly walls: WallLayer,
     private readonly lighting: Lighting,
     private readonly fog: FogLayer,
     private readonly tools: SceneTools,
@@ -160,8 +158,6 @@ export class MapView {
     const fog = new FogLayer({ store, renderer: () => app.renderer, mapRect, playerView, requestRender: () => scheduler.requestRender() });
     viewport.addChild(fog.view);
     // Las paredes son una ayuda del narrador: van por encima de la iluminación para que se lean a oscuras.
-    const walls = new WallLayer(store, playerView);
-    viewport.addChild(walls.container);
     map.onChange(() => {
       lighting.refresh();
       fog.refresh();
@@ -180,11 +176,9 @@ export class MapView {
       app,
       viewport,
       store,
-      preview: walls.preview,
       canEdit: options.canEdit ?? (() => true),
       setTokensInteractive: (on) => tokens.setInteractive(on),
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
-      onSelection: (wallIds, lightIds) => walls.setSelection(wallIds, lightIds),
       fogLayer: fog,
       playerView,
       onRoomOpen: () => options.onRoomOpen?.(),
@@ -196,10 +190,10 @@ export class MapView {
     });
     viewport.addChild(tools.fog.view);
     // La roca oscurecida del modo salas va debajo de las paredes.
-    viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(walls.container));
+    viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(tools.editor.layer));
     map.onChange(() => tools.rooms.refresh());
 
-    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, fog, tools, measuring, atlas, store, container);
+    const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, fog, tools, measuring, atlas, store, container);
     view.fit();
     return view;
   }
@@ -217,7 +211,7 @@ export class MapView {
   /** Vuelve a leer quién puede mover cada token (cambió el rol de quien mira). */
   refreshPermissions(): void {
     this.tokens.refreshPermissions();
-    this.walls.refresh();
+    this.tools.refresh();
     this.lighting.refresh();
     this.fog.refresh();
     this.measuring.refresh();
@@ -402,7 +396,6 @@ export class MapView {
     this.atlas.destroy();
     this.lighting.destroy();
     this.fog.destroy();
-    this.walls.destroy();
     this.tokens.destroy();
     this.grid.destroy();
     this.map.destroy();

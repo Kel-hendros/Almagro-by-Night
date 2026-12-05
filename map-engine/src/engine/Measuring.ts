@@ -12,11 +12,10 @@ import { MeasureLayer } from '../atlas/pixi/measure/MeasureLayer';
 import { MeasurePartsVisibility } from '../atlas/pixi/measurePartsVisibility';
 import { cssColorToHexNumber } from '../atlas/pixi/utils/colorUtils';
 import type { GridState } from '../atlas/types/gridTypes';
+import { atlasGrid } from './atlasStore';
 import type { SceneState, SceneStore } from './sceneStore';
 import { segmentsOf } from './wallSegments';
 
-/** Cuánto mide una celda del mapa: 1,5 metros. */
-const METERS_PER_CELL = 1.5;
 /** El color de una medición cuando el tema no dice otro. */
 const FALLBACK_ACCENT = '#00ffff';
 
@@ -183,18 +182,7 @@ export class Measuring {
     const state = this.deps.store.getState();
     const known = this.atlas;
     if (known && known.from.walls === state.walls && known.from.tokens === state.tokens && known.from.grid === state.grid) return known.scene;
-    const grid: GridState = known && known.from.grid === state.grid ? known.scene.grid : {
-      enabled: true,
-      snapToGrid: true,
-      type: state.grid.type,
-      size: state.grid.size,
-      offsetX: state.grid.offsetX,
-      offsetY: state.grid.offsetY,
-      opacity: 1,
-      measurementType: 'units',
-      unitType: 'meters',
-      unitDistance: METERS_PER_CELL,
-    };
+    const grid = atlasGrid(state.grid);
     const scene = {
       grid,
       objects: { walls: segmentsOf(state.walls), tokens: areaTokens(state.tokens), measures: {} },

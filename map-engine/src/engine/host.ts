@@ -9,6 +9,17 @@ let installed = false;
 export function installBrowserHost(): void {
   if (installed) return;
   installed = true;
+  // Lo que Obsidian le agrega al navegador y Atlas usa (`obsidian-globals.d.ts`).
+  if (!('activeDocument' in globalThis)) Object.defineProperty(globalThis, 'activeDocument', { get: () => document, configurable: true });
+  if (typeof Node.prototype.instanceOf !== 'function') {
+    Object.defineProperty(Node.prototype, 'instanceOf', {
+      value(this: Node, type: new () => unknown): boolean {
+        return this instanceof type;
+      },
+      configurable: true,
+      writable: true,
+    });
+  }
   installDomHost({
     createCanvas(doc = document, size) {
       const canvas = doc.createElement('canvas');
