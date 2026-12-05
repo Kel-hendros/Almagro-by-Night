@@ -28,7 +28,7 @@ type ShownState = Pick<
   // De quién mira: si la escena se está cargando, y si la vista es la del narrador o la de un jugador
   | 'isMapLoading' | 'isGMView' | 'isPlayerView'
   // De la pantalla: la herramienta en uso y lo que eligió en ella
-  | 'activeTool' | 'lightingTool' | 'fogTool' | 'exploredBrush' | 'toolSwitches' | 'lightPopover'
+  | 'activeTool' | 'lightingTool' | 'fogTool' | 'exploredBrush' | 'toolSwitches' | 'lightPopover' | 'lightZonePopover'
   // La selección de la herramienta Mover: qué está elegido, con recuadro o lazo, y si se arrastra algo
   | 'selectedIds' | 'selectionMode' | 'isDragging' | 'selectMore' | 'heldTokens'
   // Los pisos de la escena: acá hay uno solo, y nunca se dice
@@ -51,6 +51,8 @@ interface ShownActions {
   setDoorLocked(id: string, locked: boolean): void;
   openLightPopover(lightId: string): void;
   closeLightPopover(): void;
+  openLightZonePopover(zoneId: string): void;
+  closeLightZonePopover(): void;
   setSelectionMode(mode: ViewState['selectionMode']): void;
   setSelection(ids: string[]): void;
   clearSelection(): void;

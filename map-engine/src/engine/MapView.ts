@@ -15,6 +15,7 @@ import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
 import { LightPanelHost, type LightPanel } from './LightPanel';
+import { LightZonePanelHost } from './LightZonePanel';
 import { createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
@@ -63,6 +64,7 @@ export class MapView {
 
   /** El panel de la luz que se configura, para quien usa el motor. */
   private lightPanel: LightPanelHost | null = null;
+  private zonePanel: LightZonePanelHost | null = null;
   private weather: Weather | null = null;
   private selection: SelectionManager | null = null;
   private canEdit: () => boolean = () => true;
@@ -224,7 +226,14 @@ export class MapView {
     view.weather = weather;
     view.canEdit = options.canEdit ?? (() => true);
     view.syncSelection();
-    view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => options.onLightPanel?.(panel) });
+    // El panel de una luz y el de una zona de luz van en el mismo lugar: se muestra el de la zona si hay uno abierto.
+    const panels: { light: LightPanel | null; zone: LightPanel | null } = { light: null, zone: null };
+    const showPanel = (which: 'light' | 'zone', panel: LightPanel | null): void => {
+      panels[which] = panel;
+      options.onLightPanel?.(panels.zone ?? panels.light);
+    };
+    view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('light', panel) });
+    view.zonePanel = new LightZonePanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('zone', panel) });
     view.fit();
     return view;
   }
@@ -501,6 +510,7 @@ export class MapView {
     this.resizeObserver.disconnect();
     this.endGridAlignment();
     this.lightPanel?.destroy();
+    this.zonePanel?.destroy();
     this.weather?.destroy();
     this.selection?.destroy();
     this.tools.destroy();

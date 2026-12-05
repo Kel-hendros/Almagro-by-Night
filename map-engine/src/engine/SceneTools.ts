@@ -13,6 +13,10 @@ import { followLightingTool } from '../atlas/pixi/lighting/followLightingTool';
 import { LightInteraction } from '../atlas/pixi/lighting/LightInteraction';
 import { LightMarkers } from '../atlas/pixi/lighting/LightMarkers';
 import { LightRangeRings } from '../atlas/pixi/lighting/LightRangeRings';
+import { LightZoneEditor } from '../atlas/pixi/lighting/LightZoneEditor';
+import { MAX_LIGHT_ZONES } from '../atlas/lighting/lightZones';
+import { t } from '../atlas/i18n';
+import { showNotice } from '../atlas/ui/notice';
 import { RoomEditor } from '../atlas/pixi/lighting/RoomEditor';
 import { WallEditor } from '../atlas/pixi/lighting/WallEditor';
 import type { RoomToolOptions } from '../atlas/stores/roomsSlice';
@@ -41,7 +45,7 @@ export interface FogChoice {
   brushSize: number;
 }
 
-export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'fog' | 'memory' | 'measure';
+export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'zone' | 'fog' | 'memory' | 'measure';
 
 export interface SceneToolsDeps {
   app: Application;
@@ -88,6 +92,8 @@ function onToken(event: FederatedPointerEvent): boolean {
  *   herramienta; un clic muestra sus anillos, que se arrastran para cambiarle el alcance.
  * - Puertas (`DoorIcons`): un clic en su ícono la abre o la cierra, con cualquier herramienta.
  * - Salas (`RoomEditor`): excavar, rellenar y arrastrar puertas; los muros siguen a mano mientras no hay una forma en curso.
+ * - Zonas de luz (`LightZoneEditor`): se dibujan esquina por esquina, por encima de muros y luces;
+ *   un clic en su manija abre su panel, y se arrastran sus esquinas.
  * - Zonas exploradas (`ExploredBrush`).
  * - Niebla: el director de Atlas (`FogOfWarRenderer`), con su dibujo, su gesto y sus teclas.
  *
@@ -116,6 +122,8 @@ export class SceneTools {
   private readonly audienceListeners = new Set<() => void>();
   /** El modo de zonas exploradas: el pincel de Atlas, tal cual. */
   readonly memory: ExploredBrush;
+  /** El modo de zonas de luz: el editor de Atlas, tal cual. */
+  readonly zones: LightZoneEditor;
 
   constructor(private readonly deps: SceneToolsDeps) {
     const { stage } = deps.app;
@@ -177,6 +185,15 @@ export class SceneTools {
       // El cubo vierte sobre la imagen del mapa; todavía no se la damos.
       mapImage: () => null,
     });
+    this.zones = new LightZoneEditor({
+      viewport,
+      canvas: deps.app.canvas,
+      store,
+      eventBus: this.events,
+      onActiveChange: () => this.syncLayers(),
+      // Como `showZonesFullNotice` de Atlas.
+      onFull: () => showNotice(t('light.zonesFull', { count: MAX_LIGHT_ZONES })),
+    });
     stage.eventMode = 'static';
     stage.hitArea = deps.app.screen;
     stage.on('pointerdown', this.onDown);
@@ -213,6 +230,7 @@ export class SceneTools {
     if (tool === 'wall') atlas.setLightingTool({ mode: 'draw' });
     else if (tool === 'light') atlas.setLightingTool({ mode: 'place-light' });
     else if (tool === 'room') atlas.setLightingTool({ mode: 'rooms' });
+    else if (tool === 'zone') atlas.setLightingTool({ mode: 'light-zone' });
     else if (tool === 'memory') atlas.setLightingTool({ mode: 'explored-memory' });
     atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'move' ? 'move' : 'wall');
     this.deps.setMeasuring(tool === 'measure');
@@ -281,7 +299,7 @@ export class SceneTools {
   confirm(): boolean {
     // La forma de la niebla toma su Enter ella misma (`FogStrokeKeys` de Atlas).
     if (this.current === 'fog') return false;
-    return this.rooms.handleEnter();
+    return this.rooms.handleEnter() || this.zones.handleEnter();
   }
 
   /** Escape: deja lo que se tenía a medio hacer, o suelta lo seleccionado. Devuelve si había algo. */
@@ -290,7 +308,7 @@ export class SceneTools {
       this.lights.cancel();
       return true;
     }
-    if (this.rooms.handleEscape() || this.memory.handleEscape() || this.deps.cancelMeasuring()) return true;
+    if (this.rooms.handleEscape() || this.memory.handleEscape() || this.zones.handleEscape() || this.deps.cancelMeasuring()) return true;
     if (this.editor.handleEscape()) return true;
     const { store } = this.deps.atlas;
     if (store.getState().lightPopover === null) return false;
@@ -298,8 +316,9 @@ export class SceneTools {
     return true;
   }
 
-  /** Suprimir: borra las paredes y las luces seleccionadas. Devuelve si había algo. */
+  /** Suprimir: borra la zona de luz elegida, o las paredes y las luces seleccionadas. Devuelve si había algo. */
   deleteSelection(): boolean {
+    if (this.zones.handleDelete()) return true;
     if (!this.editor.shown || !this.editor.walls.hasSelection()) return false;
     return this.editor.handleDelete();
   }
@@ -325,6 +344,7 @@ export class SceneTools {
     this.rooms.destroy();
     this.fog.destroy();
     this.memory.destroy();
+    this.zones.destroy();
     this.events.removeAllListeners();
   }
 
@@ -346,6 +366,7 @@ export class SceneTools {
     this.editor.layer.visible = narrator && tool;
     this.memory.view.visible = narrator && tool && this.memory.active;
     this.rooms.view.visible = narrator && tool && this.rooms.active;
+    this.zones.view.visible = narrator && tool && this.zones.active;
     this.doors.view.visible = narrator && (tool || lighting.enabled);
     this.doors.playerView.visible = false;
     this.lightMarkers.setSuppressed(!narrator);
@@ -354,6 +375,7 @@ export class SceneTools {
     this.editor.afterVisibilityChange();
     this.memory.afterVisibilityChange();
     this.rooms.afterVisibilityChange();
+    this.zones.afterVisibilityChange();
     this.deps.requestRender();
   }
 
@@ -400,6 +422,7 @@ export class SceneTools {
   private menuAt(at: Point): ((up: FederatedPointerEvent) => void) | null {
     const { store } = this.deps.atlas;
     if (store.getState().activeTool === 'wall') {
+      // En el modo de zonas de luz no hay menú de muros (`menuShown` de Atlas).
       const shown = this.editor.shown && (this.editsWalls || this.roomsAtRest);
       const context: LightingMenuContext = {
         store,
@@ -428,6 +451,15 @@ export class SceneTools {
     }
     const { editor, lights } = this;
     const ctrl = event.ctrlKey || event.metaKey;
+    if (this.current === 'zone') {
+      // Las zonas se dibujan por encima de luces, muros y puertas; un clic que cerró el panel de una luz solo lo cierra.
+      if (lights.takeDismissal()) {
+        if (!ctrl) editor.walls.clearSelection();
+        return;
+      }
+      this.zones.pointerDown(point, event);
+      return;
+    }
     if (this.current === 'move') {
       // Un token se toma antes que lo que tenga debajo.
       if (onToken(event)) return;
@@ -465,6 +497,12 @@ export class SceneTools {
       return;
     }
     const { canvas } = this.deps.app;
+    if (this.current === 'zone') {
+      this.zones.pointerMove(point, event);
+      canvas.style.cursor = this.zones.cursorAt(point);
+      this.deps.requestRender();
+      return;
+    }
     if (this.current === 'room') {
       if (this.editor.busy) this.editor.pointerMove(point, event.altKey);
       else this.rooms.pointerMove(point, event);
@@ -489,6 +527,11 @@ export class SceneTools {
       return;
     }
     if (this.current === 'room') this.rooms.pointerUp();
+    if (this.current === 'zone') {
+      this.zones.pointerUp();
+      this.deps.requestRender();
+      return;
+    }
     if (this.editsWalls || this.current === 'room') {
       this.editor.pointerUp();
       this.deps.requestRender();
@@ -499,6 +542,7 @@ export class SceneTools {
   private readonly onDoubleClick = (): void => {
     if (this.editsWalls) this.editor.doubleClick();
     else if (this.current === 'room') this.rooms.doubleClick();
+    else if (this.current === 'zone') this.zones.doubleClick();
   };
 
   private readonly onLeave = (): void => {

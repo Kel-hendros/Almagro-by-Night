@@ -9,13 +9,14 @@ import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
 import { MIN_SOFTNESS, worldTexel } from '../atlas/lighting/lightingConstants';
 import { sealedWalls } from '../atlas/lighting/sealWalls';
 import { LightingEngine } from '../atlas/pixi/lighting/engine/LightingEngine';
-import type { EngineLight } from '../atlas/pixi/lighting/engine/types';
+import type { EngineLight, EngineZone } from '../atlas/pixi/lighting/engine/types';
+import { lightZoneList } from '../atlas/lighting/lightZones';
 import { requestRender } from '../atlas/pixi/RenderScheduler';
 import { frameTime } from '../atlas/pixi/utils/animationFrames';
 import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
 import type { WallSegment } from '../atlas/types/wallTypes';
 import { activeLights, engineLight } from '../atlas/vision/lightSources';
-import { computeSight, SightCache, type Sight, type SightSource } from '../atlas/vision/sight';
+import { computeSight, SightCache, type AmbientLight, type Sight, type SightSource } from '../atlas/vision/sight';
 import { lightSourcesOf, METERS_PER_CELL } from './atlasStore';
 import type { MapToken, SceneState, SceneStore } from './sceneStore';
 import { toSegment } from './wallSegments';
@@ -62,15 +63,33 @@ function placedTokens(tokens: SceneState['tokens'], held: ReadonlyMap<string, { 
 
 /**
  * Las luces de la escena que alumbran ahora, como las pide el motor: las arma Atlas (`activeLights`,
- * `engineLight`), así una luz apagada no alumbra y una con haz alumbra para donde apunta. Una luz
- * sin tamaño de llama propio tiene la de siempre.
+ * `engineLight`), así una luz apagada no alumbra y una con haz alumbra para donde apunta. La luz
+ * ambiente que decide si una luz se prende es la de la zona de luz donde está, o la de la escena.
+ * Una luz sin tamaño de llama propio tiene la de siempre.
  */
-function engineLights(lights: SceneState['lights'], cellSize: number, ambient: number): EngineLight[] {
+function engineLights(lights: SceneState['lights'], cellSize: number, ambient: AmbientLight): EngineLight[] {
   const scale = { unitDistance: METERS_PER_CELL, cellSize };
   return activeLights(lightSourcesOf(lights), {}, ambient).map((light) => {
     const made = engineLight(light, scale);
     return light.emission.sourceRadius === undefined ? { ...made, flame: Math.max(FLAME_CELLS * cellSize, made.dim * MIN_SOFTNESS) } : made;
   });
+}
+
+/** La luz ambiente de la escena como la leen las reglas: con sus zonas cuando tiene (`withZones` de Atlas). */
+function ambientWithZones(ambient: number, zones: AmbientLight['zones'] & object): AmbientLight {
+  return zones.length > 0 ? { ambient, zones } : { ambient };
+}
+
+/** Una escena sin zonas de luz: la misma lista cada vez, como en Atlas. */
+const NO_ZONES: readonly EngineZone[] = [];
+
+/**
+ * Las zonas de luz como las dibuja el motor, como las arma Atlas (`SceneModelBuilder`): con un
+ * borde suave de media celda más allá del contorno.
+ */
+function engineZones(zones: SceneState['lightZones'], cellSize: number): readonly EngineZone[] {
+  const list = lightZoneList(zones).map(({ polygon, ambient, ambientColor }) => ({ polygon, ambient, ...(ambientColor && { ambientColor }), soft: cellSize / 2 }));
+  return list.length > 0 ? list : NO_ZONES;
 }
 
 /**
@@ -94,7 +113,10 @@ export class Lighting {
   /** Tokens que se están arrastrando: ven desde donde van, no desde donde están guardados. */
   private readonly held = new Map<string, { x: number; y: number }>();
   private walls: { from: SceneState['walls']; drawn: WallSegment[] } | null = null;
-  private lights: { from: SceneState['lights']; cellSize: number; ambient: number; list: EngineLight[] } | null = null;
+  private lights: { from: SceneState['lights']; cellSize: number; ambient: AmbientLight; list: EngineLight[] } | null = null;
+  /** La luz ambiente como la leen las reglas: la de la escena, con sus zonas si tiene; el mismo objeto mientras no cambien. */
+  private ambient: { level: number; zones: SceneState['lightZones']; light: AmbientLight } | null = null;
+  private zones: { from: SceneState['lightZones']; cellSize: number; list: readonly EngineZone[] } | null = null;
   private dirty = true;
 
   constructor(private readonly deps: LightingDeps) {
@@ -195,7 +217,14 @@ export class Lighting {
 
     const cellSize = state.grid.size;
     if (this.walls?.from !== state.walls) this.walls = { from: state.walls, drawn: Object.values(state.walls).map(toSegment) };
-    const { ambient } = state.lighting;
+    const level = state.lighting.ambient;
+    if (this.ambient?.level !== level || this.ambient.zones !== state.lightZones) {
+      this.ambient = { level, zones: state.lightZones, light: ambientWithZones(level, lightZoneList(state.lightZones)) };
+    }
+    const ambient = this.ambient.light;
+    if (this.zones?.from !== state.lightZones || this.zones.cellSize !== cellSize) {
+      this.zones = { from: state.lightZones, cellSize, list: engineZones(state.lightZones, cellSize) };
+    }
     if (this.lights?.from !== state.lights || this.lights.cellSize !== cellSize || this.lights.ambient !== ambient) {
       this.lights = { from: state.lights, cellSize, ambient, list: engineLights(state.lights, cellSize, ambient) };
     }
@@ -214,7 +243,7 @@ export class Lighting {
     const sight = computeSight(sources, walls, this.sightCache, playerView ? visionTokens.length > 0 : sources.length > 0);
 
     this.memory.sync(bounds, state.exploredMask);
-    const explored = exploredShapes(sight, { ambient: state.lighting.ambient }, this.reaches.sync(this.lights.list, walls));
+    const explored = exploredShapes(sight, ambient, this.reaches.sync(this.lights.list, walls));
     if (explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
     this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored) : new Set());
 
@@ -227,6 +256,7 @@ export class Lighting {
       sightRadius: cellSize * 0.5,
       cellSize,
       ambient: state.lighting.ambient,
+      zones: this.zones.list,
       ...(state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
       exploredMemory: true,
     });

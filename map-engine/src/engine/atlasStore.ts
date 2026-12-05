@@ -15,7 +15,7 @@ import type { HistoryState } from '../atlas/stores/history';
 import { DEFAULT_ROOM_TOOL, type RoomToolOptions } from '../atlas/stores/roomsSlice';
 import type { GridState } from '../atlas/types/gridTypes';
 import type { LightPresetDefinition } from '../atlas/types/lightPresetTypes';
-import type { LightInput, LightSource } from '../atlas/types/lightingTypes';
+import type { LightInput, LightSource, LightZoneInput } from '../atlas/types/lightingTypes';
 import { DEFAULT_TOOL_SWITCHES, type ToolSwitchId } from '../atlas/types/toolSwitches';
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
@@ -155,10 +155,11 @@ function objectsOf(state: SceneState, before?: AtlasObjects): AtlasObjects {
   const lights = lightSourcesOf(state.lights);
   const tokens = tokensOf(state.tokens);
   // La niebla de la escena ya son las operaciones de Atlas, tal cual.
-  const { fog } = state;
-  return before && before.walls === walls && before.lights === lights && before.fog === fog && before.tokens === tokens
+  // Las zonas de luz también son las de Atlas, tal cual.
+  const { fog, lightZones } = state;
+  return before && before.walls === walls && before.lights === lights && before.fog === fog && before.tokens === tokens && before.lightZones === lightZones
     ? before
-    : { ...NONE, tokens, walls, lights, fog };
+    : { ...NONE, tokens, walls, lights, lightZones, fog };
 }
 
 /** `changes` sobre `object`, como escribe Atlas (`patchObjectIn`): un campo dado como `undefined` se quita. */
@@ -257,6 +258,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     exploredBrush: DEFAULT_EXPLORED_BRUSH,
     toolSwitches: DEFAULT_TOOL_SWITCHES,
     lightPopover: null,
+    lightZonePopover: null,
     selectedIds: [],
     selectionMode: 'box',
     isDragging: false,
@@ -267,6 +269,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       const id = crypto.randomUUID();
       if (kind === 'walls') scene.getState().putWall(fromSegment(id, data as WallInput));
       else if (kind === 'lights') scene.getState().putLight(fromLightSource(id, data as LightInput));
+      else if (kind === 'lightZones') scene.getState().putLightZone({ ...(data as LightZoneInput), id, kind: 'light-zone' });
       else throw new Error(`La escena todavía no guarda objetos de Atlas del tipo "${kind}".`);
       return id;
     },
@@ -277,6 +280,9 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       } else if (kind === 'lights') {
         const light = lightOf(id);
         if (light) scene.getState().putLight(fromLightSource(id, patched(light, changes)));
+      } else if (kind === 'lightZones') {
+        const zone = scene.getState().lightZones[id];
+        if (zone) scene.getState().putLightZone(patched(zone, changes));
       }
     },
     removeObjects: (ids) => {
@@ -284,6 +290,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       const walls = ids.filter((id) => state.walls[id]);
       if (walls.length > 0) state.editWalls(walls, []);
       for (const id of ids) if (state.lights[id]) scene.getState().removeLight(id);
+      for (const id of ids) if (state.lightZones[id]) scene.getState().removeLightZone(id);
       const tokens = ids.filter((id) => state.tokens[id]);
       if (tokens.length > 0) host.removeTokens(tokens);
       // Lo que se sacó deja de estar elegido, como en Atlas.
@@ -342,6 +349,12 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     closeLightPopover: () => {
       if (get().lightPopover !== null) set({ lightPopover: null });
     },
+    openLightZonePopover: (zoneId) => {
+      if (get().lightZonePopover !== zoneId) set({ lightZonePopover: zoneId });
+    },
+    closeLightZonePopover: () => {
+      if (get().lightZonePopover !== null) set({ lightZonePopover: null });
+    },
     setSelectionMode: (selectionMode) => set({ selectionMode }),
     setSelection: (selectedIds) => set({ selectedIds }),
     clearSelection: () => {
@@ -367,10 +380,11 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     const grid = atlasGrid(state.grid);
     // El panel de una luz que ya no está se cierra, como en Atlas.
     const lightPopover = shown.lightPopover !== null && !objects.lights[shown.lightPopover] ? null : shown.lightPopover;
+    const lightZonePopover = shown.lightZonePopover !== null && !objects.lightZones?.[shown.lightZonePopover] ? null : shown.lightZonePopover;
     // Lo elegido que ya no está en la escena (otro lo borró) deja de estar elegido.
     const selectedIds = shown.selectedIds.every((id) => objects.tokens[id]) ? shown.selectedIds : shown.selectedIds.filter((id) => objects.tokens[id]);
-    if (objects === shown.objects && grid === shown.grid && state.lighting === shown.lighting && lightPopover === shown.lightPopover && selectedIds === shown.selectedIds) return;
-    store.setState({ objects, grid, lighting: state.lighting, lightPopover, selectedIds });
+    if (objects === shown.objects && grid === shown.grid && state.lighting === shown.lighting && lightPopover === shown.lightPopover && lightZonePopover === shown.lightZonePopover && selectedIds === shown.selectedIds) return;
+    store.setState({ objects, grid, lighting: state.lighting, lightPopover, lightZonePopover, selectedIds });
   });
 
   const measurement = (): MeasurementSettings => resolveMeasurementSettings(undefined, store.getState().grid);

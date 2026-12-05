@@ -4,8 +4,9 @@ import { withHistory } from '../atlas/stores/history';
 import { isFogArea } from '../atlas/fog/fogAreas';
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { SceneWeather } from '../atlas/lighting/sceneWeather';
+import type { LightZone } from '../atlas/types/lightingTypes';
 
-export type { FogOperation, FogOperationInput };
+export type { FogOperation, FogOperationInput, LightZone };
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
@@ -111,6 +112,11 @@ export interface SceneState {
   walls: Record<string, MapWall>;
   lights: Record<string, MapLight>;
   lighting: SceneLight;
+  /**
+   * Las zonas de luz (`LightZone` de Atlas, tal cual): áreas con su propia luz ambiente, con sus
+   * esquinas en unidades de mundo. Van en el orden en que se dibujaron.
+   */
+  lightZones: Record<string, LightZone>;
   /** El clima de la escena (`SceneWeather` de Atlas), o null si no hay. Se guarda con la escena y no se deshace. */
   weather: SceneWeather | null;
   /**
@@ -130,7 +136,7 @@ export interface SceneState {
   isMapLoading: boolean;
   setExploredMask(mask: string | null, level?: string | null): void;
   setExploredEdits(count: number): void;
-  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
+  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lightZones?: LightZone[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
   setGrid(grid: SceneGrid): void;
   setLighting(lighting: SceneLight): void;
   setWeather(weather: SceneWeather | null): void;
@@ -140,6 +146,8 @@ export interface SceneState {
   editWalls(remove: readonly string[], add: readonly MapWall[]): void;
   putLight(light: MapLight): void;
   removeLight(id: string): void;
+  putLightZone(zone: LightZone): void;
+  removeLightZone(id: string): void;
   /** Suma trazos de niebla, después de todos los que hay. */
   addFog(strokes: readonly FogOperationInput[]): void;
   /** Tapa `rect` entero (el mapa). */
@@ -166,10 +174,11 @@ function without<T>(items: Record<string, T>, id: string): Record<string, T> {
 }
 
 /**
- * Lo que deshacer y rehacer recuerdan, entrada por entrada (`UndoDepths` de Atlas): los muros y las
- * luces. Un paso solo toca lo que él cambió, así lo que otro narrador hizo mientras tanto queda.
+ * Lo que deshacer y rehacer recuerdan, entrada por entrada (`UndoDepths` de Atlas): los muros, las
+ * luces, las zonas de luz y la niebla. Un paso solo toca lo que él cambió, así lo que otro
+ * narrador hizo mientras tanto queda.
  */
-const UNDO_DEPTHS = { walls: 1, lights: 1, fog: 1, exploredEdits: 0 } as const;
+const UNDO_DEPTHS = { walls: 1, lights: 1, lightZones: 1, fog: 1, exploredEdits: 0 } as const;
 
 /** Un momento posterior al de todos los trazos de niebla, también los de un reloj adelantado (`timeAfterAll` de Atlas). */
 export function timeAfterAll(fog: Record<string, FogOperation>): number {
@@ -197,6 +206,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     tokens: {},
     walls: {},
     lights: {},
+    lightZones: {},
     lighting: { enabled: false, ambient: 0.1 },
     weather: null,
     fog: {},
@@ -214,6 +224,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       tokens: byId(scene.tokens),
       walls: scene.walls ? byId(scene.walls) : state.walls,
       lights: scene.lights ? byId(scene.lights) : state.lights,
+      lightZones: scene.lightZones ? byId(scene.lightZones) : state.lightZones,
       lighting: scene.lighting ?? state.lighting,
       weather: scene.weather !== undefined ? scene.weather : state.weather,
       fog: scene.fog ? byId(scene.fog) : state.fog,
@@ -228,6 +239,8 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     }),
     putLight: (light) => set((state) => ({ lights: { ...state.lights, [light.id]: light } })),
     removeLight: (id) => set((state) => ({ lights: without(state.lights, id) })),
+    putLightZone: (zone) => set((state) => ({ lightZones: { ...state.lightZones, [zone.id]: zone } })),
+    removeLightZone: (id) => set((state) => ({ lightZones: without(state.lightZones, id) })),
     addFog: (strokes) => set((state) => (strokes.length ? { fog: appended(state.fog, strokes) } : state)),
     coverAllFog: ({ x, y, width, height }) => set((state) => {
       // Como en Atlas: lo destapado que estaba marcado como zona deja de estarlo, y un rectángulo tapa todo.

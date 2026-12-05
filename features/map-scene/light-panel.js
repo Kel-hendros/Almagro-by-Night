@@ -1,5 +1,6 @@
 // El panel de la luz que el narrador configura en el mapa: su tipo, color, alcances, haz,
-// intensidad, parpadeo y cuándo alumbra.
+// intensidad, parpadeo y cuándo alumbra. También el de una zona de luz: su nombre, su luz ambiente
+// por hora del día o a mano, y el color de esa luz (pixi/lighting/LightZonePopover.tsx de Atlas).
 //
 // Qué renglones hay, qué dice cada uno y qué cambia lo dice el motor (`LightPanel`, que lo arma con
 // la lógica del panel de luz de Atlas VTT). Acá se dibuja con el marcado y las clases del panel de
@@ -10,6 +11,8 @@
   const SVG = "http://www.w3.org/2000/svg";
   /** Las teclas que usan los controles del panel: no llegan a los atajos del mapa. */
   const OWN_KEYS = new Set([" ", "Enter", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+  /** El panel de una zona se queda además con las de borrar: su nombre se escribe. */
+  const ZONE_KEYS = new Set([...OWN_KEYS, "Backspace", "Delete"]);
 
   /** El panel que se muestra, y cómo poner al día cada uno de sus renglones. */
   let drawn = null;
@@ -247,10 +250,91 @@
         },
       };
     },
+
+    /** El nombre de una zona (`ZoneName` de Atlas): vale con Enter o al salir del campo; vacío lo quita. */
+    text(field) {
+      const label = element("label", "atlas-light-popover__range");
+      const name = element("span");
+      const input = element("input");
+      input.type = "text";
+      input.autocomplete = "off";
+      input.id = `map-scene-light-${++ids}`;
+      label.htmlFor = input.id;
+      let current = "";
+      const commit = () => {
+        const next = input.value.trim();
+        input.value = next;
+        if (next !== current) fieldOf(field.id)?.set(next === "" ? undefined : next);
+      };
+      input.addEventListener("blur", commit);
+      input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        commit();
+      });
+      label.append(name, input);
+      return {
+        node: label,
+        update(next) {
+          name.textContent = next.label;
+          input.placeholder = next.placeholder;
+          current = next.value;
+          if (document.activeElement !== input) input.value = next.value;
+        },
+      };
+    },
+
+    segmented(field) {
+      const control = controls().segmented({ label: field.label, options: field.options, onChange: (value) => fieldOf(field.id)?.set(value) });
+      control.node.classList.add("atlas-segmented--fit");
+      return {
+        node: control.node,
+        update(next) {
+          control.update(next.value);
+        },
+      };
+    },
+
+    /** La luz ambiente de una zona, con el color de esa luz al lado (`ZoneColour` de Atlas). */
+    ambient(field) {
+      const row = element("div", "atlas-light-popover__ambient");
+      const slider = sliderField(() => fieldOf(field.id)?.slider);
+      const picker = element("input", "atlas-swatch atlas-swatch--picker");
+      picker.type = "color";
+      // Todos los colores que se prueban con el selector abierto son un solo paso de deshacer.
+      let picking = false;
+      const end = () => {
+        if (!picking) return;
+        picking = false;
+        release();
+      };
+      picker.addEventListener("input", () => {
+        if (!picking) {
+          picking = true;
+          press();
+        }
+        fieldOf(field.id)?.setColour(picker.value);
+      });
+      picker.addEventListener("change", end);
+      picker.addEventListener("blur", end);
+      controls().tooltip(picker, () => ({ label: fieldOf(field.id)?.colourLabel ?? "" }));
+      row.append(slider.node, picker);
+      return {
+        node: row,
+        update(next) {
+          slider.update(next.slider);
+          picker.setAttribute("aria-label", next.colourLabel);
+          const value = next.colour.toLowerCase();
+          if (/^#[0-9a-f]{6}$/.test(value) && picker.value !== value) picker.value = value;
+        },
+      };
+    },
   };
 
   function actionsRow(panel) {
     const row = element("div", "atlas-light-popover__section atlas-light-popover__actions");
+    // En el de una zona, Eliminar va a la derecha, como en Atlas.
+    if (panel.variant === "zone") row.append(element("span"));
     panel.actions.forEach((action, index) => {
       const button = element("button", "btn btn--ghost btn--sm");
       button.type = "button";
@@ -264,7 +348,7 @@
 
   /** De qué está hecho el panel: mientras no cambie, se pone al día sin armarlo de nuevo. */
   const shapeOf = (panel) =>
-    [panel.lightId, ...panel.fields.map((field) => `${field.id}:${field.type}:${field.section}:${(field.kinds || field.ranges || field.sliders || []).length}`), ...panel.actions.map((action) => action.label)].join("/");
+    [panel.lightId, panel.variant ?? "", ...panel.fields.map((field) => `${field.id}:${field.type}:${field.section}:${(field.kinds || field.ranges || field.sliders || []).length}`), ...panel.actions.map((action) => action.label)].join("/");
 
   function build(panel, host) {
     const fields = panel.fields.map((field) => ({ section: field.section, ...builders[field.type](field) }));
@@ -283,6 +367,7 @@
       section.node.append(field.node);
     }
     host.replaceChildren(...nodes, actionsRow(panel));
+    host.classList.toggle("atlas-light-popover--zone", panel.variant === "zone");
     host.setAttribute("aria-label", panel.title);
     return { fields, shape: shapeOf(panel) };
   }
@@ -310,8 +395,9 @@
       panel.fields.forEach((field, index) => drawn.fields[index].update(field));
       host.classList.remove("hidden");
       controls().drawIcons();
-      // El foco entra al panel al abrirse, así Tab llega a su primer control.
-      if (opening) host.focus({ preventScroll: true });
+      // El foco entra al panel de una luz al abrirse, así Tab llega a su primer control. El de una
+      // zona lo deja en el mapa, como en Atlas: Suprimir borra la zona abierta.
+      if (opening && panel.variant !== "zone") host.focus({ preventScroll: true });
     }
     place(host);
   }
@@ -321,7 +407,7 @@
     if (event.key === "Escape") {
       event.stopPropagation();
       drawn.panel.close();
-    } else if (OWN_KEYS.has(event.key)) {
+    } else if ((drawn.panel.variant === "zone" ? ZONE_KEYS : OWN_KEYS).has(event.key)) {
       event.stopPropagation();
     }
   }

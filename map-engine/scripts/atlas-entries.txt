@@ -94,3 +94,4 @@ lighting/sceneWeather.ts
 # Selección de la herramienta Mover: recuadro, lazo, seleccionar más y todo
 pixi/SelectionManager.ts
 pixi/input/MouseDrag.ts
+pixi/lighting/LightZoneEditor.ts

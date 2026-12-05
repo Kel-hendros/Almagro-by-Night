@@ -3,7 +3,7 @@ import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
 import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
 import type { MapView } from './MapView';
-import type { FogOperation, MapLight, MapToken, MapWall, SceneGrid, SceneLight } from './sceneStore';
+import type { FogOperation, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight } from './sceneStore';
 
 /** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
 const DRAG_SEND_INTERVAL_MS = 33;
@@ -142,6 +142,15 @@ interface FogRow {
   erasing: boolean;
   /** La forma del trazo: su `type` y lo que ese tipo lleva. */
   shape: Record<string, unknown>;
+}
+
+interface LightZoneRow {
+  id: string;
+  scene_id: string;
+  polygon: { x: number; y: number }[];
+  ambient: number;
+  ambient_color: string | null;
+  name: string | null;
 }
 
 interface ExploredRow {
@@ -287,6 +296,25 @@ const fogToRow = (operation: FogOperation, sceneId: string): FogRow => {
   return { id, scene_id: sceneId, ts: timestamp, erasing: isErasing, shape };
 };
 
+const zoneFromRow = (row: LightZoneRow): LightZone => ({
+  id: row.id,
+  kind: 'light-zone',
+  polygon: row.polygon,
+  ambient: row.ambient,
+  ...(row.ambient_color && { ambientColor: row.ambient_color }),
+  ...(row.name && { name: row.name }),
+});
+
+/** Una zona como fila; el orden en que se dibujaron lo lleva la base (`created_at`). */
+const zoneToRow = (zone: LightZone, sceneId: string): LightZoneRow => ({
+  id: zone.id,
+  scene_id: sceneId,
+  polygon: zone.polygon,
+  ambient: Math.min(1, Math.max(0, zone.ambient)),
+  ambient_color: zone.ambientColor ?? null,
+  name: zone.name ?? null,
+});
+
 interface SyncedRows<T, R> {
   /** Lo guardado pasa a ser `rows`. Devuelve los elementos, para ponerlos en la escena. */
   load(rows: R[]): T[];
@@ -390,7 +418,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
   const store = view.store;
 
-  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, exploredResult] = await Promise.all([
+  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, exploredResult, zonesResult] = await Promise.all([
     client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
     client.rpc('map_scene_role', { p_scene_id: sceneId }),
     client.from('map_tokens').select('*').eq('scene_id', sceneId),
@@ -399,9 +427,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client.from('map_lights').select('*').eq('scene_id', sceneId),
     client.from('map_fog').select('*').eq('scene_id', sceneId),
     client.from('map_explored').select('mask').eq('scene_id', sceneId).maybeSingle(),
+    client.from('map_light_zones').select('*').eq('scene_id', sceneId).order('created_at'),
   ]);
   const failed = sceneResult.error ?? roleResult.error ?? tokensResult.error ?? sheetsResult.error
-    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? exploredResult.error;
+    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? exploredResult.error ?? zonesResult.error;
   if (failed) throw failed;
   const sceneRow = sceneResult.data as SceneRow | null;
   const role = roleResult.data as SceneRole | null;
@@ -445,6 +474,15 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     put: (operation) => runUntracked(store, () => store.getState().putFog(operation)),
     remove: (id) => runUntracked(store, () => store.getState().removeFog(id)),
   });
+  const zones = syncedRows<LightZone, LightZoneRow>({
+    client,
+    table: 'map_light_zones',
+    fromRow: zoneFromRow,
+    toRow: (zone) => zoneToRow(zone, sceneId),
+    current: () => store.getState().lightZones,
+    put: (zone) => runUntracked(store, () => store.getState().putLightZone(zone)),
+    remove: (id) => runUntracked(store, () => store.getState().removeLightZone(id)),
+  });
   /**
    * Lo explorado según lo guardado. Como en Atlas, la memoria de la escena la lleva la pantalla
    * del narrador: de ahí se guarda, y las de los jugadores toman la suya.
@@ -460,7 +498,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   /** El clima según lo guardado: viaja con la iluminación, en la misma fila y los mismos avisos. */
   let savedWeather = weatherFromRow(sceneRow);
 
-  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[]): void => {
+  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[], zoneRows: LightZoneRow[]): void => {
     saved.clear();
     for (const row of tokenRows) saved.set(row.id, { x: row.x, y: row.y });
     // Lo que llega de la escena guardada no es un paso de quien edita: no se deshace.
@@ -470,6 +508,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       walls: walls.load(wallRows),
       lights: lights.load(lightRows),
       fog: fog.load(fogRows),
+      lightZones: zones.load(zoneRows),
     }));
   };
   /** La iluminación guardada pasó a ser la de `row`. Lo que se cambió acá y falta guardar se queda. */
@@ -505,15 +544,16 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   /** Vuelve a leer la escena y lo que tiene: tras reconectar, o cuando el narrador avisa un cambio de estado. */
   const reload = async (): Promise<void> => {
-    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain, fogAgain] = await Promise.all([
+    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain, fogAgain, zonesAgain] = await Promise.all([
       client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
       client.from('map_tokens').select('*').eq('scene_id', sceneId),
       client.from('map_walls').select('*').eq('scene_id', sceneId),
       client.from('map_lights').select('*').eq('scene_id', sceneId),
       client.from('map_fog').select('*').eq('scene_id', sceneId),
+      client.from('map_light_zones').select('*').eq('scene_id', sceneId).order('created_at'),
     ]);
     if (closed) return;
-    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error || fogAgain.error) return;
+    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error || fogAgain.error || zonesAgain.error) return;
     if (!sceneAgain.data) {
       options.onClosed?.();
       return;
@@ -527,6 +567,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       (wallsAgain.data as WallRow[] | null) ?? [],
       (lightsAgain.data as LightRow[] | null) ?? [],
       (fogAgain.data as FogRow[] | null) ?? [],
+      (zonesAgain.data as LightZoneRow[] | null) ?? [],
     );
   };
 
@@ -557,6 +598,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     (wallsResult.data as WallRow[] | null) ?? [],
     (lightsResult.data as LightRow[] | null) ?? [],
     (fogResult.data as FogRow[] | null) ?? [],
+    (zonesResult.data as LightZoneRow[] | null) ?? [],
   );
   await view.setBackground(scene.backgroundUrl);
 
@@ -595,7 +637,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   const save = async (): Promise<void> => {
     saveTimer = undefined;
-    const errors = await Promise.all([walls.flush(), lights.flush(), fog.flush(), saveLighting(), saveExplored()]);
+    const errors = await Promise.all([walls.flush(), lights.flush(), fog.flush(), zones.flush(), saveLighting(), saveExplored()]);
     const error = errors.find(Boolean);
     if (error && !closed) options.onError?.('No se pudieron guardar los cambios del mapa.', error);
   };
@@ -616,7 +658,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   const stopSaving = role !== 'narrator' ? null : store.subscribe((state, previous) => {
     if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting || state.weather !== previous.weather
-      || state.fog !== previous.fog || state.exploredMask !== previous.exploredMask) scheduleSave();
+      || state.fog !== previous.fog || state.lightZones !== previous.lightZones || state.exploredMask !== previous.exploredMask) scheduleSave();
   });
 
   // El canal privado comprueba el acceso con la sesión de quien entra.
@@ -685,6 +727,16 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_fog' }, ({ old }) => {
       const id = (old as { id?: string }).id;
       if (id) fog.applyRemoteDelete(id);
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_light_zones', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      zones.applyRemote(row as LightZoneRow);
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_light_zones', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      zones.applyRemote(row as LightZoneRow);
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_light_zones' }, ({ old }) => {
+      const id = (old as { id?: string }).id;
+      if (id) zones.applyRemoteDelete(id);
     })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_scenes', filter: `id=eq.${sceneId}` }, ({ new: row }) => {
       applySceneRow(row as SceneRow, true);

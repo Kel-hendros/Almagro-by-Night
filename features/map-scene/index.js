@@ -13,6 +13,7 @@
     fill: "Arrastrá para rellenar: los muros de adentro se van y el borde queda cerrado. Con Alt, excava.",
     points: " Clic en cada esquina; doble clic, Enter o clic en la primera la cierra. Escape la deja.",
     door: "Arrastrá la puerta a través de una abertura o a lo largo de un muro. Un clic sobre un muro pone una de una casilla.",
+    zone: "Clic en cada esquina de la zona; doble clic, Enter o clic en la primera la cierra, y Escape la deja. Las esquinas se pegan a los extremos de los muros (Alt las deja libres). Clic en la manija de una zona abre su panel, arrastrá una esquina para moverla y Suprimir borra la zona abierta.",
     light: "Clic para poner la luz elegida. Arrastrá una luz para moverla; clic la selecciona y Suprimir la borra.",
     fog: "Pintá para tapar esa parte del mapa: los jugadores no la ven. Con Alt, destapa.",
     eraser: "Pintá para destapar esa parte del mapa. Con Alt, tapa.",
@@ -180,6 +181,7 @@
     if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
     if (picked.lightingMode === "rooms") return picked.roomAction === "door" || picked.roomShape !== "bucket" ? "room" : null;
     if (picked.lightingMode === "place-light") return LIGHT_KINDS.includes(picked.lightKind) ? "light" : null;
+    if (picked.lightingMode === "light-zone") return "zone";
     // Como en Atlas: lo explorado se edita a mano solo en una escena iluminada.
     if (picked.lightingMode === "explored-memory") return lighting()?.enabled ? "memory" : null;
     return null;

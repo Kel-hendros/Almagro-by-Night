@@ -74,6 +74,12 @@ export type LightPanelField = { id: string; section: number } & (
   | ({ type: 'slider' } & LightPanelSlider)
   | { type: 'select'; label: string; value: string; options: readonly { value: string; label: string }[]; set(value: string): void }
   | { type: 'toggle'; label: string; value: boolean; set(value: boolean): void }
+  /** Un texto que vale al terminar de escribirlo (Enter, o salir del campo); vacío lo quita. */
+  | { type: 'text'; label: string; value: string; placeholder: string; set(text: string | undefined): void }
+  /** Una opción entre varias, en segmentos; con `value` que no es ninguna, ninguna va marcada. */
+  | { type: 'segmented'; label: string; value: string; options: readonly { value: string; label: string }[]; set(value: string): void }
+  /** La luz ambiente de una zona: el deslizador, y al lado el color de esa luz, del selector del sistema. */
+  | { type: 'ambient'; slider: LightPanelSlider; colourLabel: string; colour: string; setColour(color: string): void }
 );
 
 export interface LightPanelAction {
@@ -92,7 +98,10 @@ export interface LightPanelAction {
  * que un clic es en el panel.
  */
 export interface LightPanel {
+  /** La luz, o la zona de luz, que se configura. */
   lightId: string;
+  /** El panel de una zona de luz (`atlas-light-popover--zone` de Atlas) en vez del de una luz. */
+  variant?: 'zone';
   title: string;
   fields: LightPanelField[];
   actions: LightPanelAction[];

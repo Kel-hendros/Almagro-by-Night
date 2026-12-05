@@ -273,7 +273,7 @@
             { value: "rooms", icon: "house", label: "Dibujar salas", ready: true },
             { value: "draw", icon: "brick-wall", label: "Dibujar muros", ready: true },
             { value: "place-light", icon: "lightbulb", label: "Colocar luces", ready: true },
-            { value: "light-zone", icon: "sun-moon", label: "Zonas de luz" },
+            { value: "light-zone", icon: "sun-moon", label: "Zonas de luz", ready: true },
             { value: "level-surface", icon: "arrow-down-to-dot", label: "Aberturas", tip: "Agregá primero una planta a la escena" },
             { value: "explored-memory", icon: "footprints", label: "Zonas exploradas", tip: "Lo que los jugadores ya vieron del mapa. Necesita la iluminación dinámica", ready: true },
           ],
