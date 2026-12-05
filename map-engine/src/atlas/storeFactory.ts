@@ -9,6 +9,9 @@
 // Sin esto `Mutate` no conoce a 'zustand/subscribeWithSelector'.
 import type {} from 'zustand/middleware';
 import type { Mutate, StoreApi } from 'zustand/vanilla';
+import type { App } from 'obsidian';
+import type { LevelView } from './levels/sceneLevels';
+import type { FogSlice } from './stores/fogSlice';
 import type { AddedKind, ObjectChanges, ObjectInputs, PatchedKind } from './stores/sceneObjectKinds';
 import type { HistoryState } from './stores/history';
 import type { RoomsSlice } from './stores/roomsSlice';
@@ -19,10 +22,16 @@ import type { WallInput } from './types/wallTypes';
 type ShownState = Pick<
   ViewState,
   // De la escena
-  | 'objects' | 'grid' | 'lighting' | 'mapPath'
+  | 'objects' | 'grid' | 'lighting' | 'mapPath' | 'fogLook'
+  // De quién mira: si la escena se está cargando, y si la vista es la del narrador o la de un jugador
+  | 'isMapLoading' | 'isGMView' | 'isPlayerView'
   // De la pantalla: la herramienta en uso y lo que eligió en ella
-  | 'activeTool' | 'lightingTool' | 'exploredBrush' | 'toolSwitches' | 'lightPopover'
+  | 'activeTool' | 'lightingTool' | 'fogTool' | 'exploredBrush' | 'toolSwitches' | 'lightPopover'
 >
+  // El piso que se mira: acá hay uno solo, y nunca se dice cuál
+  & Pick<LevelView, 'viewedLevel'>
+  // El plugin de Obsidian, por donde Atlas lee imágenes de la bóveda: acá nunca hay
+  & { plugin?: { app: App } | undefined }
   // Del modo salas: qué hace y con qué forma, y los tamaños propios de la escena (sin ellos, los da la cuadrícula)
   & Pick<RoomsSlice, 'roomTool' | 'roomSizes'>;
 
@@ -37,7 +46,10 @@ interface ShownActions {
   closeLightPopover(): void;
 }
 
-export type ViewAtlasState = ShownState & ShownActions;
+/** Las acciones de Atlas sobre la niebla (`FogSlice`) que nuestro motor sabe hacer. */
+type ShownFogActions = Pick<FogSlice, 'addFogOperation' | 'addFogOperations' | 'revealFogGround' | 'hideFogArea' | 'forgetFogArea'>;
+
+export type ViewAtlasState = ShownState & ShownActions & ShownFogActions;
 
 /**
  * El estado como lo leen las piezas de Atlas: leerlo, seguir sus cambios (enteros o de una parte),

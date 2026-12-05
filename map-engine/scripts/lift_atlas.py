@@ -12,6 +12,10 @@ Reemplazos: un archivo de atlas-shims/ va a src/atlas/ en lugar del de Atlas que
 misma ruta. Son nuestros (se editan en atlas-shims/) y existen para los pocos archivos de
 Atlas que arrastran toda su aplicación, como su estado: el código de Atlas que los importa
 se trae sin tocar y encuentra ahí lo nuestro.
+
+Paquetes: un archivo de atlas-modules/ (obsidian.ts) ocupa el lugar del paquete de ese nombre
+(vite.config.ts y tsconfig.json lo apuntan ahí). Tiene solo lo que el código traído nombra de
+ese paquete; lo que falte no compila. Sin ese archivo, llegar a importar "obsidian" es un error.
 """
 import filecmp
 import os, re, shutil, subprocess, sys
@@ -19,6 +23,7 @@ import os, re, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEST = os.path.normpath(os.path.join(HERE, '..', 'src', 'atlas'))
 SHIMS = os.path.normpath(os.path.join(HERE, '..', 'atlas-shims'))
+MODULES = os.path.normpath(os.path.join(HERE, '..', 'atlas-modules'))
 IMPORT = re.compile(r"""(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]""")
 DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 
@@ -78,7 +83,8 @@ def main():
             raise SystemExit(f'atlas-shims/{relative} no reemplaza nada: Atlas no tiene ese archivo.')
     files, external = closure([os.path.join(app, entry) for entry in entries], app, replaced)
     used = sorted(relative for relative in replaced if os.path.join(app, relative) in files)
-    if 'obsidian' in external:
+    ours = sorted(spec for spec in external if os.path.isfile(os.path.join(MODULES, spec + '.ts')))
+    if 'obsidian' in external and 'obsidian' not in ours:
         raise SystemExit('Una de las entradas llega a importar "obsidian": no se puede levantar tal cual.')
     # La carpeta se pone al día en el lugar, sin borrarla entera: el repo vive en iCloud, y borrar y
     # volver a crear cientos de archivos iguales le hace dejar copias "nombre 2.ts" al sincronizar.
@@ -111,6 +117,11 @@ def main():
                       'Estos archivos no son de Atlas: ocupan el lugar del archivo de Atlas con esa ruta, que arrastra '
                       'toda su aplicación. Se editan en `atlas-shims/`, y el script los copia acá.\n\n'
                       + ''.join(f'- `{relative}`\n' for relative in used))
+        if ours:
+            out.write('\n## Paquetes reemplazados\n\n'
+                      'El código de esta carpeta importa estos paquetes, que acá no existen: en su lugar se usa '
+                      'nuestro archivo de `atlas-modules/`, que tiene solo lo que ese código nombra.\n\n'
+                      + ''.join(f'- `{spec}`\n' for spec in ours))
     print(f'{len(files)} archivos copiados a {DEST} (Atlas {version}, {commit})')
     print('Paquetes externos:', ', '.join(sorted(external)))
 

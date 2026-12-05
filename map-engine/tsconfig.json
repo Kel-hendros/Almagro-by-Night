@@ -16,7 +16,8 @@
     "jsx": "react-jsx",
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": { "obsidian": ["./atlas-modules/obsidian.ts"] }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "atlas-modules/*.ts", "vite.config.ts"]
 }

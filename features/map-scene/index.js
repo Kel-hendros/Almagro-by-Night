@@ -33,7 +33,6 @@
     area: "Arrastrá desde el origen para medir el área: se corta en los muros y cuenta los tokens que alcanza. Con Alt, sin ajustar a la cuadrícula.",
     memoryNeeded: "Las zonas exploradas necesitan la iluminación dinámica: prendela en el menú de Iluminación.",
   };
-  const ROOM_OPEN_MESSAGE = "Ahí los muros no cierran ninguna sala.";
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
   /** Los tipos de luz que el motor ya sabe poner. */
   const LIGHT_KINDS = ["candle", "torch", "lantern", "magical"];
@@ -383,7 +382,6 @@
       onTokenDrop: (id, x, y) => opening.scene?.dropToken(id, x, y),
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
       canEdit: () => opening.scene?.role === "narrator",
-      onRoomOpen: () => setMessage(ROOM_OPEN_MESSAGE),
       onNotice: (text) => setMessage(text),
     });
     try {

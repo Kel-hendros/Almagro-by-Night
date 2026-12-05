@@ -1,6 +1,8 @@
 import type { Application, Container, FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
+import type { FogShape } from '../atlas/fog/fogToolChoices';
 import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
+import { FogOfWarRenderer } from '../atlas/pixi/fog/FogOfWarRenderer';
 import { DoorIcons } from '../atlas/pixi/lighting/DoorIcons';
 import { ExploredBrush } from '../atlas/pixi/lighting/ExploredBrush';
 import { followLightingTool } from '../atlas/pixi/lighting/followLightingTool';
@@ -12,8 +14,6 @@ import { WallEditor } from '../atlas/pixi/lighting/WallEditor';
 import type { RoomToolOptions } from '../atlas/stores/roomsSlice';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { AtlasStore } from './atlasStore';
-import type { FogLayer } from './FogLayer';
-import { FogTool, type FogChoice } from './FogTool';
 import type { SceneStore } from './sceneStore';
 
 /** Qué hace un trazo sobre lo explorado (revelar u olvidar), con qué forma y con qué pincel. */
@@ -28,6 +28,15 @@ export interface RoomChoice {
 }
 
 /** Lo que hace el puntero sobre el mapa. */
+/** Lo elegido en la herramienta de niebla (`FogToolChoices` de Atlas, más si es el borrador). */
+export interface FogChoice {
+  /** El borrador destapa; la niebla tapa. Alt hace lo contrario mientras se aprieta. */
+  erase: boolean;
+  shape: FogShape;
+  /** El radio del pincel, en píxeles del mapa. */
+  brushSize: number;
+}
+
 export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'fog' | 'memory' | 'measure';
 
 export interface SceneToolsDeps {
@@ -43,11 +52,8 @@ export interface SceneToolsDeps {
   /** El tamaño del mapa. */
   bounds(): { width: number; height: number } | null;
   /** Dónde se dibuja la niebla. */
-  fogLayer: FogLayer;
   /** Quien mira lo hace como jugador. */
   playerView(): boolean;
-  /** Un clic de la niebla por sala cayó donde los muros no cierran ninguna. */
-  onRoomOpen(): void;
   /** La regla toma el puntero o lo deja (lo suyo lo escucha ella misma, como en Atlas). */
   setMeasuring(on: boolean): void;
   /** Escape con la regla: deja la medición en curso. Devuelve si había una. */
@@ -79,7 +85,7 @@ function onToken(event: FederatedPointerEvent): boolean {
  * - Puertas (`DoorIcons`): un clic en su ícono la abre o la cierra, con cualquier herramienta.
  * - Salas (`RoomEditor`): excavar, rellenar y arrastrar puertas; los muros siguen a mano mientras no hay una forma en curso.
  * - Zonas exploradas (`ExploredBrush`).
- * - Niebla (`FogTool`), todavía con pegamento nuestro.
+ * - Niebla: el director de Atlas (`FogOfWarRenderer`), con su dibujo, su gesto y sus teclas.
  *
  * Qué capa se ve sigue a Atlas (`LightingController.gmLayers`): los muros solo con la herramienta
  * de iluminación; los íconos de puerta con ella o con la iluminación prendida; un jugador, nada.
@@ -98,8 +104,12 @@ export class SceneTools {
   private readonly doors: DoorIcons;
   /** El modo salas: el editor de Atlas. Su roca oscurecida va dentro del mapa, debajo de las paredes. */
   readonly rooms: RoomEditor;
-  /** La herramienta de niebla; sus marcas van dentro del mapa, encima de todo. */
-  readonly fog: FogTool;
+  /** La niebla del mapa y su herramienta: el director de Atlas, tal cual. Escucha el puntero y sus teclas él mismo. */
+  readonly fog: FogOfWarRenderer;
+  /** La herramienta de niebla destapa (en Atlas, la herramienta `eraser`) en vez de tapar. */
+  private fogErases = false;
+  /** A quién avisarle que cambió quién mira (`CanvasAudience.onChange` de Atlas). */
+  private readonly audienceListeners = new Set<() => void>();
   /** El modo de zonas exploradas: el pincel de Atlas, tal cual. */
   readonly memory: ExploredBrush;
 
@@ -134,17 +144,25 @@ export class SceneTools {
       movesThings: () => ['select', 'move'].includes(store.getState().activeTool) && deps.canEdit(),
       select: (lightId, add) => this.editor.walls.selectLight(lightId, add),
     });
-    this.fog = new FogTool({
+    this.fog = new FogOfWarRenderer(
       viewport,
-      store: deps.store,
-      layer: deps.fogLayer,
-      mapRect: () => {
+      deps.app,
+      this.events,
+      store,
+      () => {
         const bounds = deps.bounds();
         return bounds && { x: 0, y: 0, ...bounds };
       },
-      playerView: deps.playerView,
-      onRoomOpen: deps.onRoomOpen,
-    });
+      {
+        showsPlayers: deps.playerView,
+        onChange: (listener) => {
+          this.audienceListeners.add(listener);
+          return () => this.audienceListeners.delete(listener);
+        },
+      },
+      // La niebla es lisa: no hay de dónde leerle una imagen.
+      { load: () => Promise.resolve(null), exists: () => false },
+    );
     this.rooms = new RoomEditor({
       viewport,
       store,
@@ -186,13 +204,12 @@ export class SceneTools {
     if (tool !== 'move' && !this.deps.canEdit()) tool = 'move';
     const { atlas } = this.deps;
     this.current = tool;
-    this.fog.setActive(tool === 'fog');
     // Muros, luces, salas y zonas exploradas son, como en Atlas, modos de la herramienta de iluminación (`wall`).
     if (tool === 'wall') atlas.setLightingTool({ mode: 'draw' });
     else if (tool === 'light') atlas.setLightingTool({ mode: 'place-light' });
     else if (tool === 'room') atlas.setLightingTool({ mode: 'rooms' });
     else if (tool === 'memory') atlas.setLightingTool({ mode: 'explored-memory' });
-    atlas.setActiveTool(tool === 'fog' ? 'fog' : tool === 'measure' ? 'measure' : tool === 'move' ? 'move' : 'wall');
+    atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'move' ? 'move' : 'wall');
     this.deps.setMeasuring(tool === 'measure');
     const editing = tool !== 'move';
     this.deps.viewport.drag({ mouseButtons: editing ? 'middle-right' : 'all' });
@@ -204,6 +221,12 @@ export class SceneTools {
   /** Cambió quién mira o qué puede hacer. */
   refresh(): void {
     this.syncLayers();
+    for (const listener of this.audienceListeners) listener();
+  }
+
+  /** El mapa cambió de imagen o de tamaño: la niebla se acomoda a él. */
+  mapChanged(): void {
+    this.events.emit('map-image-updated');
   }
 
   /** Elige la luz que pone un clic (`candle`, `torch`, `lantern`, `magical`). */
@@ -219,7 +242,9 @@ export class SceneTools {
 
   /** Qué hace la herramienta de niebla y con qué forma. */
   setFogChoice(choice: FogChoice): void {
-    this.fog.setChoice(choice);
+    this.fogErases = choice.erase;
+    this.deps.atlas.setFogTool({ shape: choice.shape, brushSize: choice.brushSize });
+    if (this.current === 'fog') this.deps.atlas.setActiveTool(choice.erase ? 'eraser' : 'fog');
   }
 
   /** Qué hace el modo de zonas exploradas y con qué forma. */
@@ -229,7 +254,8 @@ export class SceneTools {
 
   /** Enter: cierra la forma que se está trazando punto a punto. Devuelve si había una. */
   confirm(): boolean {
-    if (this.current === 'fog') return this.fog.closeShape();
+    // La forma de la niebla toma su Enter ella misma (`FogStrokeKeys` de Atlas).
+    if (this.current === 'fog') return false;
     return this.rooms.handleEnter();
   }
 
@@ -239,7 +265,7 @@ export class SceneTools {
       this.lights.cancel();
       return true;
     }
-    if (this.rooms.handleEscape() || this.fog.cancel() || this.memory.handleEscape() || this.deps.cancelMeasuring()) return true;
+    if (this.rooms.handleEscape() || this.memory.handleEscape() || this.deps.cancelMeasuring()) return true;
     if (this.editor.handleEscape()) return true;
     const { store } = this.deps.atlas;
     if (store.getState().lightPopover === null) return false;
@@ -317,12 +343,9 @@ export class SceneTools {
   }
 
   private readonly onDown = (event: FederatedPointerEvent): void => {
-    if (event.button !== 0 || this.current === 'measure' || !this.deps.canEdit()) return;
+    // La regla y la niebla escuchan el puntero ellas mismas, como en Atlas.
+    if (event.button !== 0 || this.current === 'measure' || this.current === 'fog' || !this.deps.canEdit()) return;
     const point = this.world(event);
-    if (this.current === 'fog') {
-      this.fog.pointerDown(point, event.global, event);
-      return;
-    }
     if (this.current === 'memory') {
       this.memory.pointerDown(point);
       return;
@@ -359,12 +382,8 @@ export class SceneTools {
   };
 
   private readonly onMove = (event: FederatedPointerEvent): void => {
-    if (this.current === 'measure' || !this.deps.canEdit()) return;
+    if (this.current === 'measure' || this.current === 'fog' || !this.deps.canEdit()) return;
     const point = this.world(event);
-    if (this.current === 'fog') {
-      this.fog.pointerMove(point, event.global, event);
-      return;
-    }
     if (this.current === 'memory') {
       this.memory.pointerMove(point);
       return;
@@ -388,11 +407,7 @@ export class SceneTools {
   };
 
   private readonly onUp = (): void => {
-    if (this.current === 'measure') return;
-    if (this.current === 'fog') {
-      this.fog.pointerUp();
-      return;
-    }
+    if (this.current === 'measure' || this.current === 'fog') return;
     if (this.current === 'memory') {
       this.memory.pointerUp();
       return;
@@ -408,11 +423,9 @@ export class SceneTools {
   private readonly onDoubleClick = (): void => {
     if (this.editsWalls) this.editor.doubleClick();
     else if (this.current === 'room') this.rooms.doubleClick();
-    else if (this.current === 'fog') this.fog.closeShape();
   };
 
   private readonly onLeave = (): void => {
-    this.fog.pointerLeft();
     this.memory.pointerLeft();
     this.rooms.pointerLeft();
     this.lights.clearHover();

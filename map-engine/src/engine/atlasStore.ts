@@ -1,5 +1,8 @@
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { fogAreaList, isFogArea, lassoOutline, MAX_FOG_AREAS } from '../atlas/fog/fogAreas';
+import { PLAIN_FOG_LOOK } from '../atlas/fog/fogLook';
+import { DEFAULT_FOG_TOOL, settledFogTool, type FogToolChoices } from '../atlas/fog/fogToolChoices';
 import { GENERIC_LIGHT_PRESETS } from '../atlas/gameSystems/lightPresets/generic';
 import { resolveMeasurementSettings, type MeasurementSettings } from '../atlas/grid/measurementFormat';
 import { DEFAULT_EXPLORED_BRUSH, type ExploredBrushOptions } from '../atlas/lighting/exploredEdits';
@@ -14,9 +17,10 @@ import type { GridState } from '../atlas/types/gridTypes';
 import type { LightPresetDefinition } from '../atlas/types/lightPresetTypes';
 import type { LightInput, LightSource } from '../atlas/types/lightingTypes';
 import { DEFAULT_TOOL_SWITCHES, type ToolSwitchId } from '../atlas/types/toolSwitches';
+import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
 import { setNoticeHost } from '../atlas/ui/notice';
-import type { MapLight, SceneGrid, SceneState, SceneStore } from './sceneStore';
+import { timeAfterAll, type MapLight, type SceneGrid, type SceneState, type SceneStore } from './sceneStore';
 import { fromSegment, segmentsOf } from './wallSegments';
 
 /** Cuánto mide una celda del mapa: 1,5 metros. */
@@ -102,12 +106,14 @@ function lightSourcesOf(lights: SceneState['lights']): Record<string, LightSourc
 }
 
 /** Lo que Atlas tiene en una escena y nosotros no le damos (todavía): vacío, siempre el mismo. */
-const NONE = { tokens: {}, fog: {}, pins: {}, texts: {}, drawings: {}, audios: {} } as const;
+const NONE = { tokens: {}, pins: {}, texts: {}, drawings: {}, audios: {} } as const;
 
 function objectsOf(state: SceneState, before?: AtlasObjects): AtlasObjects {
   const walls = segmentsOf(state.walls);
   const lights = lightSourcesOf(state.lights);
-  return before && before.walls === walls && before.lights === lights ? before : { ...NONE, walls, lights };
+  // La niebla de la escena ya son las operaciones de Atlas, tal cual.
+  const { fog } = state;
+  return before && before.walls === walls && before.lights === lights && before.fog === fog ? before : { ...NONE, walls, lights, fog };
 }
 
 /** `changes` sobre `object`, como escribe Atlas (`patchObjectIn`): un campo dado como `undefined` se quita. */
@@ -125,9 +131,10 @@ function patched<T extends object>(object: T, changes: object): T {
  * traen enteras (sus "directores", que piden `ViewAtlasStore`). Qué partes tiene lo dice
  * `atlas-shims/storeFactory.ts`; acá se arma cada una desde lo nuestro y se mantiene al día.
  *
- * - Lo que es de la escena (muros, luces, cuadrícula, iluminación) sale de nuestro estado, que es
- *   el que se guarda y se comparte. Las acciones de Atlas sobre eso (`addObject`, `patchObject`,
- *   `removeObjects`, `editWalls`, `toggleDoor`) escriben en nuestro estado, y la vista lo sigue.
+ * - Lo que es de la escena (muros, luces, niebla, cuadrícula, iluminación) sale de nuestro estado,
+ *   que es el que se guarda y se comparte. Las acciones de Atlas sobre eso (`addObject`,
+ *   `patchObject`, `removeObjects`, `editWalls`, `toggleDoor`, las de la niebla) escriben en
+ *   nuestro estado, y la vista lo sigue.
  * - Deshacer y rehacer son los de nuestra escena (`temporal`), que ya es el historial de Atlas.
  * - Lo que en Atlas es de la pantalla (la herramienta en uso y lo que eligió) vive acá.
  *
@@ -140,6 +147,8 @@ export interface AtlasStore {
   setActiveTool(tool: AtlasTool): void;
   /** El modo de la herramienta de iluminación y lo que eligió: en Atlas, `setLightingTool`. */
   setLightingTool(changes: Partial<LightingToolOptions>): void;
+  /** Con qué forma tapa y destapa la herramienta de niebla, y el tamaño de su pincel: en Atlas, `setFogTool`. */
+  setFogTool(changes: Partial<FogToolChoices>): void;
   /** Qué hace el modo salas y con qué forma: en Atlas, `setRoomTool`. */
   setRoomTool(changes: Partial<RoomToolOptions>): void;
   /** Un interruptor de las herramientas (el ajuste que en el teclado es una tecla): en Atlas, `setToolSwitch`. */
@@ -155,6 +164,12 @@ export interface AtlasStore {
 
 /** `notice` muestra los avisos que dan las piezas de Atlas ("ahí los muros no cierran una sala"). */
 export function createAtlasStore(scene: SceneStore, notice: (message: string) => void): AtlasStore {
+  /** Suma operaciones a la niebla de la escena, en un paso de deshacer, y devuelve sus ids. */
+  const addFog = (data: readonly FogOperationInput[]): string[] => {
+    const before = scene.getState().fog;
+    scene.getState().addFog(data);
+    return Object.keys(scene.getState().fog).filter((id) => !before[id]);
+  };
   const unhost = setNoticeHost((message) => notice(message));
   const wallOf = (id: string): WallSegment | undefined => store.getState().objects.walls[id];
   const lightOf = (id: string): LightSource | undefined => store.getState().objects.lights[id];
@@ -164,7 +179,14 @@ export function createAtlasStore(scene: SceneStore, notice: (message: string) =>
     grid: atlasGrid(scene.getState().grid),
     lighting: scene.getState().lighting,
     mapPath: scene.getState().mapPath,
+    // La niebla es lisa: todavía no se le puede poner una imagen.
+    fogLook: PLAIN_FOG_LOOK,
+    // La escena ya está cargada cuando se arma la vista, y quién mira lo dice el motor (`CanvasAudience`).
+    isMapLoading: false,
+    isGMView: true,
+    isPlayerView: false,
     activeTool: 'move',
+    fogTool: DEFAULT_FOG_TOOL,
     lightingTool: DEFAULT_LIGHTING_TOOL,
     roomTool: DEFAULT_ROOM_TOOL,
     exploredBrush: DEFAULT_EXPLORED_BRUSH,
@@ -203,6 +225,35 @@ export function createAtlasStore(scene: SceneStore, notice: (message: string) =>
       const wall = scene.getState().walls[id];
       if (wall?.type === 'door') scene.getState().putWall({ ...wall, open: !wall.open });
     },
+    addFogOperation: (data) => addFog([data])[0]!,
+    addFogOperations: (data) => addFog(data),
+    // Como `revealFogGround` de Atlas: lo destapado se recuerda como zona mientras haya lugar para otra.
+    revealFogGround: (outlines) => {
+      let room = MAX_FOG_AREAS - fogAreaList(scene.getState().fog).length;
+      addFog(outlines.flatMap((outline): FogOperationInput[] => {
+        const points = lassoOutline(outline);
+        if (!points) return [];
+        return [room-- > 0 ? { type: 'lasso', points, isErasing: true, area: {} } : { type: 'lasso', points, isErasing: true }];
+      }));
+    },
+    // Como `hideFogArea` de Atlas: la zona vuelve a ser niebla, después de toda la que hay.
+    hideFogArea: (id) => {
+      const state = scene.getState();
+      const area = state.fog[id];
+      if (!isFogArea(area)) return false;
+      const { area: _mark, ...plain } = area;
+      state.putFog({ ...plain, isErasing: false, timestamp: timeAfterAll(state.fog) } as FogOperation);
+      return true;
+    },
+    // Como `forgetFogArea` de Atlas: queda destapada, y ya nada la vuelve a tapar.
+    forgetFogArea: (id) => {
+      const state = scene.getState();
+      const area = state.fog[id];
+      if (!isFogArea(area)) return false;
+      const { area: _mark, ...plain } = area;
+      state.putFog(plain);
+      return true;
+    },
     openLightPopover: (lightId) => {
       if (get().lightPopover !== lightId) set({ lightPopover: lightId });
     },
@@ -232,6 +283,7 @@ export function createAtlasStore(scene: SceneStore, notice: (message: string) =>
       if (store.getState().activeTool !== activeTool) store.setState({ activeTool });
     },
     setLightingTool: (changes) => store.setState((state) => ({ lightingTool: { ...state.lightingTool, ...changes } })),
+    setFogTool: (changes) => store.setState((state) => ({ fogTool: settledFogTool({ ...state.fogTool, ...changes }) })),
     setRoomTool: (changes) => store.setState((state) => ({ roomTool: { ...state.roomTool, ...changes } })),
     setToolSwitch: (id, on) => {
       if (store.getState().toolSwitches[id] !== on) store.setState((state) => ({ toolSwitches: { ...state.toolSwitches, [id]: on } }));

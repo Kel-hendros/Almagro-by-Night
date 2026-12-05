@@ -1,0 +1,40 @@
+// NUESTRO, no de Atlas. Ocupa el lugar de `react/root/ContextMenuContext.tsx` de Atlas, que dibuja
+// sus menús contextuales con React.
+//
+// Las piezas de Atlas que se traen sin tocar arman acá sus menús (qué ofrece cada entrada y qué
+// hace). Este archivo le pasa el menú a quien use el motor, que lo dibuja con lo suyo.
+//
+// Se edita en `map-engine/atlas-shims/`; `scripts/lift_atlas.py` lo copia a `src/atlas/`.
+
+/** Una entrada de un menú de Atlas: lo que usan las piezas que se traen (de `AtlasContextMenu`). */
+export interface ContextMenuEntry {
+  type: 'item';
+  label: string;
+  /** El nombre de un ícono de Lucide. */
+  icon?: string;
+  /** Borra algo: se muestra distinta. */
+  destructive?: boolean;
+  onClick: () => void;
+}
+
+export interface GlobalContextMenuOptions {
+  /** Se llama cuando el menú se cierra, como sea que se cierre. */
+  onClose?: (() => void) | undefined;
+}
+
+/** Abre un menú en un punto de la pantalla. Devuelve si lo abrió. */
+export type ContextMenuHost = (entries: ContextMenuEntry[], position: { x: number; y: number }, options?: GlobalContextMenuOptions) => boolean;
+
+let host: ContextMenuHost | null = null;
+
+/** Quién dibuja los menús de Atlas. Sin nadie, no se abren. Devuelve cómo dejar de dibujarlos ahí. */
+export function setContextMenuHost(opens: ContextMenuHost): () => void {
+  host = opens;
+  return () => {
+    if (host === opens) host = null;
+  };
+}
+
+export function openContextMenuGlobal(entries: ContextMenuEntry[], position: { x: number; y: number }, options?: GlobalContextMenuOptions): boolean {
+  return host?.(entries, position, options) ?? false;
+}

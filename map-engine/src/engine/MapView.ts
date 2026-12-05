@@ -12,10 +12,8 @@ import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
-import { FogLayer } from './FogLayer';
-import type { FogChoice } from './FogTool';
 import { createAtlasStore, type AtlasStore } from './atlasStore';
-import { SceneTools, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
+import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
 
@@ -37,8 +35,6 @@ export interface MapViewOptions {
   playerView?(): boolean;
   /** Si quien mira puede editar paredes y luces. Sin esto, sí. */
   canEdit?(): boolean;
-  /** Un clic de la niebla por sala cayó donde los muros no cierran ninguna. */
-  onRoomOpen?(): void;
   /** Un aviso para quien usa el mapa, de los que dan las herramientas de Atlas. */
   onNotice?(message: string): void;
 }
@@ -57,7 +53,6 @@ export class MapView {
     private readonly grid: GridSystem,
     private readonly tokens: TokenLayer,
     private readonly lighting: Lighting,
-    private readonly fog: FogLayer,
     private readonly tools: SceneTools,
     private readonly measuring: Measuring,
     private readonly atlas: AtlasStore,
@@ -154,15 +149,9 @@ export class MapView {
       onHidden: (ids) => tokens.setHidden(ids),
     });
     // La niebla tapa el mapa, sus tokens y sus luces.
-    const mapRect = (): { x: number; y: number; width: number; height: number } | null =>
-      map.worldRect && { x: 0, y: 0, width: map.worldRect.width, height: map.worldRect.height };
-    const fog = new FogLayer({ store, renderer: () => app.renderer, mapRect, playerView, requestRender: () => scheduler.requestRender() });
-    viewport.addChild(fog.view);
+    const fogIndex = viewport.children.length;
     // Las paredes son una ayuda del narrador: van por encima de la iluminación para que se lean a oscuras.
-    map.onChange(() => {
-      lighting.refresh();
-      fog.refresh();
-    });
+    map.onChange(() => lighting.refresh());
     // Las mediciones van sobre la iluminación; los cuerpos de las áreas, debajo de los tokens.
     const measuring = new Measuring({
       viewport,
@@ -180,21 +169,22 @@ export class MapView {
       canEdit: options.canEdit ?? (() => true),
       setTokensInteractive: (on) => tokens.setInteractive(on),
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
-      fogLayer: fog,
       playerView,
-      onRoomOpen: () => options.onRoomOpen?.(),
       atlas,
       editExplored: (edit) => lighting.editExplored(edit),
       requestRender: () => scheduler.requestRender(),
       setMeasuring: (on) => measuring.setActive(on),
       cancelMeasuring: () => measuring.cancel(),
     });
-    viewport.addChild(tools.fog.view);
+    viewport.addChildAt(tools.fog.layer, fogIndex);
     // La roca oscurecida del modo salas va debajo de las paredes.
     viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(tools.editor.layer));
-    map.onChange(() => tools.refresh());
+    map.onChange(() => {
+      tools.refresh();
+      tools.mapChanged();
+    });
 
-    const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, fog, tools, measuring, atlas, store, container);
+    const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
     view.fit();
     return view;
   }
@@ -214,7 +204,6 @@ export class MapView {
     this.tokens.refreshPermissions();
     this.tools.refresh();
     this.lighting.refresh();
-    this.fog.refresh();
     this.measuring.refresh();
   }
 
@@ -396,7 +385,6 @@ export class MapView {
     this.measuring.destroy();
     this.atlas.destroy();
     this.lighting.destroy();
-    this.fog.destroy();
     this.tokens.destroy();
     this.grid.destroy();
     this.map.destroy();

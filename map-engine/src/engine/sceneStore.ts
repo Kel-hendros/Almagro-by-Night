@@ -137,7 +137,7 @@ function without<T>(items: Record<string, T>, id: string): Record<string, T> {
 const UNDO_DEPTHS = { walls: 1, lights: 1, fog: 1, exploredEdits: 0 } as const;
 
 /** Un momento posterior al de todos los trazos de niebla, también los de un reloj adelantado (`timeAfterAll` de Atlas). */
-function timeAfterAll(fog: Record<string, FogOperation>): number {
+export function timeAfterAll(fog: Record<string, FogOperation>): number {
   let newest = -Infinity;
   for (const { timestamp } of Object.values(fog)) {
     if (Number.isFinite(timestamp) && timestamp > newest) newest = timestamp;
