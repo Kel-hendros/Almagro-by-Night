@@ -13,6 +13,7 @@ import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { WallLayer } from './WallLayer';
 import { SceneTools, type SceneTool } from './SceneTools';
+import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 
 /** Celdas por lado del mundo vacío de una escena sin imagen. */
 const EMPTY_WORLD_CELLS = { columns: 30, rows: 20 };
@@ -38,6 +39,7 @@ export interface MapViewOptions {
 export class MapView {
   readonly store: SceneStore;
   private readonly resizeObserver: ResizeObserver;
+  private alignment: GridAlignment | null = null;
 
   private constructor(
     private readonly app: Application,
@@ -188,6 +190,47 @@ export class MapView {
     return this.tools.cancel();
   }
 
+  /** Si la escena tiene una imagen de fondo a la vista. */
+  get hasBackground(): boolean {
+    return this.map.imageSize !== null;
+  }
+
+  /**
+   * Abre la alineación de la grilla sobre la imagen de fondo. Mientras dura, el puntero mide y los
+   * tokens no se agarran. `onChange` oye en qué anda; lo que encuentra se lee de `result`.
+   */
+  startGridAlignment(onChange: (state: GridAlignmentState) => void): GridAlignment {
+    this.endGridAlignment();
+    this.tools.setTool('move');
+    this.tokens.setInteractive(false);
+    this.alignment = new GridAlignment({
+      app: this.app,
+      viewport: this.viewport,
+      grid: this.grid,
+      map: this.map,
+      sceneGrid: () => this.store.getState().grid,
+      addOverlay: (overlay) => {
+        this.viewport.addChildAt(overlay, this.viewport.getChildIndex(this.tokens.container));
+        return () => { overlay.parent?.removeChild(overlay); };
+      },
+      bareMap: () => {
+        const { tokens, walls, lights, lighting } = this.store.getState();
+        return !lighting.enabled && [tokens, walls, lights].every((items) => Object.keys(items).length === 0);
+      },
+      onChange,
+    });
+    return this.alignment;
+  }
+
+  /** Cierra la alineación: la grilla vuelve a ser la guardada en la escena. */
+  endGridAlignment(): void {
+    if (!this.alignment) return;
+    this.alignment.destroy();
+    this.alignment = null;
+    this.tokens.setInteractive(true);
+    this.scheduler.requestRender();
+  }
+
   /** Encuadra el mapa entero. */
   fit(): void {
     if (this.map.worldRect) fitMapRect(this.viewport, this.map.worldRect);
@@ -213,6 +256,7 @@ export class MapView {
 
   destroy(): void {
     this.resizeObserver.disconnect();
+    this.endGridAlignment();
     this.tools.destroy();
     this.lighting.destroy();
     this.walls.destroy();

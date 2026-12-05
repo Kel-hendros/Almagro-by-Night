@@ -20,3 +20,10 @@ pixi/lighting/wallEnds.ts
 
 # Tokens: retrato en disco, vidrio y anillo
 pixi/token-renderer/SpriteFactory.ts
+
+# Alineación de la grilla sobre la imagen: marcas, búsqueda automática y su animación
+pixi/GridAlignmentController.ts
+pixi/gridAlignment/GridScanLayer.ts
+pixi/spectralEngine/SpectralEngineClient.ts
+pixi/spectralEngine/detectionWorker.ts
+pixi/spectralEngine/windowedDetection.ts

@@ -19,6 +19,8 @@ DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 def resolve(base, spec):
     if not spec.startswith('.'):
         return None
+    # Sufijos de Vite ('./worker?worker&inline'): el archivo es lo que va antes del '?'.
+    spec = spec.split('?', 1)[0]
     path = os.path.normpath(os.path.join(os.path.dirname(base), spec))
     for candidate in (path, path + '.ts', path + '.tsx', os.path.join(path, 'index.ts'), os.path.join(path, 'index.tsx')):
         if os.path.isfile(candidate):

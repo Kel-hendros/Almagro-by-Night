@@ -47,6 +47,7 @@
         </div>
         <div class="map-scene__group">
             <button id="map-scene-background-button" type="button" class="btn btn--secondary">Imagen de fondo</button>
+            <button id="map-scene-align-button" type="button" class="btn btn--secondary">Alinear grilla</button>
             <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
             <label class="map-scene__check">
                 Celda (px)
@@ -63,6 +64,17 @@
         </div>
         <div class="map-scene__group">
             <button id="map-scene-player-view" type="button" class="btn-icon btn-icon--md" aria-pressed="false" title="Ver como los jugadores"><i data-lucide="eye"></i></button>
+        </div>
+    </div>
+
+    <div id="map-scene-align" class="map-scene__toolbar hidden" role="group" aria-label="Alinear grilla">
+        <div class="map-scene__group">
+            <button id="map-scene-align-find" type="button" class="btn btn--secondary">Buscar grilla</button>
+            <button id="map-scene-align-measure" type="button" class="btn btn--secondary" aria-pressed="false">Medir a mano</button>
+        </div>
+        <div class="map-scene__group">
+            <button id="map-scene-align-apply" type="button" class="btn btn--primary" disabled>Aplicar</button>
+            <button id="map-scene-align-cancel" type="button" class="btn btn--secondary">Cancelar</button>
         </div>
     </div>
 

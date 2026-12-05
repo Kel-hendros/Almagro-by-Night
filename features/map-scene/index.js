@@ -20,6 +20,8 @@
   let keysBound = false;
   /** Lo que está abierto: la vista del motor y su conexión con la escena guardada. */
   let current = null;
+  /** La alineación de grilla abierta, si hay. */
+  let alignment = null;
   /** Cada init pisa al anterior: lo que llega tarde de uno viejo se descarta. */
   let generation = 0;
 
@@ -102,6 +104,54 @@
     }
   }
 
+  function showAlignment(state) {
+    el("map-scene-align-find").disabled = state.busy;
+    el("map-scene-align-measure").disabled = state.busy;
+    el("map-scene-align-measure").setAttribute("aria-pressed", String(state.way === "measure"));
+    el("map-scene-align-apply").disabled = !state.canApply;
+    el("map-scene-hint").textContent = state.hint;
+  }
+
+  function openAlignment() {
+    if (!current?.scene || current.scene.role !== "narrator" || alignment) return;
+    if (!current.view.hasBackground) {
+      setMessage("Primero subí una imagen de fondo: la grilla se alinea sobre ella.");
+      return;
+    }
+    showTool("move");
+    el("map-scene-toolbar").classList.add("hidden");
+    el("map-scene-align").classList.remove("hidden");
+    alignment = current.view.startGridAlignment(showAlignment);
+  }
+
+  function closeAlignment() {
+    if (!alignment) return false;
+    alignment = null;
+    current?.view.endGridAlignment();
+    el("map-scene-align")?.classList.add("hidden");
+    if (current?.scene?.role === "narrator") {
+      el("map-scene-toolbar").classList.remove("hidden");
+      showTool(current.view.tool);
+    }
+    return true;
+  }
+
+  async function applyAlignment() {
+    const result = alignment?.result;
+    if (!result || !current?.scene) return;
+    const grid = current.view.store.getState().grid;
+    try {
+      await current.scene.updateScene({
+        grid: { type: result.gridType || grid.type, size: result.cellSize, offsetX: result.offsetX, offsetY: result.offsetY },
+      });
+      setMessage("Grilla alineada.");
+    } catch (error) {
+      console.error("map-scene: no se pudo guardar la grilla", error);
+      setMessage("No se pudo guardar la grilla.", true);
+    }
+    closeAlignment();
+  }
+
   function uploadKey(prefix, filename) {
     const clean = String(filename || "fondo").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
     return `${prefix}/${Date.now()}-${clean}`;
@@ -144,6 +194,10 @@
     if (!current || !el("map-scene-toolbar")) return;
     if (event.metaKey || event.ctrlKey || event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
     const key = event.key.toLowerCase();
+    if (alignment) {
+      if (key === "escape") closeAlignment();
+      return;
+    }
     // Escape primero deja lo que se estaba trazando; sin nada a medio hacer, vuelve a mover.
     if (key === "escape" && current.view.cancelTool()) return;
     const tool = TOOL_KEYS[key];
@@ -160,6 +214,7 @@
   }
 
   async function closeCurrent() {
+    closeAlignment();
     const open = current;
     current = null;
     if (!open) return;
@@ -349,6 +404,11 @@
     });
     el("map-scene-lighting").addEventListener("change", (event) => changeLighting({ enabled: event.target.checked }));
     el("map-scene-ambient").addEventListener("input", (event) => changeLighting({ ambient: Number(event.target.value) }));
+    el("map-scene-align-button").addEventListener("click", openAlignment);
+    el("map-scene-align-find").addEventListener("click", () => alignment?.find());
+    el("map-scene-align-measure").addEventListener("click", () => alignment?.measure());
+    el("map-scene-align-apply").addEventListener("click", () => void applyAlignment());
+    el("map-scene-align-cancel").addEventListener("click", closeAlignment);
     el("map-scene-background-button").addEventListener("click", () => el("map-scene-background-file").click());
     el("map-scene-background-file").addEventListener("change", (event) => {
       const file = event.target.files?.[0];
