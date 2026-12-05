@@ -15,9 +15,9 @@ import { WallLayer } from './WallLayer';
 import { getHistoryStore } from '../atlas/stores/history';
 import { FogLayer } from './FogLayer';
 import type { FogChoice } from './FogTool';
-import type { MemoryChoice } from './MemoryTool';
+import { createAtlasStore, type AtlasStore } from './atlasStore';
 import type { RoomChoice } from './RoomTool';
-import { SceneTools, type SceneTool } from './SceneTools';
+import { SceneTools, type MemoryChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
 
@@ -61,6 +61,7 @@ export class MapView {
     private readonly fog: FogLayer,
     private readonly tools: SceneTools,
     private readonly measuring: Measuring,
+    private readonly atlas: AtlasStore,
     store: SceneStore,
     container: HTMLElement,
   ) {
@@ -150,7 +151,7 @@ export class MapView {
       grid: () => grid,
       seesFor: (token) => !playerView() || canMove(token),
       playerView,
-      onExploredTexture: (texture, bounds) => tools.memory.setTexture(texture, bounds),
+      onExploredTexture: (texture) => tools.memory.setTexture(texture),
       onHidden: (ids) => tokens.setHidden(ids),
     });
     // La niebla tapa el mapa, sus tokens y sus luces.
@@ -174,6 +175,7 @@ export class MapView {
       playerView,
       requestRender: () => scheduler.requestRender(),
     });
+    const atlas = createAtlasStore(store);
     const tools = new SceneTools({
       app,
       viewport,
@@ -186,7 +188,9 @@ export class MapView {
       fogLayer: fog,
       playerView,
       onRoomOpen: () => options.onRoomOpen?.(),
+      atlas,
       editExplored: (edit) => lighting.editExplored(edit),
+      requestRender: () => scheduler.requestRender(),
       setMeasuring: (on) => measuring.setActive(on),
       cancelMeasuring: () => measuring.cancel(),
     });
@@ -195,7 +199,7 @@ export class MapView {
     viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(walls.container));
     map.onChange(() => tools.rooms.refresh());
 
-    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, fog, tools, measuring, store, container);
+    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, fog, tools, measuring, atlas, store, container);
     view.fit();
     return view;
   }
@@ -395,6 +399,7 @@ export class MapView {
     this.endGridAlignment();
     this.tools.destroy();
     this.measuring.destroy();
+    this.atlas.destroy();
     this.lighting.destroy();
     this.fog.destroy();
     this.walls.destroy();

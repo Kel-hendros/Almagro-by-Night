@@ -9,13 +9,17 @@ import type { WallInput, WallType } from '../atlas/types/wallTypes';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { FogLayer } from './FogLayer';
 import { FogTool, type FogChoice } from './FogTool';
-import { MemoryTool, type MemoryChoice } from './MemoryTool';
-import type { ExploredEdit } from '../atlas/lighting/exploredEdits';
+import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
+import { ExploredBrush } from '../atlas/pixi/lighting/ExploredBrush';
+import type { AtlasStore } from './atlasStore';
 import { DEFAULT_ROOM_CHOICE, RoomTool, type RoomChoice } from './RoomTool';
 import type { MapLight, MapWall, SceneStore } from './sceneStore';
 import { segmentsOf } from './wallSegments';
 
 /** Lo que hace el puntero sobre el mapa. */
+/** Qué hace un trazo sobre lo explorado (revelar u olvidar), con qué forma y con qué pincel. */
+export type MemoryChoice = ExploredBrushOptions;
+
 export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'fog' | 'memory' | 'measure';
 
 /** Distancia en píxeles de pantalla dentro de la cual el puntero toma una luz, una pared o una puerta. */
@@ -62,8 +66,11 @@ export interface SceneToolsDeps {
   setMeasuring(on: boolean): void;
   /** Escape con la regla: deja la medición en curso. Devuelve si había una. */
   cancelMeasuring(): boolean;
+  /** Nuestra escena como el estado de Atlas: lo leen las piezas de Atlas traídas enteras. */
+  atlas: AtlasStore;
   /** Aplica un trazo a lo explorado. Devuelve si cambió algo. */
   editExplored(edit: ExploredEdit): boolean;
+  requestRender(): void;
   /** Cambió lo seleccionado: quien dibuja las paredes y las luces lo resalta. */
   onSelection(walls: ReadonlySet<string>, lights: ReadonlySet<string>): void;
 }
@@ -112,7 +119,7 @@ function toWall(piece: WallInput): MapWall {
  * - Salas: excavar, rellenar y arrastrar puertas (`RoomTool`). En el modo puerta, además, un clic
  *   sobre una pared pone una puerta de una celda de ancho que la parte a sus lados.
  * - Niebla: tapar y destapar partes del mapa (`FogTool`).
- * - Zonas exploradas: revelar u olvidar lo que los jugadores ya vieron (`MemoryTool`).
+ * - Zonas exploradas: revelar u olvidar lo que los jugadores ya vieron (`ExploredBrush` de Atlas, entero).
  * - Luz: un clic la pone; arrastrada, se mueve.
  * - Selección, con las herramientas de pared y de luz (`pixi/vision/WallInteraction.ts`): un clic sobre
  *   una pared o una luz la selecciona, con Ctrl se suma o se quita; el extremo de una pared se arrastra
@@ -141,12 +148,27 @@ export class SceneTools {
   readonly rooms: RoomTool;
   /** La herramienta de niebla; sus marcas van dentro del mapa, encima de todo. */
   readonly fog: FogTool;
-  /** El modo de zonas exploradas. */
-  readonly memory: MemoryTool;
+  /** El modo de zonas exploradas: el pincel de Atlas, tal cual. */
+  readonly memory: ExploredBrush;
 
   constructor(private readonly deps: SceneToolsDeps) {
     const { stage } = deps.app;
-    this.memory = new MemoryTool({ viewport: deps.viewport, edit: deps.editExplored });
+    this.memory = new ExploredBrush({
+      viewport: deps.viewport,
+      canvas: deps.app.canvas,
+      store: deps.atlas.store,
+      eventBus: this.events,
+      bounds: deps.bounds,
+      edit: deps.editExplored,
+      // Su capa se ve solo con el modo abierto, como en Atlas (`LightingModes.layers`).
+      onActiveChange: () => {
+        this.memory.view.visible = this.memory.active;
+        this.memory.afterVisibilityChange();
+        deps.requestRender();
+      },
+      // Deshacer con la capa cerrada: Atlas le avisa al narrador; todavía no tenemos dónde.
+      announce: () => undefined,
+    });
     this.fog = new FogTool({
       viewport: deps.viewport,
       store: deps.store,
@@ -205,7 +227,8 @@ export class SceneTools {
     this.current = tool;
     this.rooms.setActive(tool === 'room');
     this.fog.setActive(tool === 'fog');
-    this.memory.setActive(tool === 'memory');
+    // El modo de zonas exploradas es, como en Atlas, un modo de la herramienta de iluminación: su pincel lo escucha.
+    this.wallTool.setSubMode(tool === 'memory' ? 'explored-memory' : 'draw');
     this.deps.setMeasuring(tool === 'measure');
     if (this.drag?.moved) endHistoryTransaction(this.deps.store);
     this.drag = null;
@@ -235,7 +258,7 @@ export class SceneTools {
 
   /** Qué hace el modo de zonas exploradas y con qué forma. */
   setMemoryChoice(choice: MemoryChoice): void {
-    this.memory.setChoice(choice);
+    this.deps.atlas.setExploredBrush(choice);
   }
 
   /** Enter: cierra la forma que se está trazando punto a punto. Devuelve si había una. */
@@ -247,7 +270,7 @@ export class SceneTools {
   /** Escape: deja la cadena o la sala que se está trazando. Devuelve si había algo que dejar. */
   cancel(): boolean {
     this.releaseLight();
-    if (this.rooms.cancel() || this.fog.cancel() || this.memory.cancel() || this.deps.cancelMeasuring()) return true;
+    if (this.rooms.cancel() || this.fog.cancel() || this.memory.handleEscape() || this.deps.cancelMeasuring()) return true;
     if (!this.wallTool.isCurrentlyDrawing() && this.hasSelection) {
       this.clearSelection();
       return true;

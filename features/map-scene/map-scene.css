@@ -1,5 +1,10 @@
 /* Pantalla del mapa de encuentros nuevo (motor: map-engine). */
 
+/* Las piezas de Atlas piden el color de acento con el nombre que le da Obsidian: es el del tema. */
+body {
+    --interactive-accent: var(--theme-accent);
+}
+
 .map-scene {
     display: flex;
     flex-direction: column;

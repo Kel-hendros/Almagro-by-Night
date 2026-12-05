@@ -40,7 +40,7 @@ export interface LightingDeps {
   /** Quien mira ve el mapa como jugador: lo que sus tokens no ven queda oculto. */
   playerView(): boolean;
   /** La textura de lo explorado cambió (o dejó de haber). */
-  onExploredTexture(texture: Texture | null, bounds: { width: number; height: number } | null): void;
+  onExploredTexture(texture: Texture | null): void;
   /** Los tokens que quien mira no ve ahora: están en lo que no ve o en lo que solo recuerda. */
   onHidden(ids: ReadonlySet<string>): void;
 }
@@ -114,7 +114,7 @@ export class Lighting {
       store: deps.store,
       onTexture: (texture) => {
         if (texture) this.engine.setExplored(texture);
-        deps.onExploredTexture(texture, deps.bounds());
+        deps.onExploredTexture(texture);
       },
       onTravel: () => undefined,
       onChange: () => requestRender(deps.app),

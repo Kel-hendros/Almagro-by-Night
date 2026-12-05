@@ -67,3 +67,6 @@ pixi/measure/MeasureInput.ts
 pixi/measure/MeasuredScene.ts
 pixi/measurePartsVisibility.ts
 pixi/measure/measurements.ts
+
+# Directores de Atlas traídos enteros (leen el estado por atlas-shims/storeFactory.ts)
+pixi/lighting/ExploredBrush.ts
