@@ -1,0 +1,8 @@
+# Entradas de Atlas VTT que usa el motor de mapa (rutas relativas a src/app de Atlas).
+# lift_atlas.py copia cada una con todo lo que importa.
+grid/GridSystem.ts
+pixi/RenderScheduler.ts
+pixi/SmoothWheelZoom.ts
+pixi/SmoothDecelerate.ts
+pixi/fitMapRect.ts
+pixi/viewCamera.ts

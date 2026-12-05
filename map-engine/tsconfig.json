@@ -1,0 +1,22 @@
+{
+  // Las mismas opciones estrictas que Atlas VTT, para que su código compile sin tocarlo.
+  "compilerOptions": {
+    "module": "ESNext",
+    "target": "ES2022",
+    "noEmit": true,
+    "moduleResolution": "Bundler",
+    "isolatedModules": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
+    "skipLibCheck": true,
+    "allowSyntheticDefaultImports": true,
+    "forceConsistentCasingInFileNames": true,
+    "jsx": "react-jsx",
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
+}
