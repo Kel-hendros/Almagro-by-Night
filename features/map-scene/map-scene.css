@@ -225,6 +225,11 @@ button.map-scene__menu-row:disabled {
     position: absolute;
 }
 
+/* Las barras del rincón de la derecha quedan una al lado de la otra, como si estuvieran sueltas en él. */
+.map-scene__end {
+    display: contents;
+}
+
 /* Atlas envuelve cada botón de una barra en un elemento que lo ciñe. */
 .map-scene__tool-wrap {
     display: inline-flex;

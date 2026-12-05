@@ -9,6 +9,10 @@
 // propia, su nombre (`look`). Una barra es una lista de grupos. Un grupo es una elección entre varias (`pick` nombra qué
 // se elige, `choices` las opciones), una fila de acciones sueltas (`actions`) o un deslizador
 // (`slider` nombra el valor, entre `min` y `max`).
+//
+// Como en Atlas, una herramienta con modos puede mostrar en la barra el modo en uso: `face` nombra
+// esa elección, y el botón toma el ícono de la opción elegida y su nombre (o su `faceLabel`).
+// `key` es la tecla de Atlas, tal como la escribe en sus carteles.
 (function initMapSceneToolbarCatalog(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
 
@@ -40,13 +44,13 @@
       pick: "memoryAction",
       choices: [
         { value: "reveal", icon: "eye", label: "Revelar", tip: "Marcar una zona como explorada para los jugadores", ready: true },
-        { value: "forget", icon: "eraser", label: "Olvidar", tip: "Hacer que los jugadores olviden una zona", ready: true },
+        { value: "forget", icon: "eye-off", label: "Olvidar", tip: "Hacer que los jugadores olviden una zona", ready: true },
       ],
     },
     {
       pick: "memoryShape",
       choices: [
-        { value: "brush", icon: "paintbrush", label: "Pincel", ready: true },
+        { value: "brush", icon: "brush", label: "Pincel", ready: true },
         { value: "lasso", icon: "lasso", label: "Lazo", ready: true },
         { value: "rectangle", icon: "square", label: "Rectángulo", ready: true },
       ],
@@ -74,7 +78,7 @@
     tools: [
       {
         id: "move",
-        icon: "mouse-pointer-2",
+        icon: "hand",
         label: "Mover/seleccionar",
         key: "V",
         ready: true,
@@ -82,8 +86,8 @@
         menu: [
           {
             rows: [
-              { item: "move.select", icon: "mouse-pointer-2", label: "Mover/seleccionar", key: "V", ready: true },
-              { item: "move.laser", icon: "pointer", label: "Puntero láser" },
+              { item: "move.select", icon: "hand", label: "Mover/seleccionar", key: "V", ready: true },
+              { item: "move.laser", icon: "flashlight", label: "Puntero láser", key: "V" },
             ],
           },
           {
@@ -93,20 +97,22 @@
               { toggle: "move.snap", label: "Ajustar" },
             ],
           },
-          { rows: [{ item: "move.selectAll", icon: "box-select", label: "Seleccionar todo" }] },
+          { rows: [{ item: "move.selectAll", icon: "square-dashed-mouse-pointer", label: "Seleccionar todo", key: "Ctrl/Cmd + A" }] },
         ],
       },
       {
         id: "fog",
         icon: "cloud",
         label: "Herramienta de niebla",
+        key: "F",
+        face: "fogMode",
         ready: true,
         modes: {
           label: "Niebla",
           pick: "fogMode",
           choices: [
-            { value: "fog", icon: "cloud", label: "Niebla", tip: "Mantené Alt para borrar", ready: true },
-            { value: "eraser", icon: "eraser", label: "Borrador", tip: "Mantené Alt para añadir niebla en su lugar", ready: true },
+            { value: "fog", icon: "cloud", label: "Niebla", faceLabel: "Herramienta de niebla", tip: "Mantené Alt para borrar", ready: true },
+            { value: "eraser", icon: "eraser", label: "Borrador", faceLabel: "Borrador de niebla", tip: "Mantené Alt para añadir niebla en su lugar", ready: true },
           ],
         },
         bar: [
@@ -115,9 +121,9 @@
             choices: [
               { value: "brush", icon: "paintbrush", label: "Pincel", ready: true },
               { value: "rectangle", icon: "square", label: "Rectángulo", tip: "Mantené Shift para un cuadrado", ready: true },
-              { value: "polygon", icon: "shapes", label: "Polígono", tip: "Hacé clic en las esquinas. Enter lo cierra", ready: true },
+              { value: "polygon", icon: "pentagon", label: "Polígono", tip: "Hacé clic en las esquinas. Enter lo cierra", ready: true },
               { value: "lasso", icon: "lasso", label: "Lazo", ready: true },
-              { value: "cells", icon: "grid", label: "Casillas", tip: "Arrastrá sobre las casillas de la cuadrícula", ready: true },
+              { value: "cells", icon: "grid-3x3", label: "Casillas", tip: "Arrastrá sobre las casillas de la cuadrícula", ready: true },
               { value: "room", icon: "door-open", label: "Sala", tip: "Hacé clic dentro de los muros para rellenar la sala", ready: true },
             ],
           },
@@ -134,13 +140,15 @@
       {
         id: "draw",
         icon: "pencil",
-        label: "Dibujar",
+        label: "Lápiz",
+        key: "B",
+        face: "drawMode",
         modes: {
           label: "Modos de dibujo",
           pick: "drawMode",
           choices: [
             { value: "pen", icon: "pencil", label: "Lápiz" },
-            { value: "line", icon: "minus", label: "Línea", tip: "Arrastrá para una línea, o haz clic punto a punto" },
+            { value: "line", icon: "slash", label: "Línea", tip: "Arrastrá para una línea, o haz clic punto a punto" },
             { value: "rectangle", icon: "square", label: "Rectángulo" },
             { value: "ellipse", icon: "circle", label: "Elipse" },
             { value: "text", icon: "type", label: "Texto", tip: "Hacé clic y escribe, o arrastrá para fijar un ancho" },
@@ -164,6 +172,8 @@
         id: "measure",
         icon: "ruler",
         label: "Regla",
+        key: "M",
+        face: "measureMode",
         ready: true,
         menuLabel: "Opciones de la herramienta de medición",
         menu: [{ rows: [{ item: "measure.rules", icon: "settings", label: "Reglas de medición…" }] }],
@@ -175,14 +185,14 @@
             { value: "circle", icon: "circle", label: "Círculo", ready: true },
             { value: "cone", icon: "triangle", label: "Cono", ready: true },
             { value: "square", icon: "square", label: "Cuadrado", ready: true },
-            { value: "line", icon: "minus", label: "Línea", ready: true },
+            { value: "line", icon: "slash", label: "Línea", ready: true },
             { value: "ranges", icon: "target", label: "Alcances" },
           ],
         },
         bar: [
           {
             actions: [
-              { id: "measure.keep", icon: "pin", label: "Conservar", tip: "Las mediciones se quedan en el mapa" },
+              { id: "measure.keep", icon: "pin", label: "Conservar", key: "K", tip: "Las mediciones se quedan en el mapa" },
               { id: "measure.players", icon: "eye", label: "Visible para jugadores" },
               { id: "measure.clear", icon: "trash-2", label: "Borrar", tip: "Quita lo que se conserva en este mapa" },
               { id: "measure.look", icon: "palette", label: "Aspecto" },
@@ -194,6 +204,7 @@
         id: "lighting",
         icon: "lightbulb",
         label: "Iluminación",
+        key: "W",
         ready: true,
         menuLabel: "Opciones de iluminación",
         menu: [
@@ -245,23 +256,23 @@
           label: "Modos de iluminación",
           pick: "lightingMode",
           choices: [
-            { value: "rooms", icon: "home", label: "Dibujar salas", ready: true },
-            { value: "draw", icon: "minus", label: "Dibujar muros", key: "W", ready: true },
-            { value: "place-light", icon: "lightbulb", label: "Colocar luces", key: "L", ready: true },
+            { value: "rooms", icon: "house", label: "Dibujar salas", ready: true },
+            { value: "draw", icon: "brick-wall", label: "Dibujar muros", ready: true },
+            { value: "place-light", icon: "lightbulb", label: "Colocar luces", ready: true },
             { value: "light-zone", icon: "sun-moon", label: "Zonas de luz" },
             { value: "level-surface", icon: "arrow-down-to-dot", label: "Aberturas", tip: "Agregá primero una planta a la escena" },
             { value: "explored-memory", icon: "footprints", label: "Zonas exploradas", tip: "Lo que los jugadores ya vieron del mapa. Necesita la iluminación dinámica", ready: true },
           ],
-          switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar", tip: "En salas, las esquinas caen en la cuadrícula (Mayús hace lo contrario). En muros, se pegan al extremo de un muro cercano (Alt hace lo contrario)", ready: true }],
+          switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar", ready: true }],
         },
         bars: {
           rooms: [
             {
               pick: "roomAction",
               choices: [
-                { value: "carve", icon: "hammer", label: "Excavar", tip: "Alt rellena mientras se aprieta", ready: true },
+                { value: "carve", icon: "pickaxe", label: "Excavar", tip: "Alt rellena mientras se aprieta", ready: true },
                 { value: "fill", icon: "paint-bucket", label: "Rellenar", tip: "Alt excava mientras se aprieta", ready: true },
-                { value: "door", icon: "door-open", label: "Puerta", key: "D", ready: true },
+                { value: "door", icon: "door-open", label: "Puerta", ready: true },
               ],
             },
             {
@@ -270,8 +281,8 @@
                 { value: "rectangle", icon: "square", label: "Rectángulo", ready: true },
                 { value: "polygon", icon: "pen-tool", label: "Puntos", ready: true },
                 { value: "lasso", icon: "lasso", label: "Lazo", ready: true },
-                { value: "brush", icon: "paintbrush", label: "Pincel", ready: true },
-                { value: "bucket", icon: "wand-2", label: "Cubo", tip: "Hacé clic o arrastrá dentro de una sala para excavar su suelo hasta los muros dibujados" },
+                { value: "brush", icon: "brush", label: "Pincel", ready: true },
+                { value: "bucket", icon: "droplets", label: "Cubo", tip: "Hacé clic o arrastrá dentro de una sala para excavar su suelo hasta los muros dibujados" },
               ],
             },
             { actions: [{ id: "rooms.more", icon: "more-horizontal", label: "Más", tip: "Tamaño del pincel, radio del cubo, sensibilidad de bordes, estabilización" }] },
@@ -290,7 +301,7 @@
               pick: "lightKind",
               choices: [
                 { value: "candle", icon: "flame", label: "Vela", ready: true },
-                { value: "torch", icon: "flame", label: "Antorcha", ready: true },
+                { value: "torch", icon: "flame-kindling", label: "Antorcha", ready: true },
                 { value: "lantern", icon: "lamp", label: "Linterna", ready: true },
                 { value: "magical", icon: "sparkles", label: "Luz mágica", ready: true },
                 { value: "darkness", icon: "moon", label: "Oscuridad", ready: true },
@@ -307,6 +318,7 @@
         id: "pin",
         icon: "map-pin",
         label: "Herramienta de chincheta de nota",
+        key: "P",
         menuLabel: "Opciones de chincheta",
         menu: [
           {
@@ -318,16 +330,19 @@
           { rows: [{ toggle: "pin.snap", label: "Ajustar" }] },
         ],
       },
-      { id: "dice", icon: "dices", label: "Bandeja de dados" },
-      { id: "loot", icon: "table-2", label: "Tablas aleatorias" },
-      { id: "assets", icon: "folder-open", label: "Gestor de recursos" },
-      { id: "palette", icon: "command", label: "Paleta de comandos" },
+      { id: "dice", icon: "dices", label: "Bandeja de dados", key: "R" },
+      // En Atlas, una moneda dibujada por ellos (CoinIcon); la más parecida de los íconos.
+      { id: "loot", icon: "coins", label: "Tablas aleatorias", key: "L" },
+      { id: "assets", icon: "image", label: "Gestor de recursos", key: "A" },
+      { id: "palette", icon: "command", label: "Paleta de comandos", key: "Space" },
     ],
 
     side: [
-      { id: "undo", icon: "undo-2", label: "Deshacer", key: "Ctrl+Z", ready: true },
-      { id: "redo", icon: "redo-2", label: "Rehacer", key: "Ctrl+Mayús+Z", ready: true },
-      { id: "help", icon: "help-circle", label: "Ayuda" },
+      { id: "undo", icon: "undo-2", label: "Deshacer", key: "Ctrl/Cmd + Z", ready: true },
+      { id: "redo", icon: "redo-2", label: "Rehacer", key: "Ctrl/Cmd + Shift + Z", ready: true },
     ],
+
+    // Las barras propias del rincón de abajo a la derecha: la de la chuleta de teclas queda en la punta.
+    end: [{ id: "help", icon: "circle-help", label: "Chuleta", key: "?" }],
   };
 })(window);

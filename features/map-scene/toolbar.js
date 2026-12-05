@@ -16,6 +16,7 @@
   /**
    * @param host.main   la barra principal (`.atlas-main-toolbar`)
    * @param host.side   donde van deshacer y rehacer, a la izquierda de la barra
+   * @param host.end    donde van las barras del rincón de la derecha (la chuleta de teclas)
    * @param host.sub    donde van las barras de la herramienta elegida, encima de la barra
    * @param host.state  lo elegido: `tool` y una entrada por cada `pick` del catálogo
    * @param host.choose(key, value)  se eligió una herramienta, un modo o una opción
@@ -224,6 +225,20 @@
         bar.append(face.node);
       }
       host.side.replaceChildren(bar);
+
+      for (const action of catalog.end) {
+        const own = node("div", "atlas-vtt-toolbar");
+        const face = faceOf(action, () => host.act(action.id));
+        sides.push({ spec: action, face });
+        own.append(face.node);
+        host.end.append(own);
+      }
+    }
+
+    /** La opción que muestra una herramienta con modos: la elegida, o la primera. */
+    function shownChoice(tool) {
+      const choices = tool.modes.choices;
+      return choices.find((choice) => choice.value === host.state[tool.face]) ?? choices[0];
     }
 
     // --- Las barras de la herramienta elegida ---
@@ -309,7 +324,12 @@
     }
 
     function refresh() {
-      for (const { spec, face } of tools) face.update({ active: spec.id === host.state.tool });
+      for (const { spec, face } of tools) {
+        face.update({ active: spec.id === host.state.tool });
+        if (!spec.face) continue;
+        const choice = shownChoice(spec);
+        face.setFace(choice.icon, choice.faceLabel ?? choice.label);
+      }
       // Una acción conectada puede no tener nada que hacer ahora (nada que deshacer).
       for (const { spec, face } of sides) face.update({ disabled: !spec.ready || host.enabled?.(spec.id) === false });
       viewSwitch.update(host.narratorView());

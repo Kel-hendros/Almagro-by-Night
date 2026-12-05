@@ -6,14 +6,6 @@
   const ENGINE_SRC = "map-engine/dist/abn-map-engine.js";
   const TOKEN_COLORS = [0x8e2b3a, 0x2f5d8a, 0x6b4a8c, 0x4d6b3c, 0x9a6a1f, 0x3c7a78, 0x7a3c5f];
 
-  // Lo que elige cada tecla en la barra.
-  const TOOL_KEYS = {
-    v: { tool: "move" },
-    w: { tool: "lighting", lightingMode: "draw", wallDraw: "point" },
-    d: { tool: "lighting", lightingMode: "rooms", roomAction: "door" },
-    l: { tool: "lighting", lightingMode: "place-light" },
-    escape: { tool: "move" },
-  };
   const TOOL_HINTS = {
     move: "Arrastrá un token para moverlo. Clic en una puerta para abrirla o cerrarla.",
     wall: "Clic pone una esquina y el siguiente el muro; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Clic sobre un muro lo selecciona (Ctrl suma), arrastrá un extremo para moverlo y Suprimir lo borra. Mayús sobre un muro lo parte.",
@@ -152,7 +144,7 @@
       });
       menu.append(group);
     }
-    global.lucide?.createIcons?.();
+    ns.atlasControls.drawIcons();
     menu.classList.remove("hidden");
     // Donde se hizo clic, sin salirse de la ventana.
     const x = Math.max(0, Math.min(position.x, global.innerWidth - menu.offsetWidth - 8));
@@ -436,7 +428,28 @@
       event.preventDefault();
       return;
     }
-    if (TOOL_KEYS[key]) choose(TOOL_KEYS[key]);
+    if (event.altKey || event.shiftKey || event.repeat) return;
+    toolKey(key);
+  }
+
+  /** Las teclas de la barra, las de Atlas (keyboard/mapHotkeys.ts, toolbar/useToolbarHotkeys.ts). */
+  function toolKey(key) {
+    const toolSpec = (id) => ns.toolbarCatalog.tools.find((tool) => tool.id === id);
+    if (key === "escape" || key === "v") choose({ tool: "move" });
+    // Otra vez la tecla de la niebla pasa de añadir a borrar; la de medir, al modo siguiente.
+    else if (key === "f") choose(picked.tool === "fog" ? { fogMode: picked.fogMode === "fog" ? "eraser" : "fog" } : { tool: "fog" });
+    else if (key === "m") {
+      if (picked.tool !== "measure") return choose({ tool: "measure" });
+      const modes = toolSpec("measure").modes.choices.filter((choice) => choice.ready);
+      const at = modes.findIndex((choice) => choice.value === picked.measureMode);
+      choose({ measureMode: modes[(at + 1) % modes.length].value });
+    } else if (key === "w") choose({ tool: "lighting" });
+    // La vista del narrador o la de los jugadores.
+    else if (key === "d" && current?.scene?.role === "narrator") {
+      playerPreview = !playerPreview;
+      current.view.refreshPermissions();
+      toolbar?.refresh();
+    }
   }
 
   function sceneIdFromHash() {
@@ -648,6 +661,7 @@
     toolbar = ns.createToolbar({
       main: el("map-scene-tools"),
       side: el("map-scene-side"),
+      end: el("map-scene-end"),
       sub: el("map-scene-subbar"),
       state: picked,
       choose: (key, value) => choose({ [key]: value }),

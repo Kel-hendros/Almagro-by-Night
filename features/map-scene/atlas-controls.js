@@ -17,15 +17,16 @@
     return node;
   }
 
+  /** Un ícono de Atlas: lo dibuja el motor, con la versión de Lucide que usa Atlas (`drawIcons`). */
   function icon(name, className) {
     const node = element("i", className);
-    node.dataset.lucide = name;
+    node.dataset.atlasIcon = name;
     node.setAttribute("aria-hidden", "true");
     return node;
   }
 
   /** Dibuja los íconos que se hayan puesto en la pantalla desde la última vez. */
-  const drawIcons = () => global.lucide?.createIcons?.();
+  const drawIcons = () => global.ABNMapEngine?.drawAtlasIcons?.();
 
   /**
    * Un deslizador con una punta por valor: con dos, las puntas no se cruzan. Arrastrar o hacer
@@ -364,6 +365,7 @@
     wrap.append(button);
     root.append(wrap);
     const text = { label, shortcut, subtitle };
+    let shownIcon = name;
     tooltip(wrap, () => text);
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-disabled") !== "true") onClick();
@@ -380,6 +382,14 @@
         if (disabled) button.setAttribute("aria-disabled", "true");
         else button.removeAttribute("aria-disabled");
         if (why !== undefined) text.subtitle = why;
+      },
+      /** Lo que muestra: una herramienta con modos muestra el modo en uso, como en Atlas. */
+      setFace(nextIcon, nextLabel) {
+        text.label = nextLabel;
+        button.querySelector(".sr-only").textContent = nextLabel;
+        if (nextIcon === shownIcon) return;
+        shownIcon = nextIcon;
+        button.firstElementChild.replaceWith(icon(nextIcon));
       },
     };
   }

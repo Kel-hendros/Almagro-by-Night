@@ -21,3 +21,4 @@ export {
   type SceneStatus,
 } from './engine/sceneDb';
 export type { FogOperation, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SceneState, SceneStore } from './engine/sceneStore';
+export { drawAtlasIcons } from './ui/icons';
