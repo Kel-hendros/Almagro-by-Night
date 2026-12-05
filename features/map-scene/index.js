@@ -7,7 +7,7 @@
   const TOKEN_COLORS = [0x8e2b3a, 0x2f5d8a, 0x6b4a8c, 0x4d6b3c, 0x9a6a1f, 0x3c7a78, 0x7a3c5f];
 
   const TOOL_HINTS = {
-    move: "Arrastrá un token para moverlo. Clic en una puerta para abrirla o cerrarla.",
+    move: "Arrastrá un token para moverlo, o el mapa vacío para elegir varios (Mayús suma); Suprimir borra lo elegido. Con el botón derecho se corre el mapa. Clic en una puerta para abrirla o cerrarla.",
     wall: "Clic pone una esquina y el siguiente el muro; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Clic sobre un muro lo selecciona (Ctrl suma), arrastrá un extremo para moverlo y Suprimir lo borra. Mayús sobre un muro lo parte.",
     carve: "Arrastrá para excavar una sala en la roca; sobre otra sala, se abre hacia ella. Con Alt, rellena.",
     fill: "Arrastrá para rellenar: los muros de adentro se van y el borde queda cerrado. Con Alt, excava.",
@@ -238,6 +238,8 @@
   function menuValue(id) {
     if (id === "lighting.snap") return picked.lightingMode === "rooms" ? roomSnap : lightingSnap;
     if (id === "move.select") return picked.tool === "move";
+    if (id === "move.lasso") return current?.view.selectionMode === "lasso";
+    if (id === "move.selectMore") return !!current?.view.selectMore;
     if (id === "fog.brushSize") return fogBrush;
     if (id === "memory.brushSize") return memoryBrush;
     const light = lighting();
@@ -257,7 +259,9 @@
   }
 
   function changeMenu(id, value) {
-    if (id === "lighting.snap") {
+    if (id === "move.lasso") current?.view.setSelectionMode(value ? "lasso" : "box");
+    else if (id === "move.selectMore") current?.view.setSelectMore(!!value);
+    else if (id === "lighting.snap") {
       // Como en Atlas, el imán es otro en el modo salas (la cuadrícula) que en los demás (los extremos de los muros).
       if (picked.lightingMode === "rooms") roomSnap = !!value;
       else lightingSnap = !!value;
@@ -280,6 +284,10 @@
 
   function menuAction(id) {
     if (id === "move.select") choose({ tool: "move" });
+    else if (id === "move.selectAll") {
+      choose({ tool: "move" });
+      current?.view.selectAllTokens();
+    }
     else if (id === "fog.coverAll") current?.view.coverAllFog();
     else if (id === "fog.deleteAll") current?.view.clearFog();
     else if (id === "lighting.revealAll") current?.view.revealAllExplored();
@@ -439,7 +447,15 @@
     if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
     const key = event.key.toLowerCase();
     if (event.metaKey || event.ctrlKey) {
-      if (alignment || current.scene?.role !== "narrator" || (key !== "z" && key !== "y")) return;
+      if (alignment || current.scene?.role !== "narrator") return;
+      // Seleccionar todo, como en Atlas: los tokens que se ven.
+      if (key === "a" && !event.shiftKey) {
+        event.preventDefault();
+        if (picked.tool !== "move") choose({ tool: "move" });
+        current.view.selectAllTokens();
+        return;
+      }
+      if (key !== "z" && key !== "y") return;
       event.preventDefault();
       if (key === "y" || event.shiftKey) current.view.redo();
       else current.view.undo();
@@ -452,8 +468,10 @@
     }
     // Escape primero deja lo que se estaba trazando; sin nada a medio hacer, vuelve a mover.
     if (key === "escape" && current.view.cancelTool()) return;
+    // Después suelta lo elegido con la herramienta Mover.
+    if (key === "escape" && picked.tool === "move" && current.view.clearSelection()) return;
     if (key === "enter" && current.view.confirmTool()) return;
-    if ((key === "delete" || key === "backspace") && current.view.deleteSelection()) {
+    if ((key === "delete" || key === "backspace") && current.scene?.role === "narrator" && current.view.deleteSelection()) {
       event.preventDefault();
       return;
     }
@@ -504,6 +522,17 @@
     }
   }
 
+  /** Borra de la escena los tokens elegidos (Supr con la herramienta Mover), para todos. */
+  async function removeTokens(opening, ids) {
+    if (!opening.scene || opening.scene.role !== "narrator") return;
+    const results = await Promise.allSettled(ids.map((id) => opening.scene.removeToken(id)));
+    const failed = results.filter((result) => result.status === "rejected");
+    if (failed.length > 0) {
+      console.error("map-scene: no se pudieron borrar tokens", failed.map((result) => result.reason));
+      setMessage(failed.length === 1 ? "No se pudo borrar un token." : `No se pudieron borrar ${failed.length} tokens.`, true);
+    }
+  }
+
   async function openSceneById(sceneId, mine) {
     const engine = global.ABNMapEngine;
     const canvas = el("map-scene-canvas");
@@ -521,6 +550,7 @@
       onNotice: (text) => setMessage(text),
       onMenu: openContextMenu,
       onLightPanel: (panel) => ns.lightPanel.show(panel),
+      onTokensRemove: (ids) => removeTokens(opening, ids),
     });
     try {
       opening.scene = await engine.openScene({
@@ -575,6 +605,9 @@
       if (state.grid !== previous.grid) showGrid();
     });
     opening.view.onHistoryChange(() => {
+      if (current === opening) toolbar?.refresh();
+    });
+    opening.view.onSelectionChange(() => {
       if (current === opening) toolbar?.refresh();
     });
     setMessage(opening.scene.role === "narrator" ? "Sos el narrador de esta escena." : "Podés mover tu personaje.");

@@ -20,6 +20,9 @@ import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type Sc
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
 import { Weather } from './Weather';
+import { SelectionManager } from '../atlas/pixi/SelectionManager';
+import { picksMore } from '../atlas/annotations/selectMore';
+import { EventEmitter } from '../atlas/utils/typedEmitter';
 
 /** Celdas por lado del mundo vacío de una escena sin imagen. */
 const EMPTY_WORLD_CELLS = { columns: 30, rows: 20 };
@@ -48,6 +51,8 @@ export interface MapViewOptions {
   onMenu?(entries: MapMenuEntry[], position: { x: number; y: number }, closed: () => void): boolean;
   /** El panel de la luz que se configura, para dibujarlo; null cuando ya no hay. Con el mismo de antes, la luz se movió en la pantalla. */
   onLightPanel?(panel: LightPanel | null): void;
+  /** Hay que sacar estos tokens de la escena (se borraron los elegidos): lo hace quien la guarda. */
+  onTokensRemove?(ids: string[]): void;
 }
 
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
@@ -59,6 +64,8 @@ export class MapView {
   /** El panel de la luz que se configura, para quien usa el motor. */
   private lightPanel: LightPanelHost | null = null;
   private weather: Weather | null = null;
+  private selection: SelectionManager | null = null;
+  private canEdit: () => boolean = () => true;
 
   private constructor(
     private readonly app: Application,
@@ -147,6 +154,14 @@ export class MapView {
         lighting.hold(id, null);
         options.onTokenDrop?.(id, x, y);
       },
+      // La selección de Atlas: solo la tiene quien edita la escena.
+      selection: {
+        ids: () => ((options.canEdit?.() ?? true) ? atlas.store.getState().selectedIds : []),
+        set: (ids) => {
+          if (options.canEdit?.() ?? true) atlas.store.getState().setSelection(ids);
+        },
+        more: (event) => picksMore(atlas.store.getState(), event),
+      },
     });
     viewport.addChild(tokens.container);
     const playerView = options.playerView ?? (() => false);
@@ -179,7 +194,9 @@ export class MapView {
     const atlas = createAtlasStore(store, {
       notice: (message) => options.onNotice?.(message),
       menu: (entries, position, closed) => options.onMenu?.(entries, position, closed) ?? false,
+      removeTokens: (ids) => options.onTokensRemove?.(ids),
     });
+
     const tools = new SceneTools({
       app,
       viewport,
@@ -205,6 +222,8 @@ export class MapView {
     const weather = new Weather({ app, viewport, store, map, lightingLayer: lighting.layer });
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
     view.weather = weather;
+    view.canEdit = options.canEdit ?? (() => true);
+    view.syncSelection();
     view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => options.onLightPanel?.(panel) });
     view.fit();
     return view;
@@ -220,8 +239,30 @@ export class MapView {
     this.fit();
   }
 
+  /**
+   * El recuadro y el lazo de la herramienta Mover de Atlas (`SelectionManager`), y lo elegido marcado
+   * en el mapa: los tiene quien edita la escena. Un jugador no elige ni borra tokens.
+   */
+  private syncSelection(): void {
+    const wanted = this.canEdit();
+    if (wanted === !!this.selection) return;
+    if (!wanted) {
+      this.atlas.store.getState().clearSelection();
+      this.selection?.destroy();
+      this.selection = null;
+      return;
+    }
+    const selection = new SelectionManager(this.viewport, () => this.tokens.containers(), this.atlas.store, new EventEmitter());
+    selection.setTokenFinder({
+      hitTestTokens: (x, y) => this.tokens.hitTest(x, y),
+      tokensNear: () => Object.keys(this.store.getState().tokens),
+    });
+    this.selection = selection;
+  }
+
   /** Vuelve a leer quién puede mover cada token (cambió el rol de quien mira). */
   refreshPermissions(): void {
+    this.syncSelection();
     this.tokens.refreshPermissions();
     this.tools.refresh();
     this.lighting.refresh();
@@ -325,9 +366,17 @@ export class MapView {
     return getHistoryStore(this.store)?.subscribe(listener) ?? (() => undefined);
   }
 
-  /** Suprimir: borra las paredes y las luces seleccionadas. Devuelve si había algo. */
+  /**
+   * Suprimir: borra las paredes y las luces seleccionadas, o, con la herramienta Mover, los tokens
+   * elegidos (`deleteSelected` de Atlas). Devuelve si había algo.
+   */
   deleteSelection(): boolean {
-    return this.tools.deleteSelection();
+    if (this.tools.deleteSelection()) return true;
+    if (this.tools.tool !== 'move') return false;
+    const { selectedIds, removeObjects } = this.atlas.store.getState();
+    if (selectedIds.length === 0) return false;
+    removeObjects([...selectedIds]);
+    return true;
   }
 
   /** Enter: cierra lo que la herramienta tenía a medio trazar. Devuelve si había algo. */
@@ -381,6 +430,50 @@ export class MapView {
     this.scheduler.requestRender();
   }
 
+  /** Los tokens elegidos con la herramienta Mover (`selectedIds` de Atlas). */
+  get selectedTokens(): readonly string[] {
+    return this.atlas.store.getState().selectedIds;
+  }
+
+  /** Avisa cuando cambia lo elegido, el modo de elegir o "Seleccionar más"; devuelve cómo dejar de avisar. */
+  onSelectionChange(listener: () => void): () => void {
+    return this.atlas.store.subscribe((state, before) => {
+      if (state.selectedIds !== before.selectedIds || state.selectionMode !== before.selectionMode || state.selectMore !== before.selectMore) listener();
+    });
+  }
+
+  /** Elige todos los tokens que se ven, como "Seleccionar todo" de Atlas (`selectAllTokens`). */
+  selectAllTokens(): void {
+    const ids = Object.entries(this.tokens.containers()).filter(([, root]) => root.visible).map(([id]) => id);
+    if (ids.length > 0) this.atlas.store.getState().setSelection(ids);
+  }
+
+  /** Escape: suelta lo elegido. Devuelve si había algo. */
+  clearSelection(): boolean {
+    const state = this.atlas.store.getState();
+    if (state.selectedIds.length === 0) return false;
+    state.clearSelection();
+    return true;
+  }
+
+  /** Con qué elige el recuadro de la herramienta Mover: un rectángulo (`box`) o un lazo. */
+  get selectionMode(): 'box' | 'lasso' {
+    return this.atlas.store.getState().selectionMode;
+  }
+
+  setSelectionMode(mode: 'box' | 'lasso'): void {
+    this.atlas.store.getState().setSelectionMode(mode);
+  }
+
+  /** "Seleccionar más": cada clic o recuadro suma a lo elegido en vez de reemplazarlo. */
+  get selectMore(): boolean {
+    return this.atlas.store.getState().selectMore;
+  }
+
+  setSelectMore(on: boolean): void {
+    this.atlas.store.getState().setSelectMore(on);
+  }
+
   /** Encuadra el mapa entero. */
   fit(): void {
     if (this.map.worldRect) fitMapRect(this.viewport, this.map.worldRect);
@@ -409,6 +502,7 @@ export class MapView {
     this.endGridAlignment();
     this.lightPanel?.destroy();
     this.weather?.destroy();
+    this.selection?.destroy();
     this.tools.destroy();
     this.measuring.destroy();
     this.atlas.destroy();

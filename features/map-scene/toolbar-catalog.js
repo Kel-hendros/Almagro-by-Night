@@ -97,12 +97,12 @@
           },
           {
             rows: [
-              { toggle: "move.lasso", label: "Selección con lazo" },
-              { toggle: "move.selectMore", label: "Seleccionar más" },
+              { toggle: "move.lasso", label: "Selección con lazo", ready: true },
+              { toggle: "move.selectMore", label: "Seleccionar más", ready: true },
               { toggle: "move.snap", label: "Ajustar" },
             ],
           },
-          { rows: [{ item: "move.selectAll", icon: "square-dashed-mouse-pointer", label: "Seleccionar todo", key: "Ctrl/Cmd + A" }] },
+          { rows: [{ item: "move.selectAll", icon: "square-dashed-mouse-pointer", label: "Seleccionar todo", key: "Ctrl/Cmd + A", ready: true }] },
         ],
       },
       {

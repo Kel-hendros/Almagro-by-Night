@@ -3,6 +3,7 @@ import type { Viewport } from 'pixi-viewport';
 import type { GridSystem } from '../atlas/grid/GridSystem';
 import type { ArtHold } from '../atlas/pixi/token-renderer/art/artHold';
 import { SpriteFactory } from '../atlas/pixi/token-renderer/SpriteFactory';
+import { tokenBounds } from '../atlas/pixi/token-renderer/tokenSizing';
 import { getTokenRingOuterDiameter } from '../atlas/pixi/token-renderer/tokenRingMetrics';
 import type { TokenGroupContainer } from '../atlas/pixi/token-renderer/types';
 import { loadAsset, unloadAsset } from '../atlas/pixi/utils/assetLifecycle';
@@ -31,7 +32,36 @@ export interface TokenLayerDeps {
   onDrag(id: string, x: number, y: number): void;
   /** El token se soltó acá y quedó en `x`, `y`. */
   onDrop(id: string, x: number, y: number): void;
+  /**
+   * La selección de Atlas (`selectedIds`), cuando quien mira puede elegir tokens: un clic elige,
+   * Mayús o "Seleccionar más" (`more`) suma o saca, y arrastrar uno elegido lleva a todo el grupo.
+   */
+  selection?: TokenSelection;
 }
+
+export interface TokenSelection {
+  ids(): readonly string[];
+  set(ids: string[]): void;
+  /** Si un clic suma a lo elegido en vez de reemplazarlo (`picksMore` de Atlas). */
+  more(event: FederatedPointerEvent): boolean;
+}
+
+/** Un arrastre de tokens con el puntero, como lo lleva Atlas (`InteractionController`). */
+interface Drag {
+  /** El token apretado: es el que sigue el puntero. */
+  id: string;
+  grabX: number;
+  grabY: number;
+  /** Los que se llevan juntos, y dónde estaba cada uno al empezar. */
+  starts: Map<string, { x: number; y: number }>;
+  moved: boolean;
+  /** Un clic en el lugar elige el token, o lo saca de lo elegido. */
+  selectsOnRelease: boolean;
+  deselectsOnRelease: boolean;
+}
+
+/** Cuánto (en píxeles de la pantalla) tiene que correrse el puntero para que el clic sea un arrastre. */
+const DRAG_THRESHOLD_PX = 3;
 
 interface TokenView {
   root: Container;
@@ -81,7 +111,7 @@ export class TokenLayer {
   readonly container = new Container({ label: 'tokenContainer' });
   private readonly views = new Map<string, TokenView>();
   private readonly unsubscribe: () => void;
-  private dragging: { id: string; grabX: number; grabY: number } | null = null;
+  private dragging: Drag | null = null;
   /** Tokens que otro está arrastrando: siguen su puntero y no la posición guardada. */
   private readonly remoteDrags = new Set<string>();
   private readonly factory: SpriteFactory;
@@ -109,7 +139,7 @@ export class TokenLayer {
   /** Otro está arrastrando el token `id` y va por `x`, `y`. */
   showRemoteDrag(id: string, x: number, y: number): void {
     const view = this.views.get(id);
-    if (!view || this.dragging?.id === id) return;
+    if (!view || this.dragging?.starts.has(id)) return;
     this.remoteDrags.add(id);
     view.target = { x, y };
   }
@@ -132,6 +162,23 @@ export class TokenLayer {
     this.hidden = ids;
     for (const [id, view] of this.views) view.root.visible = !ids.has(id);
     this.deps.requestRender();
+  }
+
+  /** El dibujo de cada token, por id: lo que la selección de Atlas mira y enmarca. */
+  containers(): Record<string, Container> {
+    return Object.fromEntries([...this.views].map(([id, view]) => [id, view.root]));
+  }
+
+  /** El token dibujado en `x`, `y` (el de más arriba), o null. */
+  hitTest(x: number, y: number): string | null {
+    const cell = this.deps.store.getState().grid.size;
+    const views = [...this.views.values()].sort((a, b) => this.container.getChildIndex(b.root) - this.container.getChildIndex(a.root));
+    for (const view of views) {
+      if (!view.root.visible) continue;
+      const { radius } = tokenBounds({ x: view.root.x, y: view.root.y, size: view.drawn.size }, cell);
+      if (Math.hypot(x - view.root.x, y - view.root.y) <= radius) return view.drawn.id;
+    }
+    return null;
   }
 
   /** Vuelve a leer `canMove` para cada token. */
@@ -173,7 +220,7 @@ export class TokenLayer {
         && view.drawn.color === token.color && view.drawn.imageUrl === token.imageUrl && view.drawnGridSize === gridSize;
       if (!sameLook) this.draw(view, token, gridSize);
       view.drawn = token;
-      if (!this.remoteDrags.has(token.id) && this.dragging?.id !== token.id) view.target = { x: token.x, y: token.y };
+      if (!this.remoteDrags.has(token.id) && !this.dragging?.starts.has(token.id)) view.target = { x: token.x, y: token.y };
     }
   }
 
@@ -260,43 +307,95 @@ export class TokenLayer {
     event.stopPropagation();
     this.deps.viewport.plugins.pause('drag');
     const world = this.deps.viewport.toWorld(event.global);
-    this.dragging = { id, grabX: world.x - view.root.x, grabY: world.y - view.root.y };
-    this.remoteDrags.delete(id);
+    // Qué se lleva y qué pasa con lo elegido, como en Atlas (`prepareInteraction`).
+    const selection = this.deps.selection;
+    const selected = selection?.ids() ?? [];
+    const isSelected = selected.includes(id);
+    const more = !!selection?.more(event);
+    const leaves = more && isSelected;
+    let ids: string[];
+    let selectsOnRelease = false;
+    if (leaves) ids = [...selected];
+    else if (more) {
+      ids = [...selected, id];
+      selection?.set(ids);
+    } else if (isSelected && selected.length > 1) ids = [...selected];
+    else {
+      ids = [id];
+      selectsOnRelease = !!selection && !isSelected;
+    }
+    const starts = new Map<string, { x: number; y: number }>();
+    for (const each of ids) {
+      const other = this.views.get(each);
+      if (other && this.deps.canMove(other.drawn)) starts.set(each, { x: other.root.x, y: other.root.y });
+    }
+    this.dragging = {
+      id, grabX: world.x - view.root.x, grabY: world.y - view.root.y, starts, moved: false, selectsOnRelease, deselectsOnRelease: leaves,
+    };
+    for (const each of starts.keys()) this.remoteDrags.delete(each);
     view.root.cursor = 'grabbing';
-    // El que se lleva va por encima de los demás.
-    this.container.addChild(view.root);
+    // Los que se llevan van por encima de los demás.
+    for (const each of starts.keys()) this.container.addChild(this.views.get(each)!.root);
   }
 
   private moveDrag(id: string, event: FederatedPointerEvent): void {
-    if (this.dragging?.id !== id) return;
+    const drag = this.dragging;
+    if (drag?.id !== id) return;
     const view = this.views.get(id);
-    if (!view) return;
+    const start = drag.starts.get(id);
+    if (!view || !start) return;
     const world = this.deps.viewport.toWorld(event.global);
-    const x = world.x - this.dragging.grabX;
-    const y = world.y - this.dragging.grabY;
-    view.root.position.set(x, y);
-    view.target = { x, y };
-    this.deps.onDrag(id, x, y);
+    const x = world.x - drag.grabX;
+    const y = world.y - drag.grabY;
+    if (!drag.moved) {
+      const scale = this.deps.viewport.scale.x || 1;
+      if (Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
+      drag.moved = true;
+    }
+    const dx = x - start.x;
+    const dy = y - start.y;
+    for (const [each, from] of drag.starts) {
+      const other = this.views.get(each);
+      if (!other) continue;
+      other.root.position.set(from.x + dx, from.y + dy);
+      other.target = { x: from.x + dx, y: from.y + dy };
+      this.deps.onDrag(each, from.x + dx, from.y + dy);
+    }
   }
 
   private endDrag(id: string): void {
-    if (this.dragging?.id !== id) return;
+    const drag = this.dragging;
+    if (drag?.id !== id) return;
     this.dragging = null;
     this.deps.viewport.plugins.resume('drag');
     const view = this.views.get(id);
-    if (!view) return;
-    view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';
-    const snapped = this.deps.snap({ x: view.root.x, y: view.root.y }, view.drawn.size);
-    view.target = snapped;
-    this.deps.store.getState().moveToken(id, snapped.x, snapped.y);
-    this.deps.onDrop(id, snapped.x, snapped.y);
+    if (view) view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';
+    if (!drag.moved) {
+      // Un clic: elige el token, o lo saca de lo elegido (Atlas, al soltar).
+      const selection = this.deps.selection;
+      if (drag.selectsOnRelease) selection?.set([id]);
+      else if (drag.deselectsOnRelease) selection?.set(selection.ids().filter((each) => each !== id));
+      for (const [each, from] of drag.starts) {
+        const other = this.views.get(each);
+        if (other) other.target = { ...from };
+      }
+      return;
+    }
+    for (const each of drag.starts.keys()) {
+      const other = this.views.get(each);
+      if (!other) continue;
+      const snapped = this.deps.snap({ x: other.root.x, y: other.root.y }, other.drawn.size);
+      other.target = snapped;
+      this.deps.store.getState().moveToken(each, snapped.x, snapped.y);
+      this.deps.onDrop(each, snapped.x, snapped.y);
+    }
   }
 
   /** Cada cuadro, los tokens que no están en su lugar se acercan a él. */
   private readonly follow = (ticker: Ticker): void => {
     const share = 1 - Math.exp(-ticker.deltaMS / FOLLOW_TIME_CONSTANT_MS);
     for (const [id, view] of this.views) {
-      if (this.dragging?.id === id) continue;
+      if (this.dragging?.moved && this.dragging.starts.has(id)) continue;
       const dx = view.target.x - view.root.x;
       const dy = view.target.y - view.root.y;
       if (dx === 0 && dy === 0) continue;

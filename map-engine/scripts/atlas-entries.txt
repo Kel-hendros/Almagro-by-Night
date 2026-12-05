@@ -90,3 +90,7 @@ i18n/locales/es/index.ts
 # Clima de la escena: nieve, lluvia, brasas, arena, nubes, niebla
 pixi/weather/viewWeather.ts
 lighting/sceneWeather.ts
+
+# Selección de la herramienta Mover: recuadro, lazo, seleccionar más y todo
+pixi/SelectionManager.ts
+pixi/input/MouseDrag.ts

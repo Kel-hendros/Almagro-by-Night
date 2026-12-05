@@ -22,6 +22,7 @@ import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
 import { t, type MessageKey } from '../atlas/i18n';
 import { setContextMenuHost, type ContextMenuEntry } from '../atlas/react/root/ContextMenuContext';
 import { setNoticeHost } from '../atlas/ui/notice';
+import type { TokenEntity } from '../atlas/types';
 import { timeAfterAll, type MapLight, type SceneGrid, type SceneState, type SceneStore } from './sceneStore';
 import { fromSegment, segmentsOf } from './wallSegments';
 
@@ -129,14 +130,35 @@ export function lightSourcesOf(lights: SceneState['lights']): Record<string, Lig
 }
 
 /** Lo que Atlas tiene en una escena y nosotros no le damos (todavía): vacío, siempre el mismo. */
-const NONE = { tokens: {}, pins: {}, texts: {}, drawings: {}, audios: {} } as const;
+const NONE = { pins: {}, texts: {}, drawings: {}, audios: {} } as const;
+
+const tokenRecords = new WeakMap<SceneState['tokens'], Record<string, TokenEntity>>();
+
+/**
+ * Los tokens de la escena como los lee Atlas (`Token`): dónde están, su tamaño y su retrato.
+ * El mismo objeto mientras no cambien. Los dibuja nuestra capa de tokens, no Atlas: acá
+ * están para lo que Atlas hace con ellos sin dibujarlos (elegirlos con un recuadro o un lazo).
+ */
+export function tokensOf(tokens: SceneState['tokens']): Record<string, TokenEntity> {
+  let record = tokenRecords.get(tokens);
+  if (!record) {
+    record = Object.fromEntries(Object.values(tokens).map((token) => [token.id, {
+      kind: 'token', id: token.id, x: token.x, y: token.y, size: token.size, imagePath: token.imageUrl ?? '',
+    } satisfies TokenEntity]));
+    tokenRecords.set(tokens, record);
+  }
+  return record;
+}
 
 function objectsOf(state: SceneState, before?: AtlasObjects): AtlasObjects {
   const walls = segmentsOf(state.walls);
   const lights = lightSourcesOf(state.lights);
+  const tokens = tokensOf(state.tokens);
   // La niebla de la escena ya son las operaciones de Atlas, tal cual.
   const { fog } = state;
-  return before && before.walls === walls && before.lights === lights && before.fog === fog ? before : { ...NONE, walls, lights, fog };
+  return before && before.walls === walls && before.lights === lights && before.fog === fog && before.tokens === tokens
+    ? before
+    : { ...NONE, tokens, walls, lights, fog };
 }
 
 /** `changes` sobre `object`, como escribe Atlas (`patchObjectIn`): un campo dado como `undefined` se quita. */
@@ -197,6 +219,8 @@ export interface AtlasHost {
   notice(message: string): void;
   /** Un menú en un punto de la pantalla; `closed` se llama cuando se cierra, como sea. Devuelve si lo abrió. */
   menu(entries: MapMenuEntry[], position: { x: number; y: number }, closed: () => void): boolean;
+  /** Saca tokens de la escena: lo hace quien la guarda, que los borra para todos. */
+  removeTokens(ids: string[]): void;
 }
 
 export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore {
@@ -233,6 +257,11 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     exploredBrush: DEFAULT_EXPLORED_BRUSH,
     toolSwitches: DEFAULT_TOOL_SWITCHES,
     lightPopover: null,
+    selectedIds: [],
+    selectionMode: 'box',
+    isDragging: false,
+    selectMore: false,
+    heldTokens: {},
 
     addObject: (kind, data) => {
       const id = crypto.randomUUID();
@@ -255,6 +284,11 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       const walls = ids.filter((id) => state.walls[id]);
       if (walls.length > 0) state.editWalls(walls, []);
       for (const id of ids) if (state.lights[id]) scene.getState().removeLight(id);
+      const tokens = ids.filter((id) => state.tokens[id]);
+      if (tokens.length > 0) host.removeTokens(tokens);
+      // Lo que se sacó deja de estar elegido, como en Atlas.
+      const gone = new Set(ids);
+      if (get().selectedIds.some((id) => gone.has(id))) set({ selectedIds: get().selectedIds.filter((id) => !gone.has(id)) });
     },
     editWalls: (remove, add) => {
       const state = scene.getState();
@@ -308,6 +342,21 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     closeLightPopover: () => {
       if (get().lightPopover !== null) set({ lightPopover: null });
     },
+    setSelectionMode: (selectionMode) => set({ selectionMode }),
+    setSelection: (selectedIds) => set({ selectedIds }),
+    clearSelection: () => {
+      if (get().selectedIds.length > 0) set({ selectedIds: [] });
+    },
+    setSelectMore: (selectMore) => set({ selectMore }),
+    setHeldTokens: (heldTokens) => set({ heldTokens }),
+    // Las usa el giro de un grupo de Atlas, que acá no se ofrece: los tokens todavía no giran.
+    setTokenPositions: (positions) => {
+      for (const { id, x, y } of positions) scene.getState().moveToken(id, x, y);
+    },
+    dropTokens: (positions) => {
+      for (const { id, x, y } of positions) scene.getState().moveToken(id, x, y);
+      if (Object.keys(get().heldTokens).length > 0) set({ heldTokens: {} });
+    },
   })));
   // Los gestos de Atlas abren y cierran sus pasos de deshacer en el historial de la escena.
   store.temporal = (scene as SceneStore & { temporal?: StoreApi<HistoryState> }).temporal!;
@@ -318,8 +367,10 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     const grid = atlasGrid(state.grid);
     // El panel de una luz que ya no está se cierra, como en Atlas.
     const lightPopover = shown.lightPopover !== null && !objects.lights[shown.lightPopover] ? null : shown.lightPopover;
-    if (objects === shown.objects && grid === shown.grid && state.lighting === shown.lighting && lightPopover === shown.lightPopover) return;
-    store.setState({ objects, grid, lighting: state.lighting, lightPopover });
+    // Lo elegido que ya no está en la escena (otro lo borró) deja de estar elegido.
+    const selectedIds = shown.selectedIds.every((id) => objects.tokens[id]) ? shown.selectedIds : shown.selectedIds.filter((id) => objects.tokens[id]);
+    if (objects === shown.objects && grid === shown.grid && state.lighting === shown.lighting && lightPopover === shown.lightPopover && selectedIds === shown.selectedIds) return;
+    store.setState({ objects, grid, lighting: state.lighting, lightPopover, selectedIds });
   });
 
   const measurement = (): MeasurementSettings => resolveMeasurementSettings(undefined, store.getState().grid);

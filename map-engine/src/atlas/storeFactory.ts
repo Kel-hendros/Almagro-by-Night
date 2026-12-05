@@ -17,6 +17,8 @@ import type { HistoryState } from './stores/history';
 import type { RoomsSlice } from './stores/roomsSlice';
 import type { ViewState } from './types/viewState';
 import type { WallInput } from './types/wallTypes';
+import type { TokenPlace } from './stores/tokenStacking';
+import type { ArtFloors } from './levels/levelSurfaces';
 
 /** Lo que nuestro motor le muestra a las piezas de Atlas de su estado (`engine/atlasStore.ts` lo arma). */
 type ShownState = Pick<
@@ -27,6 +29,10 @@ type ShownState = Pick<
   | 'isMapLoading' | 'isGMView' | 'isPlayerView'
   // De la pantalla: la herramienta en uso y lo que eligió en ella
   | 'activeTool' | 'lightingTool' | 'fogTool' | 'exploredBrush' | 'toolSwitches' | 'lightPopover'
+  // La selección de la herramienta Mover: qué está elegido, con recuadro o lazo, y si se arrastra algo
+  | 'selectedIds' | 'selectionMode' | 'isDragging' | 'selectMore' | 'heldTokens'
+  // Los pisos de la escena: acá hay uno solo, y nunca se dice
+  | 'levels'
 >
   // El piso que se mira: acá hay uno solo, y nunca se dice cuál
   & Pick<LevelView, 'viewedLevel'>
@@ -45,6 +51,13 @@ interface ShownActions {
   setDoorLocked(id: string, locked: boolean): void;
   openLightPopover(lightId: string): void;
   closeLightPopover(): void;
+  setSelectionMode(mode: ViewState['selectionMode']): void;
+  setSelection(ids: string[]): void;
+  clearSelection(): void;
+  setSelectMore(on: boolean): void;
+  setHeldTokens(held: ViewState['heldTokens']): void;
+  setTokenPositions(positions: Array<{ id: string; x: number; y: number }>): void;
+  dropTokens(positions: readonly TokenPlace[], art?: ArtFloors): void;
 }
 
 /** Las acciones de Atlas sobre la niebla (`FogSlice`) que nuestro motor sabe hacer. */

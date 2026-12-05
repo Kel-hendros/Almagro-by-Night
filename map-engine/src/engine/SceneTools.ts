@@ -1,3 +1,4 @@
+import { MouseDrag } from '../atlas/pixi/input/MouseDrag';
 import type { Application, Container, FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import type { FogShape } from '../atlas/fog/fogToolChoices';
@@ -216,14 +217,29 @@ export class SceneTools {
     atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'move' ? 'move' : 'wall');
     this.deps.setMeasuring(tool === 'measure');
     const editing = tool !== 'move';
-    this.deps.viewport.drag({ mouseButtons: editing ? 'middle-right' : 'all' });
+    this.applyPan();
     this.deps.setTokensInteractive(!editing);
     this.deps.app.canvas.style.cursor = editing ? 'crosshair' : '';
     this.syncLayers();
   }
 
+  /**
+   * Con qué botón se desplaza el mapa. Como en Atlas, el narrador lo hace con el derecho
+   * (`MouseDrag`): el izquierdo es de la herramienta, y con Mover dibuja el recuadro que elige
+   * tokens. Un jugador, con cualquiera.
+   */
+  private applyPan(): void {
+    const buttons = this.current !== 'move' ? 'middle-right' : this.deps.canEdit() ? 'right' : 'all';
+    if (buttons === this.panButtons) return;
+    this.panButtons = buttons;
+    this.deps.viewport.plugins.add('drag', new MouseDrag(this.deps.viewport, { mouseButtons: buttons, pressDrag: true }));
+  }
+
+  private panButtons: string | null = null;
+
   /** Cambió quién mira o qué puede hacer. */
   refresh(): void {
+    this.applyPan();
     this.syncLayers();
     for (const listener of this.audienceListeners) listener();
   }
