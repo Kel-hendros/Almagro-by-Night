@@ -19,6 +19,7 @@ import { createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasSto
 import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
+import { Weather } from './Weather';
 
 /** Celdas por lado del mundo vacío de una escena sin imagen. */
 const EMPTY_WORLD_CELLS = { columns: 30, rows: 20 };
@@ -57,6 +58,7 @@ export class MapView {
 
   /** El panel de la luz que se configura, para quien usa el motor. */
   private lightPanel: LightPanelHost | null = null;
+  private weather: Weather | null = null;
 
   private constructor(
     private readonly app: Application,
@@ -200,7 +202,9 @@ export class MapView {
       tools.mapChanged();
     });
 
+    const weather = new Weather({ app, viewport, store, map, lightingLayer: lighting.layer });
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
+    view.weather = weather;
     view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => options.onLightPanel?.(panel) });
     view.fit();
     return view;
@@ -404,6 +408,7 @@ export class MapView {
     this.resizeObserver.disconnect();
     this.endGridAlignment();
     this.lightPanel?.destroy();
+    this.weather?.destroy();
     this.tools.destroy();
     this.measuring.destroy();
     this.atlas.destroy();

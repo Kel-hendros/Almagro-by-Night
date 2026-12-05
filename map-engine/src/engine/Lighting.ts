@@ -1,4 +1,4 @@
-import { Matrix, type Application, type Texture } from 'pixi.js';
+import { Matrix, type Application, type Container, type Texture } from 'pixi.js';
 import type { ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { ExploredMemory } from '../atlas/pixi/lighting/ExploredMemory';
 import { exploredShapes, type ExploredShapes } from '../atlas/vision/exploredShapes';
@@ -118,6 +118,11 @@ export class Lighting {
     deps.app.ticker.add(this.tick);
   }
 
+  /** La capa donde se dibuja la iluminación: lo que va debajo o encima de ella se pone contra esta. */
+  get layer(): Container {
+    return this.engine.layer;
+  }
+
   /** El motor no puede iluminar en este equipo: el mapa se ve sin luces. */
   get failed(): boolean {
     return this.engine.failed;
@@ -222,6 +227,7 @@ export class Lighting {
       sightRadius: cellSize * 0.5,
       cellSize,
       ambient: state.lighting.ambient,
+      ...(state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
       exploredMemory: true,
     });
   }

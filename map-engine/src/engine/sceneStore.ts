@@ -3,6 +3,7 @@ import type { GridType } from '../atlas/grid/GridSystem';
 import { withHistory } from '../atlas/stores/history';
 import { isFogArea } from '../atlas/fog/fogAreas';
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
+import type { SceneWeather } from '../atlas/lighting/sceneWeather';
 
 export type { FogOperation, FogOperationInput };
 
@@ -88,6 +89,8 @@ export interface SceneLight {
   enabled: boolean;
   /** Luz sin fuente: 0 es oscuridad total, 1 es pleno día. */
   ambient: number;
+  /** El color de esa luz (`#rrggbb`); sin él, blanca. */
+  ambientColor?: string;
 }
 
 export interface SceneGrid {
@@ -108,6 +111,8 @@ export interface SceneState {
   walls: Record<string, MapWall>;
   lights: Record<string, MapLight>;
   lighting: SceneLight;
+  /** El clima de la escena (`SceneWeather` de Atlas), o null si no hay. Se guarda con la escena y no se deshace. */
+  weather: SceneWeather | null;
   /**
    * La niebla que pinta el narrador, como la guarda Atlas: trazos que tapan o destapan, en el orden
    * de su `timestamp`. Lo tapado es lo que queda de aplicarlos uno tras otro.
@@ -125,9 +130,10 @@ export interface SceneState {
   isMapLoading: boolean;
   setExploredMask(mask: string | null, level?: string | null): void;
   setExploredEdits(count: number): void;
-  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lighting?: SceneLight; fog?: FogOperation[] }): void;
+  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
   setGrid(grid: SceneGrid): void;
   setLighting(lighting: SceneLight): void;
+  setWeather(weather: SceneWeather | null): void;
   putWall(wall: MapWall): void;
   removeWall(id: string): void;
   /** Una edición entera de los muros, de una vez: saca los de `remove` y pone los de `add`. */
@@ -192,6 +198,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     walls: {},
     lights: {},
     lighting: { enabled: false, ambient: 0.1 },
+    weather: null,
     fog: {},
     exploredMask: null,
     exploredEdits: 0,
@@ -201,12 +208,14 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     setExploredEdits: (exploredEdits) => set({ exploredEdits }),
     setGrid: (next) => set({ grid: next }),
     setLighting: (lighting) => set({ lighting }),
+    setWeather: (weather) => set({ weather }),
     replaceScene: (scene) => set((state) => ({
       grid: scene.grid,
       tokens: byId(scene.tokens),
       walls: scene.walls ? byId(scene.walls) : state.walls,
       lights: scene.lights ? byId(scene.lights) : state.lights,
       lighting: scene.lighting ?? state.lighting,
+      weather: scene.weather !== undefined ? scene.weather : state.weather,
       fog: scene.fog ? byId(scene.fog) : state.fog,
     })),
     putWall: (wall) => set((state) => ({ walls: { ...state.walls, [wall.id]: wall } })),

@@ -22,3 +22,5 @@ export {
 } from './engine/sceneDb';
 export type { FogOperation, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SceneState, SceneStore } from './engine/sceneStore';
 export { drawAtlasIcons } from './ui/icons';
+export { WEATHER_START } from './atlas/lighting/sceneWeather';
+export type { SceneWeather, WeatherKind } from './atlas/lighting/sceneWeather';

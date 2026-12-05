@@ -228,6 +228,8 @@
     applyTool();
   }
 
+  const WEATHER_ROWS = ["lighting.windDirection", "lighting.windSpeed", "lighting.weatherDensity"];
+
   function lighting() {
     return current?.view.store.getState().lighting;
   }
@@ -243,6 +245,14 @@
     if (id === "lighting.dynamic") return light.enabled;
     if (id === "lighting.ambient") return Math.round(light.ambient * 100);
     if (id === "lighting.timeOfDay") return Object.keys(TIMES_OF_DAY).find((time) => TIMES_OF_DAY[time] === light.ambient) ?? null;
+    if (id === "lighting.ambientColour") return light.ambientColor ?? "#ffffff";
+    // Sin clima, los deslizadores muestran lo que tendría uno nuevo (`WEATHER_START` de Atlas).
+    const weather = current.view.store.getState().weather;
+    const shown = weather ?? global.ABNMapEngine.WEATHER_START;
+    if (id === "lighting.weather") return weather?.kind ?? "none";
+    if (id === "lighting.windDirection") return Math.round(shown.direction / 5) * 5;
+    if (id === "lighting.windSpeed") return Math.round(shown.speed * 100);
+    if (id === "lighting.weatherDensity") return Math.round(shown.density * 100);
     return null;
   }
 
@@ -261,6 +271,11 @@
     } else if (id === "lighting.dynamic") changeLighting({ enabled: value });
     else if (id === "lighting.ambient") changeLighting({ ambient: value / 100 });
     else if (id === "lighting.timeOfDay") changeLighting({ ambient: TIMES_OF_DAY[value] });
+    else if (id === "lighting.ambientColour") changeLighting({ ambientColor: value });
+    else if (id === "lighting.weather") changeWeather(value === "none" ? null : { kind: value });
+    else if (id === "lighting.windDirection") changeWeather({ direction: value });
+    else if (id === "lighting.windSpeed") changeWeather({ speed: value / 100 });
+    else if (id === "lighting.weatherDensity") changeWeather({ density: value / 100 });
   }
 
   function menuAction(id) {
@@ -278,6 +293,8 @@
     if (id === "redo") return !!history?.redo;
     if (id === "fog.deleteAll") return !!current?.view.hasFog;
     if (id === "lighting.revealAll") return !!lighting()?.enabled;
+    // Como en Atlas, sin clima sus deslizadores quedan en su lugar, apagados.
+    if (WEATHER_ROWS.includes(id)) return !!current?.view.store.getState().weather;
     return true;
   }
 
@@ -403,6 +420,18 @@
     if (!current) return;
     const state = current.view.store.getState();
     state.setLighting({ ...state.lighting, ...changes });
+  }
+
+  /**
+   * Cambia el clima de la escena, como `SceneWeatherSection` de Atlas: elegir un tipo lo pone con
+   * el viento y la densidad que tenía (o los de uno nuevo); `null` lo saca. Sin clima, el viento no cambia nada.
+   */
+  function changeWeather(changes) {
+    if (!current) return;
+    const state = current.view.store.getState();
+    if (changes === null) state.setWeather(null);
+    else if (changes.kind) state.setWeather({ ...global.ABNMapEngine.WEATHER_START, ...state.weather, ...changes });
+    else if (state.weather) state.setWeather({ ...state.weather, ...changes });
   }
 
   function onKey(event) {
@@ -540,7 +569,7 @@
       if (current !== opening) return;
       // Prender o apagar la iluminación cambia si las zonas exploradas se pueden editar.
       if (state.lighting.enabled !== previous.lighting.enabled) applyTool();
-      else if (state.lighting !== previous.lighting) toolbar?.refresh();
+      else if (state.lighting !== previous.lighting || state.weather !== previous.weather) toolbar?.refresh();
       // "Eliminar toda la niebla" solo tiene qué hacer si hay niebla.
       if ((Object.keys(state.fog).length > 0) !== (Object.keys(previous.fog).length > 0)) toolbar?.refresh();
       if (state.grid !== previous.grid) showGrid();

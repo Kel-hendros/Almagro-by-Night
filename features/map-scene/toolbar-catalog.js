@@ -16,6 +16,11 @@
 (function initMapSceneToolbarCatalog(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
 
+  // Hacia dónde sopla el viento: los grados y la flecha más cercana, de arriba del mapa en el
+  // sentido del reloj (`windText` de Atlas, SceneWeatherSection.tsx).
+  const ARROWS = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
+  const windText = (degrees) => `${degrees}° ${ARROWS[Math.round(degrees / 45) % 8]}`;
+
   // Lo que tiene todo dibujo, primero en la barra de cada modo; después, lo propio del modo.
   const DRAW_TOOLS = {
     color: { icon: "palette", label: "Color" },
@@ -223,7 +228,7 @@
                 ],
               },
               // Con el color de la luz ambiental al lado, como en Atlas.
-              { slider: "lighting.ambient", label: "Luz ambiental", min: 0, max: 100, unit: "%", ready: true, colour: { id: "lighting.ambientColour", label: "Color ambiental" } },
+              { slider: "lighting.ambient", label: "Luz ambiental", min: 0, max: 100, unit: "%", ready: true, colour: { id: "lighting.ambientColour", label: "Color ambiental", ready: true } },
             ],
           },
           {
@@ -241,7 +246,16 @@
                   { value: "clouds", icon: "cloud", label: "Nubes" },
                   { value: "mist", icon: "cloud-fog", label: "Niebla" },
                 ],
+                ready: true,
               },
+              {
+                group: "atlas-scene-weather__wind",
+                rows: [
+                  { slider: "lighting.windDirection", label: "Dirección del viento", min: 0, max: 355, step: 5, format: windText, ready: true },
+                  { slider: "lighting.windSpeed", label: "Velocidad del viento", min: 0, max: 100, unit: "%", ready: true },
+                ],
+              },
+              { slider: "lighting.weatherDensity", label: "Densidad", min: 0, max: 100, unit: "%", ready: true },
             ],
           },
           {

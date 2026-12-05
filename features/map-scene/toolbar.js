@@ -101,8 +101,10 @@
       const shown = node("span", "atlas-dropdown-slider-row__value");
       head.append(label, shown);
       const show = (value) => {
-        shown.textContent = `${value}${row.unit ?? "px"}`;
-        control.update({ values: [value], min: row.min, max: row.max, step: 1, disabled: !row.ready, labels: [row.label] });
+        const off = !row.ready || host.enabled?.(id) === false;
+        shown.textContent = row.format ? row.format(value) : `${value}${row.unit ?? "px"}`;
+        control.update({ values: [value], min: row.min, max: row.max, step: row.step ?? 1, disabled: off, labels: [row.label] });
+        line.classList.toggle("atlas-dropdown-slider-row--disabled", off);
       };
       const control = ui.slider({
         onPress: () => (dragging = true),
@@ -116,7 +118,6 @@
         },
       });
       line.append(head, control.node);
-      line.classList.toggle("atlas-dropdown-slider-row--disabled", !row.ready);
       const update = () => show(host.value(id) ?? row.min);
       if (!row.colour) return { node: line, update };
       // El deslizador y, a su lado, el color de lo que regula (la luz ambiental).
@@ -144,7 +145,15 @@
       return { node: control.node, update: () => control.update(host.value(id), !row.ready) };
     }
 
-    const menuRow = (row) => (row.item ? itemRow(row) : row.toggle ? toggleRow(row) : row.slider ? sliderRow(row) : segmentedRow(row));
+    /** Filas que van juntas, una al lado de la otra (el viento: su dirección y su velocidad). */
+    function groupRow(row) {
+      const holder = node("div", row.group);
+      const inner = row.rows.map(menuRow);
+      holder.append(...inner.map((part) => part.node));
+      return { node: holder, update: () => inner.forEach((part) => part.update()) };
+    }
+
+    const menuRow = (row) => (row.group ? groupRow(row) : row.item ? itemRow(row) : row.toggle ? toggleRow(row) : row.slider ? sliderRow(row) : segmentedRow(row));
 
     function toggleMenu(tool, holder, trigger) {
       const wasOpen = openMenu?.tool === tool;
