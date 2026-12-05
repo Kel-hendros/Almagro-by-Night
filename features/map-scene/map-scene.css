@@ -181,7 +181,17 @@ button.map-scene__menu-row:disabled {
 .map-scene__atlas-layer {
     position: fixed;
     inset: 0;
-    z-index: 25;
+    /* El nivel de los paneles del mapa en Atlas ($z-atlas-map-panel): sobre la fila de la barra
+       (100), que pasa por encima solo mientras tiene un menú abierto. */
+    z-index: 200;
+    pointer-events: none;
+}
+
+/* Los carteles de los botones van sobre todo lo del mapa, como en Atlas. */
+.map-scene__tip-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 300;
     pointer-events: none;
 }
 

@@ -315,7 +315,7 @@
   }
 
   function showTooltip(target, text) {
-    const layer = document.querySelector(".map-scene__atlas-layer");
+    const layer = document.querySelector(".map-scene__tip-layer");
     if (!layer || !target.isConnected || !text.label) return;
     const place = element("div", "map-scene__tip");
     const content = element("div", "tooltip-content");
