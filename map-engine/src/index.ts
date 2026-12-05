@@ -6,6 +6,7 @@ export type { SceneTool } from './engine/SceneTools';
 export type { RoomChoice } from './engine/RoomTool';
 export type { FogChoice } from './engine/FogTool';
 export type { MemoryChoice } from './engine/MemoryTool';
+export type { MeasureMode } from './engine/Measuring';
 export type { AlignmentWay, GridAlignment, GridAlignmentState } from './engine/GridAlignment';
 export {
   openScene,

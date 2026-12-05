@@ -16,7 +16,7 @@ import type { MapLight, MapWall, SceneStore } from './sceneStore';
 import { segmentsOf } from './wallSegments';
 
 /** Lo que hace el puntero sobre el mapa. */
-export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'fog' | 'memory';
+export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'fog' | 'memory' | 'measure';
 
 /** Distancia en píxeles de pantalla dentro de la cual el puntero toma una luz, una pared o una puerta. */
 const GRAB_PX = 12;
@@ -58,6 +58,10 @@ export interface SceneToolsDeps {
   playerView(): boolean;
   /** Un clic de la niebla por sala cayó donde los muros no cierran ninguna. */
   onRoomOpen(): void;
+  /** La regla toma el puntero o lo deja (lo suyo lo escucha ella misma, como en Atlas). */
+  setMeasuring(on: boolean): void;
+  /** Escape con la regla: deja la medición en curso. Devuelve si había una. */
+  cancelMeasuring(): boolean;
   /** Aplica un trazo a lo explorado. Devuelve si cambió algo. */
   editExplored(edit: ExploredEdit): boolean;
   /** Cambió lo seleccionado: quien dibuja las paredes y las luces lo resalta. */
@@ -202,9 +206,10 @@ export class SceneTools {
     this.rooms.setActive(tool === 'room');
     this.fog.setActive(tool === 'fog');
     this.memory.setActive(tool === 'memory');
+    this.deps.setMeasuring(tool === 'measure');
     if (this.drag?.moved) endHistoryTransaction(this.deps.store);
     this.drag = null;
-    if (tool === 'move' || tool === 'room' || tool === 'fog' || tool === 'memory') this.clearSelection();
+    if (tool === 'move' || tool === 'room' || tool === 'fog' || tool === 'memory' || tool === 'measure') this.clearSelection();
     const editing = tool !== 'move';
     this.deps.viewport.drag({ mouseButtons: editing ? 'middle-right' : 'all' });
     this.deps.setTokensInteractive(!editing);
@@ -242,7 +247,7 @@ export class SceneTools {
   /** Escape: deja la cadena o la sala que se está trazando. Devuelve si había algo que dejar. */
   cancel(): boolean {
     this.releaseLight();
-    if (this.rooms.cancel() || this.fog.cancel() || this.memory.cancel()) return true;
+    if (this.rooms.cancel() || this.fog.cancel() || this.memory.cancel() || this.deps.cancelMeasuring()) return true;
     if (!this.wallTool.isCurrentlyDrawing() && this.hasSelection) {
       this.clearSelection();
       return true;
@@ -446,7 +451,7 @@ export class SceneTools {
   }
 
   private readonly onDown = (event: FederatedPointerEvent): void => {
-    if (event.button !== 0 || this.current === 'move') return;
+    if (event.button !== 0 || this.current === 'move' || this.current === 'measure') return;
     const state = this.deps.store.getState();
     const point = this.world(event);
     if (this.current === 'room') {
@@ -506,6 +511,7 @@ export class SceneTools {
   };
 
   private readonly onMove = (event: FederatedPointerEvent): void => {
+    if (this.current === 'measure') return;
     if (this.current === 'fog') {
       this.fog.pointerMove(this.world(event), event.global, event);
       return;
@@ -553,6 +559,7 @@ export class SceneTools {
   }
 
   private readonly onUp = (event: FederatedPointerEvent): void => {
+    if (this.current === 'measure') return;
     if (this.current === 'fog') {
       this.fog.pointerUp();
       return;

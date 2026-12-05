@@ -77,7 +77,8 @@ function heldArt(texture: Texture): ArtHold {
 
 /** Dibuja los tokens de la escena y deja arrastrarlos. */
 export class TokenLayer {
-  readonly container = new Container();
+  /** Con el nombre que le da Atlas: las áreas medidas se ponen justo debajo (`placeUnderTokens`). */
+  readonly container = new Container({ label: 'tokenContainer' });
   private readonly views = new Map<string, TokenView>();
   private readonly unsubscribe: () => void;
   private dragging: { id: string; grabX: number; grabY: number } | null = null;

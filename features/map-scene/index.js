@@ -29,6 +29,8 @@
     fogSquare: " Con Mayús, un cuadrado.",
     reveal: "Pintá para marcar esa parte del mapa como ya explorada: los jugadores la ven apagada, como algo que recuerdan.",
     forget: "Pintá para que los jugadores olviden esa parte del mapa: vuelve a quedar sin explorar.",
+    ruler: "Arrastrá para medir de un punto a otro. Con clics, punto a punto: Espacio suma una esquina, Enter termina, Retroceso quita la última. Con Alt, sin ajustar a la cuadrícula.",
+    area: "Arrastrá desde el origen para medir el área: se corta en los muros y cuenta los tokens que alcanza. Con Alt, sin ajustar a la cuadrícula.",
     memoryNeeded: "Las zonas exploradas necesitan la iluminación dinámica: prendela en el menú de Iluminación.",
   };
   const ROOM_OPEN_MESSAGE = "Ahí los muros no cierran ninguna sala.";
@@ -95,6 +97,7 @@
   function engineTool() {
     if (picked.tool === "move") return "move";
     if (picked.tool === "fog") return "fog";
+    if (picked.tool === "measure") return picked.measureMode === "ranges" ? null : "measure";
     if (picked.tool !== "lighting") return null;
     if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
     if (picked.lightingMode === "rooms") return picked.roomAction === "door" || picked.roomShape !== "bucket" ? "room" : null;
@@ -112,6 +115,7 @@
     if (tool === "room") current.view.setRoomChoice({ action: picked.roomAction, shape: picked.roomShape, snap: roomSnap });
     if (tool === "fog") current.view.setFogChoice(fogChoice());
     if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
+    if (tool === "measure") current.view.setMeasureMode(picked.measureMode);
     current.view.setTool(tool || "move");
     toolbar?.refresh();
     let hint = PENDING_HINT;
@@ -120,6 +124,7 @@
       const extra = { polygon: TOOL_HINTS.points, room: TOOL_HINTS.fogRoom, cells: TOOL_HINTS.fogCells, rectangle: TOOL_HINTS.fogSquare };
       hint = TOOL_HINTS[picked.fogMode] + (extra[picked.fogShape] || "");
     } else if (tool === "memory") hint = TOOL_HINTS[picked.memoryAction];
+    else if (tool === "measure") hint = picked.measureMode === "ruler" ? TOOL_HINTS.ruler : TOOL_HINTS.area;
     else if (tool) hint = TOOL_HINTS[tool];
     else if (picked.tool === "lighting" && picked.lightingMode === "explored-memory") hint = TOOL_HINTS.memoryNeeded;
     el("map-scene-hint").textContent = current.scene?.role === "narrator" ? hint : "";

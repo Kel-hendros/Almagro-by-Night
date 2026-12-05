@@ -19,6 +19,7 @@ import type { MemoryChoice } from './MemoryTool';
 import type { RoomChoice } from './RoomTool';
 import { SceneTools, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
+import { Measuring, type MeasureMode } from './Measuring';
 
 /** Celdas por lado del mundo vacío de una escena sin imagen. */
 const EMPTY_WORLD_CELLS = { columns: 30, rows: 20 };
@@ -59,6 +60,7 @@ export class MapView {
     private readonly lighting: Lighting,
     private readonly fog: FogLayer,
     private readonly tools: SceneTools,
+    private readonly measuring: Measuring,
     store: SceneStore,
     container: HTMLElement,
   ) {
@@ -163,6 +165,15 @@ export class MapView {
       lighting.refresh();
       fog.refresh();
     });
+    // Las mediciones van sobre la iluminación; los cuerpos de las áreas, debajo de los tokens.
+    const measuring = new Measuring({
+      viewport,
+      store,
+      grid,
+      bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
+      playerView,
+      requestRender: () => scheduler.requestRender(),
+    });
     const tools = new SceneTools({
       app,
       viewport,
@@ -176,13 +187,15 @@ export class MapView {
       playerView,
       onRoomOpen: () => options.onRoomOpen?.(),
       editExplored: (edit) => lighting.editExplored(edit),
+      setMeasuring: (on) => measuring.setActive(on),
+      cancelMeasuring: () => measuring.cancel(),
     });
     viewport.addChild(tools.fog.view);
     // La roca oscurecida del modo salas va debajo de las paredes.
     viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(walls.container));
     map.onChange(() => tools.rooms.refresh());
 
-    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, fog, tools, store, container);
+    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, fog, tools, measuring, store, container);
     view.fit();
     return view;
   }
@@ -203,6 +216,7 @@ export class MapView {
     this.walls.refresh();
     this.lighting.refresh();
     this.fog.refresh();
+    this.measuring.refresh();
   }
 
   /** La herramienta que usa el puntero sobre el mapa. */
@@ -227,6 +241,11 @@ export class MapView {
   /** Qué hace la herramienta de niebla (tapar o destapar), con qué forma y con qué tamaño de pincel. */
   setFogChoice(choice: FogChoice): void {
     this.tools.setFogChoice(choice);
+  }
+
+  /** Con qué forma mide la regla: `ruler`, `circle`, `cone`, `square` o `line`. */
+  setMeasureMode(mode: MeasureMode): void {
+    this.measuring.setMode(mode);
   }
 
   /** Qué hace el modo de zonas exploradas (revelar u olvidar), con qué forma y con qué tamaño de pincel. */
@@ -375,6 +394,7 @@ export class MapView {
     this.resizeObserver.disconnect();
     this.endGridAlignment();
     this.tools.destroy();
+    this.measuring.destroy();
     this.lighting.destroy();
     this.fog.destroy();
     this.walls.destroy();

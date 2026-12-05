@@ -59,3 +59,11 @@ pixi/lighting/ExploredMemory.ts
 pixi/lighting/ExploredOverlay.ts
 vision/lightReaches.ts
 vision/exploredShapes.ts
+
+# Regla y formas de medir: la entrada, la medición en curso y su dibujo
+pixi/measure/MeasureLayer.ts
+pixi/measure/LiveMeasuring.ts
+pixi/measure/MeasureInput.ts
+pixi/measure/MeasuredScene.ts
+pixi/measurePartsVisibility.ts
+pixi/measure/measurements.ts
