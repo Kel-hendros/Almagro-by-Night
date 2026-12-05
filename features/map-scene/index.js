@@ -1,0 +1,279 @@
+// Pantalla del mapa de encuentros nuevo. El mapa en sí lo dibuja y sincroniza el motor
+// (map-engine/, expuesto como window.ABNMapEngine); acá está solo lo que lo rodea:
+// elegir escena, crearla, cambiarle el estado y sumar tokens.
+(function initMapSceneFeature(global) {
+  const ns = (global.ABNMapScene = global.ABNMapScene || {});
+  const ENGINE_SRC = "map-engine/dist/abn-map-engine.js";
+  const TOKEN_COLORS = [0x8e2b3a, 0x2f5d8a, 0x6b4a8c, 0x4d6b3c, 0x9a6a1f, 0x3c7a78, 0x7a3c5f];
+
+  /** Lo que está abierto: la vista del motor y su conexión con la escena guardada. */
+  let current = null;
+  /** Cada init pisa al anterior: lo que llega tarde de uno viejo se descarta. */
+  let generation = 0;
+
+  const el = (id) => document.getElementById(id);
+
+  function loadEngine() {
+    if (global.ABNMapEngine) return Promise.resolve();
+    if (!ns.enginePromise) {
+      ns.enginePromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = ENGINE_SRC;
+        script.onload = resolve;
+        script.onerror = () => {
+          ns.enginePromise = null;
+          reject(new Error("map-engine no cargó"));
+        };
+        document.head.appendChild(script);
+      });
+    }
+    return ns.enginePromise;
+  }
+
+  function setMessage(text, isError) {
+    const message = el("map-scene-message");
+    if (!message) return;
+    message.textContent = text || "";
+    message.classList.toggle("map-scene__message--error", !!isError);
+  }
+
+  function showEmpty(text) {
+    el("map-scene-empty").textContent = text;
+    el("map-scene-empty").classList.remove("hidden");
+    el("map-scene-canvas").classList.add("hidden");
+    el("map-scene-status").classList.add("hidden");
+  }
+
+  function sceneIdFromHash() {
+    const query = global.location.hash.split("?")[1] || "";
+    return new URLSearchParams(query).get("id");
+  }
+
+  function goToScene(sceneId) {
+    global.location.hash = `map-scene?id=${encodeURIComponent(sceneId)}`;
+  }
+
+  async function closeCurrent() {
+    const open = current;
+    current = null;
+    if (!open) return;
+    try {
+      await open.scene?.close();
+    } finally {
+      open.view.destroy();
+    }
+  }
+
+  async function openSceneById(sceneId, mine) {
+    const engine = global.ABNMapEngine;
+    const canvas = el("map-scene-canvas");
+    el("map-scene-empty").classList.add("hidden");
+    canvas.classList.remove("hidden");
+
+    const opening = { view: null, scene: null };
+    opening.view = await engine.MapView.create({
+      container: canvas,
+      canMove: (token) => !!opening.scene && opening.scene.canMove(token),
+      onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
+      onTokenDrop: (id, x, y) => opening.scene?.dropToken(id, x, y),
+    });
+    try {
+      opening.scene = await engine.openScene({
+        client: global.supabase,
+        sceneId,
+        view: opening.view,
+        onError: (message, error) => {
+          console.warn("map-scene:", message, error);
+          setMessage(message, true);
+        },
+        onSceneChange: (scene) => {
+          el("map-scene-status").value = scene.status;
+        },
+        onClosed: () => {
+          void closeCurrent();
+          showEmpty("La escena ya no está en juego.");
+        },
+      });
+    } catch (error) {
+      opening.view.destroy();
+      if (mine !== generation) return;
+      if (error instanceof engine.SceneUnavailableError) showEmpty("Esta escena no está disponible.");
+      else {
+        console.error("map-scene: no se pudo abrir la escena", error);
+        showEmpty("No se pudo abrir la escena.");
+      }
+      return;
+    }
+    if (mine !== generation) {
+      await opening.scene.close();
+      opening.view.destroy();
+      return;
+    }
+    current = opening;
+    opening.view.refreshPermissions();
+
+    const status = el("map-scene-status");
+    status.value = opening.scene.scene.status;
+    status.classList.toggle("hidden", opening.scene.role !== "narrator");
+    setMessage(opening.scene.role === "narrator" ? "Sos el narrador de esta escena." : "Podés mover tu personaje.");
+  }
+
+  async function createScene(chronicleId, name) {
+    const { data, error } = await global.supabase
+      .from("map_scenes")
+      .insert({ chronicle_id: chronicleId, name })
+      .select("id")
+      .single();
+    if (error) {
+      console.error("map-scene: no se pudo crear la escena", error);
+      setMessage("No se pudo crear la escena.", true);
+      return;
+    }
+    goToScene(data.id);
+  }
+
+  /** Centro de la primera celda sin token, yendo hacia la derecha desde el centro de lo que se ve. */
+  function freeSpot(taken) {
+    const state = current.view.store.getState();
+    const used = taken || new Set(Object.values(state.tokens).map((token) => `${token.x}|${token.y}`));
+    const spot = current.view.snappedCenter(1);
+    while (used.has(`${spot.x}|${spot.y}`)) spot.x += state.grid.size;
+    used.add(`${spot.x}|${spot.y}`);
+    return { spot, used };
+  }
+
+  async function addNpc(name) {
+    if (!current?.scene) return;
+    const count = Object.keys(current.view.store.getState().tokens).length;
+    try {
+      await current.scene.addToken({
+        name,
+        ...freeSpot().spot,
+        color: TOKEN_COLORS[count % TOKEN_COLORS.length],
+      });
+      setMessage(`${name} está en el mapa.`);
+    } catch (error) {
+      console.error("map-scene: no se pudo agregar el token", error);
+      setMessage("No se pudo agregar el token.", true);
+    }
+  }
+
+  async function addChronicleCharacters(chronicleId) {
+    if (!current?.scene) return;
+    const { data, error } = await global.supabase
+      .from("chronicle_characters")
+      .select("character:character_sheets(id, name, avatar_url)")
+      .eq("chronicle_id", chronicleId);
+    if (error) {
+      console.error("map-scene: no se pudieron leer los personajes", error);
+      setMessage("No se pudieron leer los personajes de la crónica.", true);
+      return;
+    }
+    const state = current.view.store.getState();
+    const onMap = new Set(Object.values(state.tokens).map((token) => token.characterSheetId).filter(Boolean));
+    const missing = (data || []).map((row) => row.character).filter((sheet) => sheet && !onMap.has(sheet.id));
+    if (!missing.length) {
+      setMessage("Todos los personajes ya están en el mapa.");
+      return;
+    }
+    let used;
+    try {
+      for (const [index, sheet] of missing.entries()) {
+        const free = freeSpot(used);
+        used = free.used;
+        await current.scene.addToken({
+          name: sheet.name,
+          ...free.spot,
+          color: TOKEN_COLORS[index % TOKEN_COLORS.length],
+          imageUrl: sheet.avatar_url,
+          characterSheetId: sheet.id,
+        });
+      }
+      setMessage(missing.length === 1 ? "Se sumó 1 personaje." : `Se sumaron ${missing.length} personajes.`);
+    } catch (error) {
+      console.error("map-scene: no se pudieron sumar los personajes", error);
+      setMessage("No se pudieron sumar todos los personajes.", true);
+    }
+  }
+
+  function bindControls(chronicleId) {
+    el("map-scene-select").addEventListener("change", (event) => goToScene(event.target.value));
+    el("map-scene-status").addEventListener("change", async (event) => {
+      if (!current?.scene) return;
+      try {
+        await current.scene.updateScene({ status: event.target.value });
+        setMessage("Estado guardado.");
+      } catch (error) {
+        console.error("map-scene: no se pudo cambiar el estado", error);
+        event.target.value = current.scene.scene.status;
+        setMessage("No se pudo cambiar el estado.", true);
+      }
+    });
+    el("map-scene-new-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = el("map-scene-new-name").value.trim();
+      if (name) void createScene(chronicleId, name);
+    });
+    el("map-scene-token-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const input = el("map-scene-token-name");
+      const name = input.value.trim();
+      if (!name) return;
+      input.value = "";
+      void addNpc(name);
+    });
+    el("map-scene-add-characters").addEventListener("click", () => void addChronicleCharacters(chronicleId));
+  }
+
+  ns.init = async function init() {
+    const mine = ++generation;
+    await closeCurrent();
+    setMessage("");
+
+    const chronicleId = localStorage.getItem("currentChronicleId");
+    if (!chronicleId) {
+      showEmpty("Elegí una crónica para ver sus escenas.");
+      return;
+    }
+    try {
+      await loadEngine();
+    } catch (error) {
+      console.error("map-scene:", error);
+      showEmpty("No se pudo cargar el mapa.");
+      return;
+    }
+
+    const [narrator, scenes] = await Promise.all([
+      global.supabase.rpc("is_narrator_or_chronicle_owner", { p_chronicle_id: chronicleId }),
+      global.supabase.from("map_scenes").select("id, name, status").eq("chronicle_id", chronicleId).order("created_at"),
+    ]);
+    if (mine !== generation || !el("map-scene-select")) return;
+    if (scenes.error) {
+      console.error("map-scene: no se pudieron leer las escenas", scenes.error);
+      showEmpty("No se pudieron leer las escenas.");
+      return;
+    }
+
+    const isNarrator = narrator.data === true;
+    el("map-scene-narrator-tools").classList.toggle("hidden", !isNarrator);
+    bindControls(chronicleId);
+
+    const select = el("map-scene-select");
+    select.replaceChildren(...scenes.data.map((scene) => new Option(scene.name, scene.id)));
+    select.classList.toggle("hidden", scenes.data.length === 0);
+
+    const wanted = sceneIdFromHash();
+    const scene = scenes.data.find((candidate) => candidate.id === wanted) || scenes.data[0];
+    if (!scene) {
+      showEmpty(isNarrator ? "Todavía no hay escenas. Creá la primera." : "No hay ninguna escena en juego.");
+      return;
+    }
+    select.value = scene.id;
+    await openSceneById(scene.id, mine);
+  };
+
+  ns.destroy = async function destroy() {
+    generation++;
+    await closeCurrent();
+  };
+})(window);

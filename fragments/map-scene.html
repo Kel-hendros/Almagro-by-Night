@@ -1,0 +1,37 @@
+<link rel="stylesheet" href="features/map-scene/map-scene.css">
+
+<div class="map-scene">
+    <header class="map-scene__bar">
+        <div class="map-scene__group">
+            <select id="map-scene-select" class="map-scene__select" aria-label="Escena"></select>
+            <select id="map-scene-status" class="map-scene__select hidden" aria-label="Estado de la escena">
+                <option value="wip">En diseño</option>
+                <option value="ready">Lista</option>
+                <option value="in_game">En juego</option>
+                <option value="archived">Archivada</option>
+            </select>
+        </div>
+
+        <div id="map-scene-narrator-tools" class="map-scene__group hidden">
+            <form id="map-scene-new-form" class="map-scene__form">
+                <input id="map-scene-new-name" class="map-scene__input" type="text" maxlength="80" placeholder="Nombre de la escena nueva" required>
+                <button type="submit" class="btn btn--secondary">Crear escena</button>
+            </form>
+            <form id="map-scene-token-form" class="map-scene__form">
+                <input id="map-scene-token-name" class="map-scene__input" type="text" maxlength="60" placeholder="Nombre del PNJ" required>
+                <button type="submit" class="btn btn--secondary">Agregar PNJ</button>
+            </form>
+            <button id="map-scene-add-characters" type="button" class="btn btn--secondary">Sumar personajes de la crónica</button>
+        </div>
+
+        <span id="map-scene-message" class="map-scene__message" role="status"></span>
+    </header>
+
+    <div id="map-scene-empty" class="map-scene__empty hidden"></div>
+    <div id="map-scene-canvas" class="map-scene__canvas"></div>
+</div>
+
+<script src="features/map-scene/index.js"></script>
+<script>
+    if (window.ABNMapScene) window.ABNMapScene.init();
+</script>

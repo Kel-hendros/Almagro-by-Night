@@ -1,6 +1,6 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
-import type { MapView } from './MapView';
-import type { MapToken } from './sceneStore';
+import type { MapView } from '../engine/MapView';
+import type { MapToken, SceneGrid } from '../engine/sceneStore';
 
 /** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
 const DRAG_SEND_INTERVAL_MS = 33;
@@ -8,7 +8,7 @@ const DRAG_SEND_INTERVAL_MS = 33;
 const HELLO_TIMEOUT_MS = 900;
 
 type DragMessage = { id: string; x: number; y: number };
-type SceneMessage = { gridSize: number; tokens: MapToken[] };
+type SceneMessage = { grid: SceneGrid; tokens: MapToken[] };
 
 export interface SceneSync {
   /** Avisar que el token `id` se arrastra por `x`, `y`. */
@@ -30,10 +30,9 @@ export interface SceneSyncOptions {
 }
 
 /**
- * Une una vista a los demás que miran la misma escena, por un canal de difusión de Supabase
- * Realtime. Los arrastres viajan en vivo; quien entra pide la escena a los que ya están.
- *
- * Nada de esto se guarda en la base: la escena vive mientras alguien la tenga abierta.
+ * Sala de la página de prueba: une una vista a las demás pestañas por un canal público de
+ * Supabase Realtime, sin iniciar sesión y sin guardar nada. Quien entra pide la escena a los que
+ * ya están. La app usa `openScene` (engine/sceneDb.ts), que guarda y comprueba permisos.
  */
 export function connectScene(options: SceneSyncOptions): SceneSync {
   const { client, view, sceneId } = options;
@@ -78,8 +77,8 @@ export function connectScene(options: SceneSyncOptions): SceneSync {
     .on('broadcast', { event: 'hello' }, () => {
       // Solo contesta quien ya tiene la escena.
       if (!ready) return;
-      const { gridSize, tokens } = store.getState();
-      send('scene', { gridSize, tokens: Object.values(tokens) } satisfies SceneMessage);
+      const { grid, tokens } = store.getState();
+      send('scene', { grid, tokens: Object.values(tokens) } satisfies SceneMessage);
     })
     .on('broadcast', { event: 'scene' }, ({ payload }) => {
       if (ready) return;

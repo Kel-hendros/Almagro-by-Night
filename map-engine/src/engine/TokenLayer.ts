@@ -66,6 +66,11 @@ export class TokenLayer {
     if (view && token) view.target = { x: token.x, y: token.y };
   }
 
+  /** Vuelve a leer `canMove` para cada token. */
+  refreshPermissions(): void {
+    for (const view of this.views.values()) view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';
+  }
+
   destroy(): void {
     this.unsubscribe();
     this.deps.ticker.remove(this.follow);
@@ -74,7 +79,8 @@ export class TokenLayer {
   }
 
   private sync(): void {
-    const { tokens, gridSize } = this.deps.store.getState();
+    const { tokens, grid } = this.deps.store.getState();
+    const gridSize = grid.size;
     for (const [id, view] of this.views) {
       if (id in tokens) continue;
       view.root.destroy({ children: true });
@@ -161,7 +167,7 @@ export class TokenLayer {
     this.deps.viewport.plugins.resume('drag');
     const view = this.views.get(id);
     if (!view) return;
-    view.root.cursor = 'grab';
+    view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';
     const snapped = this.deps.snap({ x: view.root.x, y: view.root.y }, view.drawn.size);
     view.target = snapped;
     this.deps.store.getState().moveToken(id, snapped.x, snapped.y);

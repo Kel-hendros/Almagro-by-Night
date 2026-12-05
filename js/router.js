@@ -136,6 +136,7 @@ function setActiveSidebarItem(baseHash) {
     "card-creator-local": "menu-tools",
     "active-encounter": "menu-tools",
     "temporal-codex": "menu-tools",
+    "map-scene": "menu-tools",
     dashboard: "menu-dashboard",
   };
 
@@ -410,6 +411,7 @@ const routes = {
   "resource-manager": "fragments/resource-manager.html",
   "active-encounter": "fragments/active-encounter.html",
   "temporal-codex": "fragments/temporal-codex.html",
+  "map-scene": "fragments/map-scene.html",
   dashboard: "fragments/dashboard.html",
 };
 
@@ -548,6 +550,14 @@ async function loadRoute(force = false) {
       await window.ActiveEncounterFeature?.destroy?.();
     } catch (error) {
       console.warn("Router: active-encounter destroy error", error);
+    }
+  }
+
+  if (previousBaseHash === "map-scene") {
+    try {
+      await window.ABNMapScene?.destroy?.();
+    } catch (error) {
+      console.warn("Router: map-scene destroy error", error);
     }
   }
 

@@ -7,7 +7,9 @@
  *   ?nav=trackpad   dos dedos desplazan, el pellizco hace zoom
  */
 import { createClient } from '@supabase/supabase-js';
-import { connectScene, MapView, type MapToken, type SceneSync } from '../index';
+import { MapView, type MapToken } from '../index';
+import { squareGrid } from '../engine/sceneStore';
+import { connectScene, type SceneSync } from './demoRoom';
 
 // La URL y la clave pública del proyecto, las mismas de js/supabase.js.
 const SUPABASE_URL = 'https://queitmvjucbjoeodsgqk.supabase.co';
@@ -52,7 +54,7 @@ sync = connectScene({
   view,
   onStatus: (state) => { status.textContent = `sala "${sceneId}" · ${state}`; },
   onReady: (receivedScene) => {
-    if (!receivedScene) view.store.getState().replaceScene({ gridSize, tokens: seedTokens() });
+    if (!receivedScene) view.store.getState().replaceScene({ grid: squareGrid(gridSize), tokens: seedTokens() });
     status.textContent = `sala "${sceneId}" · ${receivedScene ? 'escena recibida de otra pestaña' : 'primera pestaña: escena creada'}`;
   },
 });

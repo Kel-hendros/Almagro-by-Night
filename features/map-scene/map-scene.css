@@ -1,0 +1,68 @@
+/* Pantalla del mapa de encuentros nuevo (motor: map-engine). */
+
+.map-scene {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    color: var(--theme-text-primary);
+    background: var(--theme-bg-primary);
+}
+
+.map-scene__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    background: var(--theme-bg-surface);
+    border-bottom: 1px solid var(--theme-border-divider);
+}
+
+.map-scene__group,
+.map-scene__form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.map-scene__select,
+.map-scene__input {
+    padding: 6px 10px;
+    color: var(--theme-text-primary);
+    background: var(--theme-bg-elevated);
+    border: 1px solid var(--theme-border-primary);
+    border-radius: 6px;
+    font: inherit;
+}
+
+.map-scene__input {
+    width: 200px;
+}
+
+.map-scene__message {
+    margin-left: auto;
+    color: var(--theme-text-secondary);
+    font-size: 0.9rem;
+}
+
+.map-scene__message--error {
+    color: var(--theme-danger);
+}
+
+.map-scene__canvas {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.map-scene__canvas canvas {
+    display: block;
+}
+
+.map-scene__empty {
+    padding: 48px 24px;
+    color: var(--theme-text-secondary);
+    text-align: center;
+}

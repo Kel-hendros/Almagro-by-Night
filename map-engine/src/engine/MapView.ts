@@ -8,7 +8,7 @@ import { fitMapRect, refitZoomRange } from '../atlas/pixi/fitMapRect';
 import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
 import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
-import { createSceneStore, type MapToken, type SceneStore } from './sceneStore';
+import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './sceneStore';
 import { TokenLayer } from './TokenLayer';
 
 /** Celdas por lado del mundo vacío de una escena sin imagen. */
@@ -92,7 +92,7 @@ export class MapView {
     map.showEmpty(EMPTY_WORLD_CELLS.columns * gridSize, EMPTY_WORLD_CELLS.rows * gridSize);
     const grid = new GridSystem(app, viewport, map, { size: gridSize });
 
-    const store = createSceneStore(gridSize);
+    const store = createSceneStore(squareGrid(gridSize));
     const tokens = new TokenLayer({
       viewport,
       ticker: app.ticker,
@@ -104,7 +104,7 @@ export class MapView {
     });
     viewport.addChild(tokens.container);
     store.subscribe((state, previous) => {
-      if (state.gridSize !== previous.gridSize) grid.setGridSize(state.gridSize);
+      if (state.grid !== previous.grid) grid.updateOptions(state.grid);
     });
 
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, store, container);
@@ -112,15 +112,30 @@ export class MapView {
     return view;
   }
 
-  /** Muestra la imagen de `url` como fondo y encuadra el mapa entero. */
-  async setBackground(url: string): Promise<void> {
-    await this.map.showImage(url);
+  /** Muestra la imagen de `url` como fondo, o el mundo vacío si no hay, y encuadra el mapa entero. */
+  async setBackground(url: string | null): Promise<void> {
+    if (url) await this.map.showImage(url);
+    else {
+      const { size } = this.store.getState().grid;
+      this.map.showEmpty(EMPTY_WORLD_CELLS.columns * size, EMPTY_WORLD_CELLS.rows * size);
+    }
     this.fit();
+  }
+
+  /** Vuelve a leer quién puede mover cada token (cambió el rol de quien mira). */
+  refreshPermissions(): void {
+    this.tokens.refreshPermissions();
   }
 
   /** Encuadra el mapa entero. */
   fit(): void {
     if (this.map.worldRect) fitMapRect(this.viewport, this.map.worldRect);
+  }
+
+  /** Dónde queda, ajustado a la grilla, un token de `tokenSize` puesto en el centro de lo que se ve. */
+  snappedCenter(tokenSize = 1): { x: number; y: number } {
+    const { x, y } = this.viewport.center;
+    return this.grid.snapTokenCenter(x, y, tokenSize);
   }
 
   /** Otro está arrastrando el token `id` y va por `x`, `y`. */

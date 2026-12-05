@@ -1,4 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import type { GridType } from '../atlas/grid/GridSystem';
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
@@ -9,14 +10,28 @@ export interface MapToken {
   /** Tamaño como lo cuenta Atlas: 1 ocupa una celda, 1.5 ocupa 2×2, 2 ocupa 3×3. */
   size: number;
   color: number;
-  imageUrl?: string;
+  imageUrl?: string | null;
+  /** La ficha que el token representa; su dueño puede moverlo. */
+  characterSheetId?: string | null;
+}
+
+export interface SceneGrid {
+  type: GridType;
+  /** Lado de una celda, en unidades de mundo. */
+  size: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+export function squareGrid(size: number): SceneGrid {
+  return { type: 'square', size, offsetX: 0, offsetY: 0 };
 }
 
 export interface SceneState {
-  /** Lado de una celda de la grilla, en unidades de mundo. */
-  gridSize: number;
+  grid: SceneGrid;
   tokens: Record<string, MapToken>;
-  replaceScene(scene: { gridSize: number; tokens: MapToken[] }): void;
+  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[] }): void;
+  setGrid(grid: SceneGrid): void;
   putToken(token: MapToken): void;
   moveToken(id: string, x: number, y: number): void;
   removeToken(id: string): void;
@@ -25,12 +40,13 @@ export interface SceneState {
 export type SceneStore = StoreApi<SceneState>;
 
 /** El estado de una escena. Lo que se dibuja y lo que se sincroniza sale de acá. */
-export function createSceneStore(gridSize: number): SceneStore {
+export function createSceneStore(grid: SceneGrid): SceneStore {
   return createStore<SceneState>((set) => ({
-    gridSize,
+    grid,
     tokens: {},
+    setGrid: (next) => set({ grid: next }),
     replaceScene: (scene) => set({
-      gridSize: scene.gridSize,
+      grid: scene.grid,
       tokens: Object.fromEntries(scene.tokens.map((token) => [token.id, token])),
     }),
     putToken: (token) => set((state) => ({ tokens: { ...state.tokens, [token.id]: token } })),
