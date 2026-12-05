@@ -1,6 +1,4 @@
 import { installDomHost } from '../atlas/host/dom';
-import { setLocale } from '../atlas/i18n';
-import { es } from '../atlas/i18n/locales/es';
 
 let installed = false;
 
@@ -11,8 +9,6 @@ let installed = false;
 export function installBrowserHost(): void {
   if (installed) return;
   installed = true;
-  // Los avisos y menús de las piezas de Atlas salen en castellano, con sus propios textos.
-  setLocale('es', { es });
   // Lo que Obsidian le agrega al navegador y Atlas usa (`obsidian-globals.d.ts`).
   if (!('activeDocument' in globalThis)) Object.defineProperty(globalThis, 'activeDocument', { get: () => document, configurable: true });
   if (typeof Node.prototype.instanceOf !== 'function') {

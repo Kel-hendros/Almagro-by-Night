@@ -188,11 +188,8 @@ export interface AtlasStore {
  */
 export type MapMenuEntry = ContextMenuEntry;
 
-/**
- * Las entradas de los menús de Atlas que acá todavía no hacen nada: se sacan del menú. Es una:
- * configurar una luz, que abre un panel que todavía no hay.
- */
-const NOT_KEPT: readonly MessageKey[] = ['light.configure'];
+/** Las entradas de los menús de Atlas que acá todavía no hacen nada: se sacan del menú. Hoy, ninguna. */
+const NOT_KEPT: readonly MessageKey[] = [];
 
 /** Quien usa el motor muestra lo que las piezas de Atlas no dibujan ellas mismas. */
 export interface AtlasHost {
@@ -345,8 +342,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       const { grid } = store.getState();
       if (presets?.grid === grid) return presets.list;
       const settings = measurement();
-      // La oscuridad mágica queda afuera hasta que una luz pueda guardarla.
-      const list = lightPresetsOnMap(GENERIC_LIGHT_PRESETS.filter((preset) => !preset.darkness), settings, maxLightRange(unitScaleOf(settings, grid)));
+      const list = lightPresetsOnMap(GENERIC_LIGHT_PRESETS, settings, maxLightRange(unitScaleOf(settings, grid)));
       presets = { grid, list };
       return list;
     },

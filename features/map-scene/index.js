@@ -35,7 +35,7 @@
   };
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
   /** Los tipos de luz que el motor ya sabe poner. */
-  const LIGHT_KINDS = ["candle", "torch", "lantern", "magical"];
+  const LIGHT_KINDS = ["candle", "torch", "lantern", "magical", "darkness"];
   // La luz ambiental de cada hora del día, como en Atlas (lighting/timesOfDay.ts).
   const TIMES_OF_DAY = { day: 1, dusk: 0.5, night: 0.15, dark: 0 };
 
@@ -442,6 +442,7 @@
   async function closeCurrent() {
     closeAlignment();
     closeContextMenu();
+    ns.lightPanel.show(null);
     const open = current;
     current = null;
     if (!open) return;
@@ -468,6 +469,7 @@
       canEdit: () => opening.scene?.role === "narrator",
       onNotice: (text) => setMessage(text),
       onMenu: openContextMenu,
+      onLightPanel: (panel) => ns.lightPanel.show(panel),
     });
     try {
       opening.scene = await engine.openScene({
@@ -689,6 +691,7 @@
     const mine = ++generation;
     await closeCurrent();
     setMessage("");
+    ns.lightPanel.init();
 
     const chronicleId = localStorage.getItem("currentChronicleId");
     if (!chronicleId) {

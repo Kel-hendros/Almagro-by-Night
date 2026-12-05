@@ -3,6 +3,7 @@
  */
 export { MapView, type MapViewOptions } from './engine/MapView';
 export type { MapMenuEntry } from './engine/atlasStore';
+export type { LightPanel, LightPanelAction, LightPanelField, LightPanelKind } from './engine/LightPanel';
 export type { FogChoice, MemoryChoice, RoomChoice, SceneTool } from './engine/SceneTools';
 export type { MeasureMode } from './engine/Measuring';
 export type { AlignmentWay, GridAlignment, GridAlignmentState } from './engine/GridAlignment';

@@ -1,3 +1,5 @@
+// Primero el idioma: las piezas de Atlas arman textos al cargarse.
+import './locale';
 import { Application } from 'pixi.js';
 import { Viewport } from 'pixi-viewport';
 import { GridSystem } from '../atlas/grid/GridSystem';
@@ -12,6 +14,7 @@ import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
+import { LightPanelHost, type LightPanel } from './LightPanel';
 import { createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
@@ -42,6 +45,8 @@ export interface MapViewOptions {
    * de la pantalla. Hay que llamar a `closed` cuando se cierra, se haya elegido algo o no. Devuelve si se abrió.
    */
   onMenu?(entries: MapMenuEntry[], position: { x: number; y: number }, closed: () => void): boolean;
+  /** El panel de la luz que se configura, para dibujarlo; null cuando ya no hay. Con el mismo de antes, la luz se movió en la pantalla. */
+  onLightPanel?(panel: LightPanel | null): void;
 }
 
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
@@ -49,6 +54,9 @@ export class MapView {
   readonly store: SceneStore;
   private readonly resizeObserver: ResizeObserver;
   private alignment: GridAlignment | null = null;
+
+  /** El panel de la luz que se configura, para quien usa el motor. */
+  private lightPanel: LightPanelHost | null = null;
 
   private constructor(
     private readonly app: Application,
@@ -193,6 +201,7 @@ export class MapView {
     });
 
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
+    view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => options.onLightPanel?.(panel) });
     view.fit();
     return view;
   }
@@ -394,6 +403,7 @@ export class MapView {
   destroy(): void {
     this.resizeObserver.disconnect();
     this.endGridAlignment();
+    this.lightPanel?.destroy();
     this.tools.destroy();
     this.measuring.destroy();
     this.atlas.destroy();

@@ -276,7 +276,7 @@
                 { value: "torch", icon: "flame", label: "Antorcha", ready: true },
                 { value: "lantern", icon: "lamp", label: "Linterna", ready: true },
                 { value: "magical", icon: "sparkles", label: "Luz mágica", ready: true },
-                { value: "darkness", icon: "moon", label: "Oscuridad" },
+                { value: "darkness", icon: "moon", label: "Oscuridad", ready: true },
                 { value: "custom", icon: "lightbulb", label: "Personalizada" },
               ],
             },
