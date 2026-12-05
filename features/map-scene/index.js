@@ -94,29 +94,55 @@
     return !!closed;
   }
 
+  /** Una fila del menú: su ícono, su texto y, si es una opción elegida, su tilde. */
+  function contextMenuRow(entry) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "map-scene__menu-row";
+    row.classList.toggle("map-scene__menu-row--danger", !!entry.destructive);
+    row.setAttribute("role", entry.checked === undefined ? "menuitem" : "menuitemcheckbox");
+    if (entry.checked !== undefined) row.setAttribute("aria-checked", String(entry.checked));
+    const icon = document.createElement("i");
+    icon.dataset.lucide = entry.icon || "dot";
+    if (!entry.icon) icon.classList.add("map-scene__menu-icon--none");
+    row.append(icon);
+    const label = document.createElement("span");
+    label.textContent = entry.label;
+    row.append(label);
+    const mark = entry.type === "submenu" ? "chevron-down" : entry.checked ? "check" : null;
+    if (mark) {
+      const end = document.createElement("i");
+      end.dataset.lucide = mark;
+      row.append(end);
+    }
+    if (entry.type !== "submenu") {
+      row.addEventListener("click", () => {
+        closeContextMenu();
+        entry.onClick();
+      });
+    }
+    return row;
+  }
+
   function openContextMenu(entries, position, closed) {
     const menu = el("map-scene-context-menu");
     if (!menu || entries.length === 0) return false;
     closeContextMenu();
     for (const entry of entries) {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "map-scene__menu-row";
-      row.classList.toggle("map-scene__menu-row--danger", !!entry.destructive);
-      row.setAttribute("role", "menuitem");
-      if (entry.icon) {
-        const icon = document.createElement("i");
-        icon.dataset.lucide = entry.icon;
-        row.append(icon);
-      }
-      const label = document.createElement("span");
-      label.textContent = entry.label;
-      row.append(label);
-      row.addEventListener("click", () => {
-        closeContextMenu();
-        entry.onClick();
-      });
+      const row = contextMenuRow(entry);
       menu.append(row);
+      if (entry.type !== "submenu") continue;
+      // Un submenú se despliega ahí mismo, debajo de su fila.
+      const group = document.createElement("div");
+      group.className = "map-scene__menu-group hidden";
+      group.setAttribute("role", "group");
+      group.append(...entry.children.map(contextMenuRow));
+      row.setAttribute("aria-expanded", "false");
+      row.addEventListener("click", () => {
+        const opened = group.classList.toggle("hidden") === false;
+        row.setAttribute("aria-expanded", String(opened));
+      });
+      menu.append(group);
     }
     global.lucide?.createIcons?.();
     menu.classList.remove("hidden");

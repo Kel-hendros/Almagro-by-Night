@@ -99,6 +99,13 @@ interface WallRow {
   y2: number;
   type: MapWall['type'];
   is_open: boolean;
+  locked: boolean;
+  secret: boolean;
+  direction: MapWall['direction'] | null;
+  blocks: MapWall['blocks'] | null;
+  limited: boolean;
+  chain_id: string | null;
+  floor: MapWall['floor'] | null;
 }
 
 interface LightRow {
@@ -111,6 +118,16 @@ interface LightRow {
   color: string;
   intensity: number;
   animation: MapLight['animation'];
+  hidden: boolean;
+  rotation: number | null;
+  angle: number | null;
+  inner_angle: number | null;
+  kind: MapLight['kind'] | null;
+  preset: string | null;
+  source_radius: number | null;
+  darkness: boolean;
+  priority: number | null;
+  active_below_ambient: number | null;
 }
 
 interface FogRow {
@@ -177,6 +194,31 @@ const wallFromRow = (row: WallRow): MapWall => ({
   y2: row.y2,
   type: row.type,
   ...(row.type === 'door' ? { open: row.is_open } : {}),
+  ...(row.type === 'door' && row.locked && { locked: true }),
+  ...(row.type === 'door' && row.secret && { secret: true }),
+  ...(row.direction != null && { direction: row.direction }),
+  ...(row.blocks != null && { blocks: row.blocks }),
+  ...(row.limited && { limited: true }),
+  ...(row.chain_id != null && { chainId: row.chain_id }),
+  ...(row.floor != null && { floor: row.floor }),
+});
+
+const wallToRow = (wall: MapWall, sceneId: string): WallRow => ({
+  id: wall.id,
+  scene_id: sceneId,
+  x1: wall.x1,
+  y1: wall.y1,
+  x2: wall.x2,
+  y2: wall.y2,
+  type: wall.type,
+  is_open: !!wall.open,
+  locked: !!wall.locked,
+  secret: !!wall.secret,
+  direction: wall.direction ?? null,
+  blocks: wall.blocks ?? null,
+  limited: !!wall.limited,
+  chain_id: wall.chainId ?? null,
+  floor: wall.floor ?? null,
 });
 
 const lightFromRow = (row: LightRow): MapLight => ({
@@ -188,6 +230,38 @@ const lightFromRow = (row: LightRow): MapLight => ({
   color: row.color,
   intensity: row.intensity,
   animation: row.animation,
+  ...(row.hidden && { hidden: true }),
+  ...(row.rotation != null && { rotation: row.rotation }),
+  ...(row.angle != null && { angle: row.angle }),
+  ...(row.inner_angle != null && { innerAngle: row.inner_angle }),
+  ...(row.kind != null && { kind: row.kind }),
+  ...(row.preset != null && { preset: row.preset }),
+  ...(row.source_radius != null && { sourceRadius: row.source_radius }),
+  ...(row.darkness && { darkness: true }),
+  ...(row.priority != null && { priority: row.priority }),
+  ...(row.active_below_ambient != null && { activeBelowAmbient: row.active_below_ambient }),
+});
+
+const lightToRow = (light: MapLight, sceneId: string): LightRow => ({
+  id: light.id,
+  scene_id: sceneId,
+  x: light.x,
+  y: light.y,
+  bright: light.bright,
+  dim: light.dim,
+  color: light.color,
+  intensity: light.intensity,
+  animation: light.animation,
+  hidden: !!light.hidden,
+  rotation: light.rotation ?? null,
+  angle: light.angle ?? null,
+  inner_angle: light.innerAngle ?? null,
+  kind: light.kind ?? null,
+  preset: light.preset ?? null,
+  source_radius: light.sourceRadius ?? null,
+  darkness: !!light.darkness,
+  priority: light.priority ?? null,
+  active_below_ambient: light.activeBelowAmbient ?? null,
 });
 
 const fogFromRow = (row: FogRow): FogOperation =>
@@ -333,9 +407,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client,
     table: 'map_walls',
     fromRow: wallFromRow,
-    toRow: (wall) => ({
-      id: wall.id, scene_id: sceneId, x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2, type: wall.type, is_open: !!wall.open,
-    }),
+    toRow: (wall) => wallToRow(wall, sceneId),
     current: () => store.getState().walls,
     put: (wall) => runUntracked(store, () => store.getState().putWall(wall)),
     remove: (id) => runUntracked(store, () => store.getState().removeWall(id)),
@@ -344,10 +416,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client,
     table: 'map_lights',
     fromRow: lightFromRow,
-    toRow: (light) => ({
-      id: light.id, scene_id: sceneId, x: light.x, y: light.y, bright: light.bright, dim: light.dim,
-      color: light.color, intensity: light.intensity, animation: light.animation,
-    }),
+    toRow: (light) => lightToRow(light, sceneId),
     current: () => store.getState().lights,
     put: (light) => runUntracked(store, () => store.getState().putLight(light)),
     remove: (id) => runUntracked(store, () => store.getState().removeLight(id)),

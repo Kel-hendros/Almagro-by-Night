@@ -10,18 +10,23 @@ export function toSegment(wall: MapWall): WallSegment {
     segment = {
       id: wall.id,
       kind: 'wall',
-      type: wall.type,
+      type: wall.type === 'door' && wall.secret ? 'secret-door' : wall.type,
       p1: { x: wall.x1, y: wall.y1 },
       p2: { x: wall.x2, y: wall.y2 },
       ...(wall.type === 'door' && { closed: !wall.open }),
+      ...(wall.type === 'door' && wall.locked && { locked: true }),
+      ...(wall.direction !== undefined && { direction: wall.direction }),
+      ...(wall.blocks !== undefined && { blocks: wall.blocks }),
+      ...(wall.limited && { limited: true }),
       ...(wall.chainId !== undefined && { chainId: wall.chainId }),
+      ...(wall.floor !== undefined && { floor: wall.floor }),
     };
     segments.set(wall, segment);
   }
   return segment;
 }
 
-/** Una pared de Atlas como la guarda la escena: de sus tipos, lo que no es sólido es una puerta. */
+/** Una pared de Atlas como la guarda la escena: una puerta secreta es una puerta, marcada como secreta. */
 export function fromSegment(id: string, piece: WallInput): MapWall {
   const door = piece.type !== 'solid';
   return {
@@ -32,7 +37,13 @@ export function fromSegment(id: string, piece: WallInput): MapWall {
     y2: piece.p2.y,
     type: door ? 'door' : 'solid',
     ...(door && piece.closed === false && { open: true }),
+    ...(door && piece.locked && { locked: true }),
+    ...(piece.type === 'secret-door' && { secret: true }),
+    ...(piece.direction !== undefined && { direction: piece.direction }),
+    ...(piece.blocks !== undefined && { blocks: piece.blocks }),
+    ...(piece.limited && { limited: true }),
     ...(piece.chainId !== undefined && { chainId: piece.chainId }),
+    ...(piece.floor !== undefined && { floor: piece.floor }),
   };
 }
 

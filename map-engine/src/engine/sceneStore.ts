@@ -32,11 +32,20 @@ export interface MapWall {
   type: 'solid' | 'door';
   /** Solo puertas: abierta deja pasar luz y vista. */
   open?: boolean;
-  /**
-   * Con qué otras paredes se dibujó de un tirón (`chainId` de Atlas): un clic las selecciona juntas.
-   * Todavía no se guarda: dura hasta recargar la escena.
-   */
+  /** Solo puertas: el narrador la trabó; su marca no la abre hasta destrabarla. */
+  locked?: boolean;
+  /** Solo puertas: es secreta (`secret-door` de Atlas); los jugadores la ven como un muro. */
+  secret?: boolean;
+  /** De qué lado deja pasar la luz, mirando del primer extremo al segundo. Sin dato, frena de los dos. */
+  direction?: 'left' | 'right';
+  /** Lo único que frena: la vista (una cortina), la luz, o solo a un token (una ventana). Sin dato, vista y luz. */
+  blocks?: 'sight' | 'light' | 'movement';
+  /** Un muro bajo o un seto: la vista y la luz pasan el primero y se frenan en el segundo. */
+  limited?: boolean;
+  /** Con qué otras paredes se dibujó de un tirón (`chainId` de Atlas): un clic las selecciona juntas. */
   chainId?: string;
+  /** En un muro que hizo el modo salas: de qué lado queda el piso de la sala (`floor` de Atlas). */
+  floor?: 'left' | 'right';
 }
 
 /** Una luz puesta en el mapa. Los radios se cuentan en celdas. */
@@ -52,6 +61,26 @@ export interface MapLight {
   color: string;
   intensity: number;
   animation: 'none' | 'torch' | 'candle' | 'pulse' | 'magic' | 'smoulder';
+  /** El narrador la apagó. */
+  hidden?: boolean;
+  /** Hacia dónde apunta una luz con haz, en grados: 0 es arriba en el mapa, 90 a la derecha. */
+  rotation?: number;
+  /** Ancho del haz, en grados (1 a 359). Sin dato, alumbra para todos lados. */
+  angle?: number;
+  /** Ancho, en grados, de la parte del haz que alumbra del todo. */
+  innerAngle?: number;
+  /** Qué es la luz para el narrador: elige su marca en el mapa. */
+  kind?: 'candle' | 'torch' | 'lantern' | 'magical' | 'darkness' | 'custom';
+  /** De qué luz predefinida se hizo. */
+  preset?: string;
+  /** Tamaño de la llama, en celdas: una fuente más grande da sombras más suaves. */
+  sourceRadius?: number;
+  /** Es una fuente de oscuridad mágica. */
+  darkness?: boolean;
+  /** Quién gana donde se cruzan una luz y una oscuridad: la de prioridad más alta. */
+  priority?: number;
+  /** Alumbra solo mientras la luz ambiente de la escena (0 a 1) no pase de este nivel. */
+  activeBelowAmbient?: number;
 }
 
 /** La iluminación de la escena. Apagada, todo se ve como está dibujado. */

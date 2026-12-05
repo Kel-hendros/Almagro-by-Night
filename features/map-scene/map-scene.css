@@ -288,6 +288,14 @@ button.map-scene__menu-row:disabled {
     cursor: not-allowed;
 }
 
+.map-scene__menu-group {
+    padding-left: 14px;
+}
+
+.map-scene__menu-icon--none {
+    visibility: hidden;
+}
+
 .map-scene__menu-row .lucide {
     width: 14px;
     height: 14px;

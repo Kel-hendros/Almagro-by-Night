@@ -6,17 +6,18 @@ import { LightReaches } from '../atlas/vision/lightReaches';
 import { pointInPolygon } from '../atlas/vision/visibility';
 import type { Viewport } from 'pixi-viewport';
 import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
-import { MIN_SOFTNESS, TINT_TO_WHITE, worldTexel } from '../atlas/lighting/lightingConstants';
+import { MIN_SOFTNESS, worldTexel } from '../atlas/lighting/lightingConstants';
 import { sealedWalls } from '../atlas/lighting/sealWalls';
-import { srgbToLinear } from '../atlas/lighting/srgb';
 import { LightingEngine } from '../atlas/pixi/lighting/engine/LightingEngine';
 import type { EngineLight } from '../atlas/pixi/lighting/engine/types';
 import { requestRender } from '../atlas/pixi/RenderScheduler';
 import { frameTime } from '../atlas/pixi/utils/animationFrames';
 import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
 import type { WallSegment } from '../atlas/types/wallTypes';
+import { activeLights, engineLight } from '../atlas/vision/lightSources';
 import { computeSight, SightCache, type Sight, type SightSource } from '../atlas/vision/sight';
-import type { MapLight, MapToken, SceneState, SceneStore } from './sceneStore';
+import { lightSourcesOf, METERS_PER_CELL } from './atlasStore';
+import type { MapToken, SceneState, SceneStore } from './sceneStore';
 import { toSegment } from './wallSegments';
 
 /** El parpadeo de las luces se mira en lo que se ve más la mitad de su tamaño hacia cada lado, como en Atlas. */
@@ -59,28 +60,17 @@ function placedTokens(tokens: SceneState['tokens'], held: ReadonlyMap<string, { 
   });
 }
 
-/** `#rrggbb` mezclado hacia el blanco y pasado a lineal, como hace Atlas con cada luz (`vision/lightSources.ts`). */
-function tintedLinear(hex: string): [number, number, number] {
-  const value = Number.parseInt(hex.slice(1), 16);
-  const linear = (channel: number): number => srgbToLinear(1 + (Math.fround(channel / 255) - 1) * TINT_TO_WHITE);
-  return [linear((value >> 16) & 0xff), linear((value >> 8) & 0xff), linear(value & 0xff)];
-}
-
-/** Una luz de la escena como la pide el motor, en unidades de mundo. Adaptado de `engineLight` de Atlas. */
-function toEngineLight(light: MapLight, cellSize: number): EngineLight {
-  const bright = Math.max(0, light.bright) * cellSize;
-  const dim = Math.max(bright, Math.max(0, light.dim) * cellSize);
-  return {
-    key: `light:${light.id}`,
-    x: light.x,
-    y: light.y,
-    bright,
-    dim,
-    flame: Math.max(FLAME_CELLS * cellSize, dim * MIN_SOFTNESS),
-    color: tintedLinear(light.color),
-    intensity: light.intensity,
-    animation: light.animation,
-  };
+/**
+ * Las luces de la escena que alumbran ahora, como las pide el motor: las arma Atlas (`activeLights`,
+ * `engineLight`), así una luz apagada no alumbra y una con haz alumbra para donde apunta. Una luz
+ * sin tamaño de llama propio tiene la de siempre.
+ */
+function engineLights(lights: SceneState['lights'], cellSize: number, ambient: number): EngineLight[] {
+  const scale = { unitDistance: METERS_PER_CELL, cellSize };
+  return activeLights(lightSourcesOf(lights), {}, ambient).map((light) => {
+    const made = engineLight(light, scale);
+    return light.emission.sourceRadius === undefined ? { ...made, flame: Math.max(FLAME_CELLS * cellSize, made.dim * MIN_SOFTNESS) } : made;
+  });
 }
 
 /**
@@ -104,7 +94,7 @@ export class Lighting {
   /** Tokens que se están arrastrando: ven desde donde van, no desde donde están guardados. */
   private readonly held = new Map<string, { x: number; y: number }>();
   private walls: { from: SceneState['walls']; drawn: WallSegment[] } | null = null;
-  private lights: { from: SceneState['lights']; cellSize: number; list: EngineLight[] } | null = null;
+  private lights: { from: SceneState['lights']; cellSize: number; ambient: number; list: EngineLight[] } | null = null;
   private dirty = true;
 
   constructor(private readonly deps: LightingDeps) {
@@ -200,8 +190,9 @@ export class Lighting {
 
     const cellSize = state.grid.size;
     if (this.walls?.from !== state.walls) this.walls = { from: state.walls, drawn: Object.values(state.walls).map(toSegment) };
-    if (this.lights?.from !== state.lights || this.lights.cellSize !== cellSize) {
-      this.lights = { from: state.lights, cellSize, list: Object.values(state.lights).map((light) => toEngineLight(light, cellSize)) };
+    const { ambient } = state.lighting;
+    if (this.lights?.from !== state.lights || this.lights.cellSize !== cellSize || this.lights.ambient !== ambient) {
+      this.lights = { from: state.lights, cellSize, ambient, list: engineLights(state.lights, cellSize, ambient) };
     }
     // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
     const walls = sealedWalls(this.walls.drawn, worldTexel(bounds));

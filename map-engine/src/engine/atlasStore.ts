@@ -20,7 +20,7 @@ import { DEFAULT_TOOL_SWITCHES, type ToolSwitchId } from '../atlas/types/toolSwi
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
 import { t, type MessageKey } from '../atlas/i18n';
-import { setContextMenuHost, type ContextMenuItem } from '../atlas/react/root/ContextMenuContext';
+import { setContextMenuHost, type ContextMenuEntry } from '../atlas/react/root/ContextMenuContext';
 import { setNoticeHost } from '../atlas/ui/notice';
 import { timeAfterAll, type MapLight, type SceneGrid, type SceneState, type SceneStore } from './sceneStore';
 import { fromSegment, segmentsOf } from './wallSegments';
@@ -71,7 +71,17 @@ function toLightSource(light: MapLight): LightSource {
         color: light.color,
         intensity: light.intensity,
         animation: light.animation,
+        ...(light.sourceRadius !== undefined && { sourceRadius: light.sourceRadius * METERS_PER_CELL }),
+        ...(light.kind !== undefined && { kind: light.kind }),
+        ...(light.darkness && { darkness: true }),
+        ...(light.priority !== undefined && { priority: light.priority }),
+        ...(light.angle !== undefined && { angle: light.angle }),
+        ...(light.innerAngle !== undefined && { innerAngle: light.innerAngle }),
+        ...(light.preset !== undefined && { preset: light.preset }),
       },
+      ...(light.hidden && { hidden: true }),
+      ...(light.rotation !== undefined && { rotation: light.rotation }),
+      ...(light.activeBelowAmbient !== undefined && { activeBelowAmbient: light.activeBelowAmbient }),
     };
     lightSources.set(light, source);
   }
@@ -80,7 +90,7 @@ function toLightSource(light: MapLight): LightSource {
 
 const ANIMATIONS: readonly string[] = ['none', 'torch', 'candle', 'pulse', 'magic', 'smoulder'] satisfies MapLight['animation'][];
 
-/** Una luz de Atlas como la guarda la escena: dónde está, hasta dónde llega, su color, su fuerza y cómo titila. */
+/** Una luz de Atlas como la guarda la escena. De lo de Atlas, solo queda afuera la luz de superficie (`area`). */
 function fromLightSource(id: string, light: LightInput): MapLight {
   const { emission } = light;
   const bright = Math.max(0, emission.bright) / METERS_PER_CELL;
@@ -93,12 +103,23 @@ function fromLightSource(id: string, light: LightInput): MapLight {
     color: /^#[0-9a-fA-F]{6}$/.test(emission.color) ? emission.color : '#ffffff',
     intensity: Math.max(0, emission.intensity),
     animation: ANIMATIONS.includes(emission.animation) ? (emission.animation as MapLight['animation']) : 'none',
+    ...(light.hidden && { hidden: true }),
+    ...(light.rotation !== undefined && { rotation: light.rotation }),
+    ...(emission.angle !== undefined && { angle: emission.angle }),
+    ...(emission.innerAngle !== undefined && { innerAngle: emission.innerAngle }),
+    ...(emission.kind !== undefined && { kind: emission.kind }),
+    ...(emission.preset !== undefined && { preset: emission.preset }),
+    ...(emission.sourceRadius !== undefined && { sourceRadius: Math.max(0, emission.sourceRadius) / METERS_PER_CELL }),
+    ...(emission.darkness && { darkness: true }),
+    ...(emission.priority !== undefined && { priority: emission.priority }),
+    ...(light.activeBelowAmbient !== undefined && { activeBelowAmbient: light.activeBelowAmbient }),
   };
 }
 
 const lightRecords = new WeakMap<SceneState['lights'], Record<string, LightSource>>();
 
-function lightSourcesOf(lights: SceneState['lights']): Record<string, LightSource> {
+/** Las luces de la escena como las lee Atlas; el mismo objeto mientras no cambien. */
+export function lightSourcesOf(lights: SceneState['lights']): Record<string, LightSource> {
   let record = lightRecords.get(lights);
   if (!record) {
     record = Object.fromEntries(Object.values(lights).map((light) => [light.id, toLightSource(light)]));
@@ -139,9 +160,6 @@ function patched<T extends object>(object: T, changes: object): T {
  *   nuestro estado, y la vista lo sigue.
  * - Deshacer y rehacer son los de nuestra escena (`temporal`), que ya es el historial de Atlas.
  * - Lo que en Atlas es de la pantalla (la herramienta en uso y lo que eligió) vive acá.
- *
- * Lo que la escena todavía no guarda se pierde al escribir: de un muro, todo salvo sus extremos,
- * si es puerta y si está abierta; de una luz, su haz, su giro y su tipo.
  */
 export interface AtlasStore {
   readonly store: ViewAtlasStore;
@@ -164,19 +182,17 @@ export interface AtlasStore {
   destroy(): void;
 }
 
-/** Una entrada de un menú de Atlas: su texto, su ícono (de Lucide), si borra algo y qué hace. */
-export type MapMenuEntry = ContextMenuItem;
+/**
+ * Una entrada de un menú de Atlas. Una de tipo `item` tiene su texto, su ícono (de Lucide), si borra
+ * algo, si está tildada y qué hace; una de tipo `submenu` tiene su texto, su ícono y sus entradas.
+ */
+export type MapMenuEntry = ContextMenuEntry;
 
 /**
- * Las entradas de los menús de Atlas que cambian algo que la escena todavía no guarda: se sacan
- * del menú hasta que lo guarde, para no ofrecer lo que se perdería al recargar. Son: el sentido
- * de un muro, qué bloquea y si es bajo; trabar una puerta y la puerta secreta; y apagar o
- * configurar una luz.
+ * Las entradas de los menús de Atlas que acá todavía no hacen nada: se sacan del menú. Es una:
+ * configurar una luz, que abre un panel que todavía no hay.
  */
-const NOT_KEPT: readonly MessageKey[] = [
-  'wall.direction', 'wall.blocks', 'wall.limited', 'wall.lockDoor', 'wall.unlockDoor', 'wall.placeSecretDoor',
-  'light.configure', 'light.turnOn', 'light.turnOff',
-];
+const NOT_KEPT: readonly MessageKey[] = ['light.configure'];
 
 /** Quien usa el motor muestra lo que las piezas de Atlas no dibujan ellas mismas. */
 export interface AtlasHost {
@@ -196,7 +212,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
   const unhost = setNoticeHost((message) => host.notice(message));
   const unhostMenus = setContextMenuHost((entries, position, options) => {
     const notKept = new Set(NOT_KEPT.map((key) => t(key)));
-    const kept = entries.filter((entry): entry is MapMenuEntry => entry.type === 'item' && !notKept.has(entry.label));
+    const kept = entries.filter((entry) => !notKept.has(entry.label));
     return kept.length > 0 && host.menu(kept, position, () => options?.onClose?.());
   });
   const wallOf = (id: string): WallSegment | undefined => store.getState().objects.walls[id];
@@ -282,8 +298,13 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       state.putFog(plain);
       return true;
     },
-    // La escena todavía no guarda puertas trabadas; el menú no lo ofrece (`NOT_KEPT`).
-    setDoorLocked: () => undefined,
+    // Como `setDoorLocked` de Atlas: una puerta trabada queda cerrada.
+    setDoorLocked: (id, locked) => {
+      const wall = scene.getState().walls[id];
+      if (wall?.type !== 'door' || !!wall.locked === locked) return;
+      const { locked: _was, open: _open, ...rest } = wall;
+      scene.getState().putWall(locked ? { ...rest, locked: true } : { ...rest, ...(wall.open && { open: true }) });
+    },
     openLightPopover: (lightId) => {
       if (get().lightPopover !== lightId) set({ lightPopover: lightId });
     },
