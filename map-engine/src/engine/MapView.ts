@@ -12,7 +12,7 @@ import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
-import { createAtlasStore, type AtlasStore } from './atlasStore';
+import { createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
@@ -37,6 +37,11 @@ export interface MapViewOptions {
   canEdit?(): boolean;
   /** Un aviso para quien usa el mapa, de los que dan las herramientas de Atlas. */
   onNotice?(message: string): void;
+  /**
+   * Un menú de las herramientas de Atlas (el de la niebla, con clic derecho) para mostrar en un punto
+   * de la pantalla. Hay que llamar a `closed` cuando se cierra, se haya elegido algo o no. Devuelve si se abrió.
+   */
+  onMenu?(entries: MapMenuEntry[], position: { x: number; y: number }, closed: () => void): boolean;
 }
 
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
@@ -161,7 +166,10 @@ export class MapView {
       playerView,
       requestRender: () => scheduler.requestRender(),
     });
-    const atlas = createAtlasStore(store, (message) => options.onNotice?.(message));
+    const atlas = createAtlasStore(store, {
+      notice: (message) => options.onNotice?.(message),
+      menu: (entries, position, closed) => options.onMenu?.(entries, position, closed) ?? false,
+    });
     const tools = new SceneTools({
       app,
       viewport,
@@ -389,6 +397,8 @@ export class MapView {
     this.grid.destroy();
     this.map.destroy();
     this.scheduler.destroy();
+    // El visor se va antes que la aplicación: al destruirse suelta su paso del reloj, que la aplicación destruye primero.
+    this.viewport.destroy({ children: true });
     this.app.destroy({ removeView: true }, { children: true });
   }
 

@@ -77,6 +77,57 @@
     return ns.enginePromise;
   }
 
+  // El menú que piden las herramientas del mapa (el de la niebla, con clic derecho).
+  let contextMenuClosed = null;
+
+  function closeContextMenu() {
+    const menu = el("map-scene-context-menu");
+    if (menu) {
+      menu.classList.add("hidden");
+      menu.replaceChildren();
+    }
+    const closed = contextMenuClosed;
+    contextMenuClosed = null;
+    closed?.();
+    return !!closed;
+  }
+
+  function openContextMenu(entries, position, closed) {
+    const menu = el("map-scene-context-menu");
+    if (!menu || entries.length === 0) return false;
+    closeContextMenu();
+    for (const entry of entries) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "map-scene__menu-row";
+      row.classList.toggle("map-scene__menu-row--danger", !!entry.destructive);
+      row.setAttribute("role", "menuitem");
+      if (entry.icon) {
+        const icon = document.createElement("i");
+        icon.dataset.lucide = entry.icon;
+        row.append(icon);
+      }
+      const label = document.createElement("span");
+      label.textContent = entry.label;
+      row.append(label);
+      row.addEventListener("click", () => {
+        closeContextMenu();
+        entry.onClick();
+      });
+      menu.append(row);
+    }
+    global.lucide?.createIcons?.();
+    menu.classList.remove("hidden");
+    // Donde se hizo clic, sin salirse de la ventana.
+    const x = Math.max(0, Math.min(position.x, global.innerWidth - menu.offsetWidth - 8));
+    const y = Math.max(0, Math.min(position.y, global.innerHeight - menu.offsetHeight - 8));
+    menu.style.setProperty("--map-scene-menu-x", `${x}px`);
+    menu.style.setProperty("--map-scene-menu-y", `${y}px`);
+    contextMenuClosed = closed;
+    menu.querySelector("button")?.focus();
+    return true;
+  }
+
   function setMessage(text, isError) {
     const message = el("map-scene-message");
     if (!message) return;
@@ -333,6 +384,7 @@
       else current.view.undo();
       return;
     }
+    if (key === "escape" && closeContextMenu()) return;
     if (alignment) {
       if (key === "escape") closeAlignment();
       return;
@@ -358,6 +410,7 @@
 
   async function closeCurrent() {
     closeAlignment();
+    closeContextMenu();
     const open = current;
     current = null;
     if (!open) return;
@@ -383,6 +436,7 @@
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
       canEdit: () => opening.scene?.role === "narrator",
       onNotice: (text) => setMessage(text),
+      onMenu: openContextMenu,
     });
     try {
       opening.scene = await engine.openScene({
@@ -593,6 +647,10 @@
       document.addEventListener("click", (event) => {
         if (!event.target.closest?.("#map-scene-scene-menu, #map-scene-scene-button")) closeSceneMenu();
       });
+      // Apretar fuera del menú del mapa lo cierra (también el clic derecho que abre otro).
+      document.addEventListener("pointerdown", (event) => {
+        if (!event.target.closest?.("#map-scene-context-menu")) closeContextMenu();
+      }, true);
     }
   }
 

@@ -245,6 +245,14 @@ body {
     right: 0;
 }
 
+.map-scene__menu--context {
+    position: fixed;
+    top: var(--map-scene-menu-y, 0);
+    left: var(--map-scene-menu-x, 0);
+    z-index: 30;
+    min-width: 180px;
+}
+
 .map-scene__menu-row {
     display: flex;
     align-items: center;
@@ -266,6 +274,10 @@ body {
 
 button.map-scene__menu-row {
     cursor: pointer;
+}
+
+.map-scene__menu-row--danger {
+    color: var(--theme-danger);
 }
 
 button.map-scene__menu-row:hover:not(:disabled) {

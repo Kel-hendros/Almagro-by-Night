@@ -79,6 +79,7 @@ pixi/lighting/DoorIcons.ts
 pixi/lighting/followLightingTool.ts
 lighting/lightPresetChoice.ts
 pixi/fog/FogOfWarRenderer.ts
+pixi/utils/clickRelease.ts
 
 # Los textos de Atlas en castellano (los avisos y menús de sus piezas)
 i18n/locales/es/index.ts

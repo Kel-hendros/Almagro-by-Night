@@ -2,6 +2,7 @@
  * Lo que la app usa del motor de mapa. El build lo deja en `window.ABNMapEngine`.
  */
 export { MapView, type MapViewOptions } from './engine/MapView';
+export type { MapMenuEntry } from './engine/atlasStore';
 export type { FogChoice, MemoryChoice, RoomChoice, SceneTool } from './engine/SceneTools';
 export type { MeasureMode } from './engine/Measuring';
 export type { AlignmentWay, GridAlignment, GridAlignmentState } from './engine/GridAlignment';

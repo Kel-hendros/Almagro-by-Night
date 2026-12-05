@@ -3,6 +3,8 @@ import type { Viewport } from 'pixi-viewport';
 import type { FogShape } from '../atlas/fog/fogToolChoices';
 import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { FogOfWarRenderer } from '../atlas/pixi/fog/FogOfWarRenderer';
+import { watchClick } from '../atlas/pixi/utils/clickRelease';
+import { isCtrlClick, isSecondaryPress } from '../atlas/pixi/utils/pointerButtons';
 import { DoorIcons } from '../atlas/pixi/lighting/DoorIcons';
 import { ExploredBrush } from '../atlas/pixi/lighting/ExploredBrush';
 import { followLightingTool } from '../atlas/pixi/lighting/followLightingTool';
@@ -193,6 +195,7 @@ export class SceneTools {
       }),
     );
     viewport.on('zoomed', deps.requestRender);
+    viewport.on('pointerdown', this.onMenuPress);
     this.syncLayers();
   }
 
@@ -289,6 +292,8 @@ export class SceneTools {
     this.deps.app.canvas.removeEventListener('pointerleave', this.onLeave);
     this.deps.app.canvas.removeEventListener('pointercancel', this.onCancel);
     this.deps.viewport.off('zoomed', this.deps.requestRender);
+    this.deps.viewport.off('pointerdown', this.onMenuPress);
+    this.stopMenu?.();
     for (const cleanup of this.cleanups) cleanup();
     this.lights.destroy();
     this.editor.destroy();
@@ -341,6 +346,28 @@ export class SceneTools {
     if (doorId) this.doors.toggle(doorId);
     return !!doorId;
   }
+
+  /** Deja de esperar que se suelte el clic derecho que abriría un menú. */
+  private stopMenu: (() => void) | null = null;
+
+  /**
+   * El clic derecho, como en Atlas (`MAP_POINTER_ROWS` y `viewportPointer`): sobre la niebla, o
+   * sobre lo destapado que se recuerda, abre su menú con la herramienta de mover y con la de
+   * niebla, solo en la vista del narrador. Arrastrar con ese botón mueve el mapa, así que el menú
+   * espera a que se suelte en el lugar; un Ctrl+clic de Mac no arrastra, y lo abre ya.
+   */
+  private readonly onMenuPress = (event: FederatedPointerEvent): void => {
+    if (!isSecondaryPress(event)) return;
+    this.stopMenu?.();
+    this.stopMenu = null;
+    if ((this.current !== 'move' && this.current !== 'fog') || this.deps.playerView() || !this.deps.canEdit()) return;
+    const at = this.world(event);
+    const menu = this.fog.menuPointer();
+    if (!menu.menuAt(at.x, at.y)) return;
+    const open = (up: FederatedPointerEvent): void => menu.openMenu(at.x, at.y, up.clientX, up.clientY);
+    if (isCtrlClick(event)) open(event);
+    else this.stopMenu = watchClick(this.deps.viewport, event, open);
+  };
 
   private readonly onDown = (event: FederatedPointerEvent): void => {
     // La regla y la niebla escuchan el puntero ellas mismas, como en Atlas.

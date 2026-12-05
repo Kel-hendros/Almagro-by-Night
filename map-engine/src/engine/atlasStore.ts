@@ -19,6 +19,7 @@ import type { LightInput, LightSource } from '../atlas/types/lightingTypes';
 import { DEFAULT_TOOL_SWITCHES, type ToolSwitchId } from '../atlas/types/toolSwitches';
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
+import { setContextMenuHost, type ContextMenuEntry } from '../atlas/react/root/ContextMenuContext';
 import { setNoticeHost } from '../atlas/ui/notice';
 import { timeAfterAll, type MapLight, type SceneGrid, type SceneState, type SceneStore } from './sceneStore';
 import { fromSegment, segmentsOf } from './wallSegments';
@@ -162,15 +163,26 @@ export interface AtlasStore {
   destroy(): void;
 }
 
-/** `notice` muestra los avisos que dan las piezas de Atlas ("ahí los muros no cierran una sala"). */
-export function createAtlasStore(scene: SceneStore, notice: (message: string) => void): AtlasStore {
+/** Una entrada de un menú de Atlas: su texto, su ícono (de Lucide), si borra algo y qué hace. */
+export type MapMenuEntry = ContextMenuEntry;
+
+/** Quien usa el motor muestra lo que las piezas de Atlas no dibujan ellas mismas. */
+export interface AtlasHost {
+  /** Un aviso ("ahí los muros no cierran una sala"). */
+  notice(message: string): void;
+  /** Un menú en un punto de la pantalla; `closed` se llama cuando se cierra, como sea. Devuelve si lo abrió. */
+  menu(entries: MapMenuEntry[], position: { x: number; y: number }, closed: () => void): boolean;
+}
+
+export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore {
   /** Suma operaciones a la niebla de la escena, en un paso de deshacer, y devuelve sus ids. */
   const addFog = (data: readonly FogOperationInput[]): string[] => {
     const before = scene.getState().fog;
     scene.getState().addFog(data);
     return Object.keys(scene.getState().fog).filter((id) => !before[id]);
   };
-  const unhost = setNoticeHost((message) => notice(message));
+  const unhost = setNoticeHost((message) => host.notice(message));
+  const unhostMenus = setContextMenuHost((entries, position, options) => host.menu(entries, position, () => options?.onClose?.()));
   const wallOf = (id: string): WallSegment | undefined => store.getState().objects.walls[id];
   const lightOf = (id: string): LightSource | undefined => store.getState().objects.lights[id];
 
@@ -302,6 +314,7 @@ export function createAtlasStore(scene: SceneStore, notice: (message: string) =>
     destroy: () => {
       unsubscribe();
       unhost();
+      unhostMenus();
     },
   };
 }
