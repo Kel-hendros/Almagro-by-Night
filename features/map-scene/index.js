@@ -12,18 +12,16 @@
     w: { tool: "lighting", lightingMode: "draw", wallDraw: "point" },
     d: { tool: "lighting", lightingMode: "rooms", roomAction: "door" },
     l: { tool: "lighting", lightingMode: "place-light" },
-    e: { tool: "lighting", lightingMode: "erase" },
     escape: { tool: "move" },
   };
   const TOOL_HINTS = {
     move: "Arrastrá un token para moverlo. Clic en una puerta para abrirla o cerrarla.",
-    wall: "Clic pone una esquina y el siguiente el muro; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Se pega a extremos de otros muros; con Alt, libre.",
+    wall: "Clic pone una esquina y el siguiente el muro; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Clic sobre un muro lo selecciona (Ctrl suma), arrastrá un extremo para moverlo y Suprimir lo borra. Mayús sobre un muro lo parte.",
     carve: "Arrastrá para excavar una sala en la roca; sobre otra sala, se abre hacia ella. Con Alt, rellena.",
     fill: "Arrastrá para rellenar: los muros de adentro se van y el borde queda cerrado. Con Alt, excava.",
     points: " Clic en cada esquina; doble clic, Enter o clic en la primera la cierra. Escape la deja.",
     door: "Arrastrá la puerta a través de una abertura o a lo largo de un muro. Un clic sobre un muro pone una de una casilla.",
-    light: "Clic para poner la luz elegida. Arrastrá una luz para moverla.",
-    erase: "Clic sobre un muro o una luz para borrarlo.",
+    light: "Clic para poner la luz elegida. Arrastrá una luz para moverla; clic la selecciona y Suprimir la borra.",
   };
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
   /** Los tipos de luz que el motor ya sabe poner. */
@@ -87,7 +85,6 @@
     if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
     if (picked.lightingMode === "rooms") return picked.roomAction === "door" || picked.roomShape !== "bucket" ? "room" : null;
     if (picked.lightingMode === "place-light") return LIGHT_KINDS.includes(picked.lightKind) ? "light" : null;
-    if (picked.lightingMode === "erase") return "erase";
     return null;
   }
 
@@ -279,6 +276,10 @@
     // Escape primero deja lo que se estaba trazando; sin nada a medio hacer, vuelve a mover.
     if (key === "escape" && current.view.cancelTool()) return;
     if (key === "enter" && current.view.confirmTool()) return;
+    if ((key === "delete" || key === "backspace") && current.view.deleteSelection()) {
+      event.preventDefault();
+      return;
+    }
     if (TOOL_KEYS[key]) choose(TOOL_KEYS[key]);
   }
 

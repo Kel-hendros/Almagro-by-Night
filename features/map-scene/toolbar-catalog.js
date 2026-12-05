@@ -232,8 +232,6 @@
             { value: "light-zone", icon: "sun-moon", label: "Zonas de luz" },
             { value: "level-surface", icon: "arrow-down-to-dot", label: "Aberturas", tip: "Agregá primero una planta a la escena" },
             { value: "explored-memory", icon: "footprints", label: "Zonas exploradas" },
-            // No está en Atlas, que borra seleccionando y con Suprimir: queda hasta tener la selección.
-            { value: "erase", icon: "eraser", label: "Borrar un muro o una luz", key: "E", ready: true },
           ],
           switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar", tip: "Las esquinas de las salas caen en la cuadrícula. Mayús hace lo contrario", ready: true }],
         },
@@ -285,7 +283,6 @@
           "light-zone": [],
           "level-surface": [],
           "explored-memory": MEMORY_BAR,
-          erase: [],
         },
       },
       {

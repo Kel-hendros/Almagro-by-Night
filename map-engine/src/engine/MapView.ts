@@ -154,6 +154,7 @@ export class MapView {
       canEdit: options.canEdit ?? (() => true),
       setTokensInteractive: (on) => tokens.setInteractive(on),
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
+      onSelection: (wallIds, lightIds) => walls.setSelection(wallIds, lightIds),
     });
     // La roca oscurecida del modo salas va debajo de las paredes.
     viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(walls.container));
@@ -198,6 +199,11 @@ export class MapView {
   /** Qué hace el modo salas (excavar, rellenar, puerta), con qué forma y si se ajusta a la cuadrícula. */
   setRoomChoice(choice: RoomChoice): void {
     this.tools.setRoomChoice(choice);
+  }
+
+  /** Suprimir: borra las paredes y las luces seleccionadas. Devuelve si había algo. */
+  deleteSelection(): boolean {
+    return this.tools.deleteSelection();
   }
 
   /** Enter: cierra lo que la herramienta tenía a medio trazar. Devuelve si había algo. */

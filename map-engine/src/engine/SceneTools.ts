@@ -1,8 +1,8 @@
 import { Graphics, type Application, type FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import { GENERIC_LIGHT_PRESETS } from '../atlas/gameSystems/lightPresets/generic';
-import { placeDoor } from '../atlas/pixi/lighting/wallEdits';
-import { wallEndNear, wallEndReach } from '../atlas/pixi/lighting/wallEnds';
+import { placeDoor, splitWall } from '../atlas/pixi/lighting/wallEdits';
+import { endsAt, snapToWallEnd, wallEndNear, wallEndReach, type WallEnd } from '../atlas/pixi/lighting/wallEnds';
 import { WallTool } from '../atlas/tools/WallTool';
 import type { WallInput, WallType } from '../atlas/types/wallTypes';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
@@ -11,10 +11,13 @@ import type { MapLight, MapWall, SceneStore } from './sceneStore';
 import { segmentsOf } from './wallSegments';
 
 /** Lo que hace el puntero sobre el mapa. */
-export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'erase';
+export type SceneTool = 'move' | 'wall' | 'room' | 'light';
 
 /** Distancia en píxeles de pantalla dentro de la cual el puntero toma una luz, una pared o una puerta. */
 const GRAB_PX = 12;
+/** Lo mismo para seleccionar una pared (más justo, como en Atlas) y cuánto debe viajar un extremo apretado para que sea un arrastre. */
+const WALL_HIT_PX = 6;
+const DRAG_THRESHOLD_PX = 3;
 const PREVIEW_COLOR = 0xffffff;
 const DOOR_PREVIEW_COLOR = 0xd9a441;
 
@@ -44,10 +47,24 @@ export interface SceneToolsDeps {
   setTokensInteractive(on: boolean): void;
   /** El tamaño del mapa. */
   bounds(): { width: number; height: number } | null;
+  /** Cambió lo seleccionado: quien dibuja las paredes y las luces lo resalta. */
+  onSelection(walls: ReadonlySet<string>, lights: ReadonlySet<string>): void;
 }
 
 interface Point { x: number; y: number }
 interface SegmentEvent { p1: Point; p2: Point; type: WallType }
+
+/** Una unión tomada con el puntero: todos los extremos de pared que hay ahí se mueven juntos (`WallInteraction` de Atlas). */
+interface JointDrag {
+  joint: Point;
+  pressedAt: Point;
+  ends: WallEnd[];
+  /** Los otros extremos de esas paredes, que se quedan donde están. */
+  farEnds: Point[];
+  moved: boolean;
+  /** Apretada sin sumar a la selección: soltarla en el lugar es un clic sobre la unión. */
+  plain: boolean;
+}
 
 function distanceToSegment(point: Point, wall: MapWall): number {
   const dx = wall.x2 - wall.x1;
@@ -78,6 +95,10 @@ function toWall(piece: WallInput): MapWall {
  * - Salas: excavar, rellenar y arrastrar puertas (`RoomTool`). En el modo puerta, además, un clic
  *   sobre una pared pone una puerta de una celda de ancho que la parte a sus lados.
  * - Luz: un clic la pone; arrastrada, se mueve.
+ * - Selección, con las herramientas de pared y de luz (`pixi/vision/WallInteraction.ts`): un clic sobre
+ *   una pared o una luz la selecciona, con Ctrl se suma o se quita; el extremo de una pared se arrastra
+ *   con todas las que se unen ahí; Mayús sobre una pared la parte y sobre un extremo sigue desde él;
+ *   Suprimir borra lo seleccionado y Escape lo suelta.
  * - Con la herramienta de mover, un clic sobre una puerta la abre o la cierra.
  *
  * Mientras se edita, el botón izquierdo es de la herramienta y el mapa se desplaza con el derecho o el del medio.
@@ -94,6 +115,9 @@ export class SceneTools {
   /** El tipo de luz que pone un clic. */
   private lightKind = 'torch';
   private roomChoice: RoomChoice = DEFAULT_ROOM_CHOICE;
+  private selectedWalls = new Set<string>();
+  private selectedLights = new Set<string>();
+  private drag: JointDrag | null = null;
   /** El modo salas; va dentro del mapa, debajo de las paredes. */
   readonly rooms: RoomTool;
 
@@ -144,6 +168,8 @@ export class SceneTools {
     this.deps.preview.clear();
     this.current = tool;
     this.rooms.setActive(tool === 'room');
+    this.drag = null;
+    if (tool === 'move' || tool === 'room') this.clearSelection();
     const editing = tool !== 'move';
     this.deps.viewport.drag({ mouseButtons: editing ? 'middle-right' : 'all' });
     this.deps.setTokensInteractive(!editing);
@@ -171,6 +197,10 @@ export class SceneTools {
   cancel(): boolean {
     this.movingLight = null;
     if (this.rooms.cancel()) return true;
+    if (!this.wallTool.isCurrentlyDrawing() && this.hasSelection) {
+      this.clearSelection();
+      return true;
+    }
     if (!this.wallTool.isCurrentlyDrawing()) return false;
     this.wallTool.cancelDrawing();
     return true;
@@ -186,6 +216,108 @@ export class SceneTools {
     this.deps.app.canvas.removeEventListener('dblclick', this.onDoubleClick);
     this.events.removeAllListeners();
     this.rooms.destroy();
+  }
+
+  private get hasSelection(): boolean {
+    return this.selectedWalls.size > 0 || this.selectedLights.size > 0;
+  }
+
+  private showSelection(): void {
+    this.deps.onSelection(new Set(this.selectedWalls), new Set(this.selectedLights));
+  }
+
+  private clearSelection(): void {
+    if (!this.hasSelection) return;
+    this.selectedWalls.clear();
+    this.selectedLights.clear();
+    this.showSelection();
+  }
+
+  /** Selecciona `id` en `set`; con `add` lo suma o lo quita, sin él reemplaza toda la selección. */
+  private select(set: Set<string>, id: string, add: boolean): void {
+    if (add) {
+      if (!set.delete(id)) set.add(id);
+    } else {
+      this.selectedWalls.clear();
+      this.selectedLights.clear();
+      set.add(id);
+    }
+    this.showSelection();
+  }
+
+  /** Suprimir: borra las paredes y las luces seleccionadas. Devuelve si había algo. */
+  deleteSelection(): boolean {
+    if (!this.hasSelection) return false;
+    const state = this.deps.store.getState();
+    state.editWalls([...this.selectedWalls].filter((id) => state.walls[id]), []);
+    for (const id of this.selectedLights) state.removeLight(id);
+    this.clearSelection();
+    return true;
+  }
+
+  /** El extremo de pared bajo el puntero. */
+  private vertexAt(point: Point): { wall: MapWall; at: Point } | null {
+    const reach = GRAB_PX / this.zoom;
+    let nearest: { wall: MapWall; at: Point } | null = null;
+    let nearestDistance = reach;
+    for (const wall of Object.values(this.deps.store.getState().walls)) {
+      for (const at of [{ x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 }]) {
+        const distance = Math.hypot(at.x - point.x, at.y - point.y);
+        if (distance <= nearestDistance) {
+          nearest = { wall, at };
+          nearestDistance = distance;
+        }
+      }
+    }
+    return nearest;
+  }
+
+  /**
+   * Un clic sobre lo que ya está puesto: toma el extremo de una pared para arrastrarlo, o selecciona
+   * la pared (y si es una puerta, un clic sin Ctrl la abre o la cierra). Sobre nada, suelta la
+   * selección salvo con Ctrl. Devuelve si había algo.
+   */
+  private pressWalls(point: Point, add: boolean): boolean {
+    const state = this.deps.store.getState();
+    const vertex = this.vertexAt(point);
+    if (vertex) {
+      if (add || !this.selectedWalls.has(vertex.wall.id)) this.select(this.selectedWalls, vertex.wall.id, add);
+      const segments = segmentsOf(state.walls);
+      const ends = endsAt(vertex.at, segments);
+      const farEnds = ends.flatMap((end) => segments[end.wallId]?.[end.end === 'p1' ? 'p2' : 'p1'] ?? []);
+      this.drag = { joint: vertex.at, pressedAt: point, ends, farEnds, moved: false, plain: !add };
+      return true;
+    }
+    const wall = this.wallAt(point, undefined, WALL_HIT_PX);
+    if (wall) {
+      this.select(this.selectedWalls, wall.id, add);
+      if (!add && wall.type === 'door') state.putWall({ ...wall, open: !wall.open });
+      return true;
+    }
+    if (!add) this.clearSelection();
+    return false;
+  }
+
+  /** La unión tomada sigue al puntero y cae sobre el extremo de otra pared cercana, salvo con Alt. */
+  private dragJoint(event: FederatedPointerEvent): void {
+    const drag = this.drag;
+    if (!drag) return;
+    const point = this.world(event);
+    if (!drag.moved && Math.hypot(point.x - drag.pressedAt.x, point.y - drag.pressedAt.y) < DRAG_THRESHOLD_PX / this.zoom) return;
+    drag.moved = true;
+    const state = this.deps.store.getState();
+    // Nunca sobre el otro extremo de una pared que se mueve con ella: la dejaría sin largo.
+    const to = event.altKey ? point : snapToWallEnd(point, segmentsOf(state.walls), this.zoom, { skip: new Set(drag.ends.map((end) => end.wallId)), avoid: drag.farEnds });
+    const moved: MapWall[] = [];
+    for (const end of drag.ends) {
+      const wall = moved.find((other) => other.id === end.wallId) ?? state.walls[end.wallId];
+      if (!wall) continue;
+      const next = end.end === 'p1' ? { ...wall, x1: to.x, y1: to.y } : { ...wall, x2: to.x, y2: to.y };
+      const index = moved.findIndex((other) => other.id === next.id);
+      if (index >= 0) moved[index] = next;
+      else moved.push(next);
+    }
+    state.editWalls([], moved);
   }
 
   private endChain(): void {
@@ -217,9 +349,9 @@ export class SceneTools {
     return Object.values(this.deps.store.getState().lights).find((light) => Math.hypot(light.x - point.x, light.y - point.y) <= grab) ?? null;
   }
 
-  private wallAt(point: Point, only?: MapWall['type']): MapWall | null {
+  private wallAt(point: Point, only?: MapWall['type'], reachPx = GRAB_PX): MapWall | null {
     let nearest: MapWall | null = null;
-    let nearestDistance = GRAB_PX / this.zoom;
+    let nearestDistance = reachPx / this.zoom;
     for (const wall of Object.values(this.deps.store.getState().walls)) {
       if (only && wall.type !== only) continue;
       const distance = distanceToSegment(point, wall);
@@ -253,28 +385,51 @@ export class SceneTools {
     if (event.button !== 0 || this.current === 'move') return;
     const state = this.deps.store.getState();
     const point = this.world(event);
-    if (this.current === 'wall') {
-      this.placeCorner(event);
-      this.drawPreview(event);
-      return;
-    }
     if (this.current === 'room') {
       this.rooms.pointerDown(point, event);
       return;
     }
-    if (this.current === 'light') {
-      const light = this.lightAt(point) ?? { id: crypto.randomUUID(), ...LIGHT_KINDS[this.lightKind]!, x: point.x, y: point.y };
-      state.putLight(light);
-      this.movingLight = light.id;
+    const add = event.ctrlKey || event.metaKey;
+    const drawsWalls = this.current === 'wall';
+    // Una cadena en curso se queda con cada clic, también sobre una pared o su extremo: ahí es donde se une a ellas.
+    if (drawsWalls && this.wallTool.isCurrentlyDrawing() && !add) {
+      this.placeCorner(event);
+      this.drawPreview(event);
       return;
     }
-    const light = this.lightAt(point);
+    if (drawsWalls && event.shiftKey && !add) {
+      // Mayús sobre un extremo sigue desde él; sobre una pared, la parte ahí.
+      const vertex = this.vertexAt(point);
+      if (vertex) {
+        this.wallTool.continueFromEndpoint(vertex.at.x, vertex.at.y);
+        return;
+      }
+      const wall = this.wallAt(point, undefined, WALL_HIT_PX);
+      const halves = wall && splitWall(segmentsOf(state.walls)[wall.id]!, point);
+      if (wall && halves) {
+        state.editWalls([wall.id], halves.map((half) => ({ ...toWall(half), ...(wall.type === 'door' && { open: wall.open }) })));
+        return;
+      }
+    }
+    // La marca de una luz toma el puntero antes que las paredes, salvo sobre el extremo de una.
+    const light = this.vertexAt(point) ? null : this.lightAt(point);
     if (light) {
-      state.removeLight(light.id);
+      if (add || !this.selectedLights.has(light.id)) this.select(this.selectedLights, light.id, add);
+      if (!add) this.movingLight = light.id;
       return;
     }
-    const wall = this.wallAt(point);
-    if (wall) state.removeWall(wall.id);
+    if ((!event.shiftKey || add) && this.pressWalls(point, add)) {
+      this.deps.preview.clear();
+      return;
+    }
+    if (this.current === 'light') {
+      const placed = { id: crypto.randomUUID(), ...LIGHT_KINDS[this.lightKind]!, x: point.x, y: point.y };
+      state.putLight(placed);
+      this.movingLight = placed.id;
+      return;
+    }
+    this.placeCorner(event);
+    this.drawPreview(event);
   };
 
   private readonly onMove = (event: FederatedPointerEvent): void => {
@@ -285,7 +440,11 @@ export class SceneTools {
       else this.deps.preview.clear();
       return;
     }
-    if (this.current === 'wall') {
+    if (this.drag) {
+      this.dragJoint(event);
+      return;
+    }
+    if (this.current === 'wall' && !this.movingLight) {
       this.drawPreview(event);
       return;
     }
@@ -314,6 +473,13 @@ export class SceneTools {
 
   private readonly onUp = (event: FederatedPointerEvent): void => {
     this.movingLight = null;
+    const drag = this.drag;
+    this.drag = null;
+    // Un clic sobre una unión, sin arrastrarla, empieza una pared desde ella.
+    if (drag && !drag.moved && drag.plain && this.current === 'wall' && !this.wallTool.isCurrentlyDrawing()) {
+      this.clearSelection();
+      this.wallTool.continueFromEndpoint(drag.joint.x, drag.joint.y);
+    }
     if (this.current !== 'room' || this.rooms.pointerUp() !== 'door-click') return;
     const door = this.doorAt(this.world(event));
     if (!door) return;
