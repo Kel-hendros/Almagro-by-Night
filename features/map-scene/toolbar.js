@@ -1,260 +1,333 @@
-// Dibuja la barra de herramientas del mapa a partir del catálogo (toolbar-catalog.js): la fila
-// de herramientas, la sub barra de la herramienta elegida (sus modos y lo de cada modo) y los
-// menús de opciones. No sabe qué hace cada botón: avisa a la pantalla (index.js) por `host`.
+// Dibuja la barra de herramientas del mapa a partir del catálogo (toolbar-catalog.js), con el
+// marcado de la de Atlas VTT, así toma sus hojas de estilo (map-engine/dist/abn-map-engine.css):
+//
+// - la barra principal, flotando abajo en el centro (MainToolbar, ResponsiveToolbar, ToolGroup);
+// - deshacer y rehacer a su izquierda (UndoRedoControls);
+// - las barras de la herramienta elegida encima: sus modos y lo de cada modo (ToolOptionsBar);
+// - el menú de opciones de cada herramienta (DropdownMenu y sus filas).
+//
+// No sabe qué hace cada botón: avisa a la pantalla (index.js) por `host`.
 (function initMapSceneToolbar(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
   const PENDING = "Todavía no está conectada";
-
-  function node(tag, className, text) {
-    const element = document.createElement(tag);
-    if (className) element.className = className;
-    if (text) element.textContent = text;
-    return element;
-  }
-
-  function icon(name) {
-    const element = document.createElement("i");
-    element.dataset.lucide = name;
-    return element;
-  }
-
-  function title(choice) {
-    const parts = [choice.label];
-    if (choice.key) parts[0] += ` (${choice.key})`;
-    if (choice.tip) parts.push(choice.tip);
-    if (!choice.ready) parts.push(PENDING);
-    return parts.join(" · ");
-  }
-
-  function button(choice, withText) {
-    const element = node("button", withText ? "map-scene__chip" : "btn-icon btn-icon--md");
-    element.type = "button";
-    element.title = title(choice);
-    element.setAttribute("aria-label", choice.label);
-    element.append(icon(choice.icon));
-    if (withText) element.append(node("span", "", choice.label));
-    if (!choice.ready) element.dataset.pending = "";
-    return element;
-  }
+  const CHOICE_CLASS = "atlas-tool-bar__choice";
+  let ids = 0;
 
   /**
-   * @param host.main, host.sub  dónde van la fila de herramientas y la sub barra
-   * @param host.state           lo elegido: `tool` y una entrada por cada `pick` del catálogo
+   * @param host.main   la barra principal (`.atlas-main-toolbar`)
+   * @param host.side   donde van deshacer y rehacer, a la izquierda de la barra
+   * @param host.sub    donde van las barras de la herramienta elegida, encima de la barra
+   * @param host.state  lo elegido: `tool` y una entrada por cada `pick` del catálogo
    * @param host.choose(key, value)  se eligió una herramienta, un modo o una opción
    * @param host.act(id)         se apretó una acción suelta
    * @param host.enabled(id)     si una acción suelta tiene algo que hacer ahora (opcional)
    * @param host.value(id)       el valor de una fila de menú (interruptor, deslizador, segmentos)
    * @param host.change(id, value)   cambió una fila de menú
+   * @param host.narratorView()  si se mira como narrador (y no como lo ven los jugadores)
+   * @param host.setNarratorView(on)
    */
   ns.createToolbar = function createToolbar(host) {
     const catalog = ns.toolbarCatalog;
+    const ui = ns.atlasControls;
+    const node = ui.element;
+    /** Los botones de la barra principal y de los lados, para ponerlos al día: `{ spec, face }`. */
+    const tools = [];
+    const sides = [];
+    let viewSwitch = null;
+    /** El menú abierto: `{ tool, holder, trigger, panel, rows }`. */
     let openMenu = null;
+    /** Mientras se arrastra un deslizador nada se rearma: se le iría de la mano. */
+    let dragging = false;
+
+    const subtitle = (spec) => (spec.ready ? spec.tip : [spec.tip, PENDING].filter(Boolean).join(" · "));
+
+    function faceOf(spec, onClick, className) {
+      const face = ui.toolButton({ icon: spec.icon, label: spec.label, shortcut: spec.key, subtitle: subtitle(spec), className, onClick });
+      // Una función que la barra muestra pero el mapa todavía no hace.
+      if (!spec.ready) face.node.dataset.pending = "";
+      return face;
+    }
+
+    // --- Menús ---
 
     function closeMenu() {
       if (!openMenu) return;
       openMenu.panel.remove();
+      openMenu.holder.dataset.state = "closed";
+      openMenu.trigger.classList.remove("atlas-is-active");
       openMenu.trigger.setAttribute("aria-expanded", "false");
       openMenu = null;
     }
 
-    function menuRow(row) {
-      if (row.sep) return node("hr", "map-scene__menu-sep");
-      if (row.heading) return node("div", "map-scene__menu-heading", row.heading);
-      const id = row.item || row.toggle || row.slider || row.segmented;
-      const line = node(row.item ? "button" : row.segmented ? "div" : "label", "map-scene__menu-row");
-      if (!row.ready) {
-        line.dataset.pending = "";
-        line.title = PENDING;
-      }
-      if (row.item) {
-        line.type = "button";
-        line.disabled = !row.ready || host.enabled?.(id) === false;
-        line.append(icon(row.icon), node("span", "", row.label));
-        line.addEventListener("click", () => {
-          closeMenu();
-          host.act(id);
-        });
-      } else if (row.toggle) {
-        const input = node("input");
-        input.type = "checkbox";
-        input.disabled = !row.ready;
-        input.checked = !!host.value(id);
-        input.addEventListener("change", () => host.change(id, input.checked));
-        line.append(node("span", "", row.label), input);
-      } else if (row.slider) {
-        const input = node("input", "map-scene__range");
-        const shown = node("span", "map-scene__menu-value");
-        const show = () => (shown.textContent = `${input.value}${row.unit || ""}`);
-        input.type = "range";
-        input.min = String(row.min);
-        input.max = String(row.max);
-        input.disabled = !row.ready;
-        input.value = String(host.value(id) ?? row.min);
-        input.addEventListener("input", () => {
-          show();
-          host.change(id, Number(input.value));
-        });
-        // Mientras se arrastra el menú no se rearma (ver refreshMenu); al soltar, sí.
-        input.addEventListener("change", () => {
-          input.blur();
-          refreshMenu();
-        });
-        show();
-        line.append(node("span", "", row.label), input, shown);
-      } else {
-        line.classList.add("map-scene__segmented");
-        line.setAttribute("role", "group");
-        const chosen = host.value(id);
-        for (const option of row.options) {
-          const segment = node("button", "map-scene__segment", option.label);
-          segment.type = "button";
-          segment.disabled = !row.ready;
-          segment.setAttribute("aria-pressed", String(option.value === chosen));
-          segment.addEventListener("click", () => {
-            host.change(id, option.value);
-            refreshMenu();
-          });
-          line.append(segment);
-        }
-      }
-      return line;
+    function itemRow(row) {
+      const id = row.item;
+      const button = node("button", "btn btn--ghost btn--sm atlas-dropdown-menu-item");
+      button.type = "button";
+      const check = node("span", "atlas-dropdown-menu-item__check");
+      button.append(check, ui.icon(row.icon), node("span", "", row.label));
+      if (row.key) button.append(node("span", "atlas-dropdown-menu-item__shortcut", row.key));
+      button.addEventListener("click", () => {
+        closeMenu();
+        host.act(id);
+      });
+      return {
+        node: button,
+        update() {
+          button.disabled = !row.ready || host.enabled?.(id) === false;
+          const chosen = host.value(id) === true;
+          if (chosen !== !!check.firstChild) check.replaceChildren(...(chosen ? [ui.icon("check")] : []));
+        },
+      };
     }
 
-    function fillMenu(panel, tool) {
-      panel.replaceChildren(...tool.menu.map(menuRow));
-      global.lucide?.createIcons?.();
+    function toggleRow(row) {
+      const id = row.toggle;
+      const line = node("div", "atlas-dropdown-toggle-row");
+      const label = node("span", "atlas-dropdown-toggle-row__label", row.label);
+      label.id = `map-scene-row-${++ids}`;
+      const control = ui.toggle({ labelledBy: label.id, onChange: (value) => host.change(id, value) });
+      line.append(label, control.node);
+      line.classList.toggle("atlas-dropdown-toggle-row--disabled", !row.ready);
+      return { node: line, update: () => control.update(!!host.value(id), !row.ready) };
     }
 
-    /** Un menú abierto se vuelve a armar cuando cambia lo que muestra. */
-    function refreshMenu() {
-      if (!openMenu) return;
-      const active = document.activeElement;
-      if (active?.type === "range" && openMenu.panel.contains(active)) return;
-      fillMenu(openMenu.panel, openMenu.tool);
+    function sliderRow(row) {
+      const id = row.slider;
+      const line = node("div", "atlas-dropdown-slider-row");
+      const head = node("div", "atlas-dropdown-slider-row__head");
+      const label = node("span", "atlas-dropdown-label", row.label);
+      label.id = `map-scene-row-${++ids}`;
+      const shown = node("span", "atlas-dropdown-slider-row__value");
+      head.append(label, shown);
+      const show = (value) => {
+        shown.textContent = `${value}${row.unit ?? "px"}`;
+        control.update({ values: [value], min: row.min, max: row.max, step: 1, disabled: !row.ready, labels: [row.label] });
+      };
+      const control = ui.slider({
+        onPress: () => (dragging = true),
+        onChange: (_, value) => {
+          show(value);
+          host.change(id, value);
+        },
+        onCommit: () => {
+          dragging = false;
+          refresh();
+        },
+      });
+      line.append(head, control.node);
+      line.classList.toggle("atlas-dropdown-slider-row--disabled", !row.ready);
+      const update = () => show(host.value(id) ?? row.min);
+      if (!row.colour) return { node: line, update };
+      // El deslizador y, a su lado, el color de lo que regula (la luz ambiental).
+      const pair = node("div", "atlas-scene-lighting__ambient");
+      const colour = node("input", "atlas-swatch atlas-swatch--picker");
+      colour.type = "color";
+      colour.setAttribute("aria-label", row.colour.label);
+      colour.disabled = !row.colour.ready;
+      colour.addEventListener("input", () => host.change(row.colour.id, colour.value));
+      ui.tooltip(colour, () => ({ label: row.colour.label, subtitle: row.colour.ready ? undefined : PENDING }));
+      pair.append(line, colour);
+      return {
+        node: pair,
+        update() {
+          update();
+          const value = host.value(row.colour.id);
+          if (typeof value === "string" && document.activeElement !== colour) colour.value = value;
+        },
+      };
     }
 
-    function toggleMenu(tool, trigger, anchor) {
+    function segmentedRow(row) {
+      const id = row.segmented;
+      const control = ui.segmented({ label: row.label, options: row.options, onChange: (value) => host.change(id, value) });
+      return { node: control.node, update: () => control.update(host.value(id), !row.ready) };
+    }
+
+    const menuRow = (row) => (row.item ? itemRow(row) : row.toggle ? toggleRow(row) : row.slider ? sliderRow(row) : segmentedRow(row));
+
+    function toggleMenu(tool, holder, trigger) {
       const wasOpen = openMenu?.tool === tool;
       closeMenu();
       if (wasOpen) return;
-      const panel = node("div", "map-scene__menu");
-      panel.setAttribute("role", "menu");
-      panel.setAttribute("aria-label", tool.menuLabel);
-      fillMenu(panel, tool);
-      anchor.append(panel);
+      const panel = node("div", "atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--left");
+      const rows = [];
+      for (const section of tool.menu) {
+        const block = node("div", `atlas-dropdown-section${section.look ? ` ${section.look}` : ""}`);
+        for (const spec of section.rows) {
+          const row = menuRow(spec);
+          rows.push(row);
+          block.append(row.node);
+        }
+        panel.append(block);
+      }
+      holder.append(panel);
+      holder.dataset.state = "open";
+      trigger.classList.add("atlas-is-active");
       trigger.setAttribute("aria-expanded", "true");
-      openMenu = { tool, trigger, panel };
+      openMenu = { tool, holder, trigger, panel, rows };
+      refreshMenu();
     }
+
+    /** Un menú abierto se pone al día en el lugar: no se rearma, así un interruptor no pierde el foco. */
+    function refreshMenu() {
+      if (!openMenu) return;
+      openMenu.rows.forEach((row) => row.update());
+      ui.drawIcons();
+    }
+
+    /** La flecha al lado de una herramienta, que abre su menú de opciones (DropdownMenu dentro de ToolGroup). */
+    function menuOf(tool) {
+      const holder = node("div", "atlas-dropdown-menu");
+      holder.dataset.state = "closed";
+      const trigger = node("button", "btn btn--ghost btn--icon atlas-dropdown-trigger btn--toolbar atlas-tool-group__chevron");
+      trigger.type = "button";
+      trigger.setAttribute("aria-haspopup", "menu");
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.append(ui.icon("chevron-down"), node("span", "sr-only", tool.menuLabel));
+      trigger.addEventListener("click", () => toggleMenu(tool, holder, trigger));
+      holder.append(trigger);
+      return holder;
+    }
+
+    // --- La barra principal y lo que va a sus lados ---
 
     function renderMain() {
-      const tools = node("div", "map-scene__group");
-      for (const tool of catalog.tools) {
-        const anchor = node("div", "map-scene__anchor");
-        const main = button(tool);
-        main.dataset.tool = tool.id;
-        main.addEventListener("click", () => host.choose("tool", tool.id));
-        anchor.append(main);
+      const slots = catalog.tools.map((tool) => {
+        const slot = node("div", "atlas-toolbar-item");
+        slot.dataset.toolbarItem = tool.id;
+        const content = node("div", "atlas-toolbar-item__content");
+        const face = faceOf(tool, () => host.choose("tool", tool.id));
+        tools.push({ spec: tool, face });
         if (tool.menu) {
-          const more = node("button", "map-scene__more");
-          more.type = "button";
-          more.title = tool.menuLabel;
-          more.setAttribute("aria-label", tool.menuLabel);
-          more.setAttribute("aria-haspopup", "menu");
-          more.setAttribute("aria-expanded", "false");
-          more.append(icon("chevron-down"));
-          more.addEventListener("click", (event) => {
-            event.stopPropagation();
-            toggleMenu(tool, more, anchor);
-          });
-          anchor.append(more);
-        }
-        tools.append(anchor);
-      }
-      const side = node("div", "map-scene__group");
+          const group = node("div", "atlas-tool-group");
+          group.append(face.node, menuOf(tool));
+          content.append(group);
+        } else content.append(face.node);
+        slot.append(content);
+        return slot;
+      });
+
+      // El interruptor de la vista queda al final de la barra: encendido, se mira como narrador.
+      const end = node("div", "atlas-toolbar-end");
+      const name = node("span", "", "Vista del narrador");
+      name.id = `map-scene-row-${++ids}`;
+      name.hidden = true;
+      viewSwitch = ui.toggle({ labelledBy: name.id, icons: { on: "eye", off: "eye-off" }, onChange: (on) => host.setNarratorView(on) });
+      ui.tooltip(viewSwitch.node, () => ({ label: host.narratorView() ? "Vista del narrador" : "Vista de jugadores", subtitle: host.narratorView() ? undefined : "El mapa como lo ven los jugadores" }));
+      end.append(name, viewSwitch.node);
+      host.main.replaceChildren(...slots, end);
+
+      const bar = node("div", "atlas-vtt-toolbar atlas-undo-redo-controls");
       for (const action of catalog.side) {
-        const element = button(action);
-        element.dataset.action = action.id;
-        element.disabled = !action.ready;
-        element.addEventListener("click", () => host.act(action.id));
-        side.append(element);
+        const face = faceOf(action, () => host.act(action.id));
+        sides.push({ spec: action, face });
+        bar.append(face.node);
       }
-      host.main.replaceChildren(tools, node("span", "map-scene__divider"), side);
+      host.side.replaceChildren(bar);
     }
 
-    function group(spec) {
-      const element = node("div", "map-scene__group");
-      if (spec.slider) {
-        const input = node("input", "map-scene__range");
-        input.type = "range";
-        input.min = String(spec.min);
-        input.max = String(spec.max);
-        input.value = String(host.value(spec.slider) ?? spec.min);
-        input.disabled = !spec.ready;
-        input.title = title(spec);
-        input.setAttribute("aria-label", spec.label);
-        // Solo avisa: la barra no se rearma mientras se arrastra.
-        input.addEventListener("input", () => host.change(spec.slider, Number(input.value)));
-        element.append(icon(spec.icon), input);
-        if (!spec.ready) element.dataset.pending = "";
-      } else if (spec.pick) {
-        element.setAttribute("role", "radiogroup");
-        for (const choice of spec.choices) {
-          const option = button(choice, spec.text);
-          option.setAttribute("aria-pressed", String(host.state[spec.pick] === choice.value));
-          option.addEventListener("click", () => host.choose(spec.pick, choice.value));
-          element.append(option);
-        }
-      } else {
-        for (const action of spec.actions || []) {
-          const option = button(action);
-          option.disabled = !action.ready || host.enabled?.(action.id) === false;
-          option.addEventListener("click", () => host.act(action.id));
-          element.append(option);
-        }
-      }
-      return element;
+    // --- Las barras de la herramienta elegida ---
+
+    function choiceButtons(spec, kind) {
+      return spec.choices.map((choice) => {
+        const face = faceOf(choice, () => host.choose(spec.pick, choice.value), kind === "choice" ? CHOICE_CLASS : undefined);
+        const chosen = host.state[spec.pick] === choice.value;
+        face.update({ active: chosen, pressed: chosen });
+        return face.node;
+      });
     }
+
+    function switchButton(spec) {
+      const face = faceOf(spec, () => host.change(spec.toggle, !host.value(spec.toggle)), CHOICE_CLASS);
+      const on = !!host.value(spec.toggle) && !!spec.ready;
+      face.update({ active: on, pressed: on, disabled: !spec.ready });
+      return face.node;
+    }
+
+    function barSlider(spec) {
+      const holder = node("div", "map-scene__bar-slider");
+      if (!spec.ready) holder.dataset.pending = "";
+      const show = (value) => control.update({ values: [value], min: spec.min, max: spec.max, step: 1, disabled: !spec.ready, labels: [spec.label] });
+      const control = ui.slider({
+        onPress: () => (dragging = true),
+        onChange: (_, value) => {
+          show(value);
+          host.change(spec.slider, value);
+        },
+        onCommit: () => (dragging = false),
+      });
+      show(host.value(spec.slider) ?? spec.min);
+      ui.tooltip(holder, () => ({ label: spec.label, subtitle: subtitle(spec) }));
+      holder.append(ui.icon(spec.icon), control.node);
+      return [holder];
+    }
+
+    function actionButtons(spec) {
+      return (spec.actions || []).map((action) => {
+        const face = faceOf(action, () => host.act(action.id), CHOICE_CLASS);
+        face.update({ disabled: !action.ready || host.enabled?.(action.id) === false });
+        return face.node;
+      });
+    }
+
+    const groupBreak = () => {
+      const gap = node("span", "atlas-tool-bar__break");
+      gap.setAttribute("aria-hidden", "true");
+      return gap;
+    };
 
     function renderSub() {
+      if (dragging) return;
       const tool = catalog.tools.find((candidate) => candidate.id === host.state.tool);
-      const parts = [];
+      const bars = [];
       if (tool?.modes) {
-        const modes = group(tool.modes);
+        const modes = node("div", "atlas-tool-bar atlas-tool-bar--modes");
+        modes.setAttribute("role", "toolbar");
         modes.setAttribute("aria-label", tool.modes.label);
-        for (const toggle of tool.modes.switches || []) {
-          const element = button(toggle);
-          element.disabled = !toggle.ready;
-          element.setAttribute("aria-pressed", String(!!host.value(toggle.toggle)));
-          element.addEventListener("click", () => host.change(toggle.toggle, !host.value(toggle.toggle)));
-          modes.append(element);
-        }
-        parts.push(modes);
+        modes.append(...choiceButtons(tool.modes, "mode"));
+        const switches = tool.modes.switches || [];
+        if (switches.length > 0) modes.append(groupBreak(), ...switches.map(switchButton));
+        bars.push(modes);
       }
-      const bar = tool?.bar || tool?.bars?.[host.state[tool.modes?.pick]] || [];
-      for (const spec of bar) parts.push(node("span", "map-scene__divider"), group(spec));
-      host.sub.replaceChildren(...parts);
-      host.sub.classList.toggle("hidden", parts.length === 0);
+      const groups = tool?.bar || tool?.bars?.[host.state[tool.modes?.pick]] || [];
+      if (groups.length > 0) {
+        const own = node("div", "atlas-tool-bar atlas-tool-bar--tools");
+        own.setAttribute("role", "toolbar");
+        groups.forEach((spec, index) => {
+          if (index > 0) own.append(groupBreak());
+          own.append(...(spec.slider ? barSlider(spec) : spec.pick ? choiceButtons(spec, "choice") : actionButtons(spec)));
+        });
+        bars.push(own);
+      }
+      // Sin barras el lugar queda vacío de verdad: así Atlas no le guarda sitio.
+      if (bars.length === 0) host.sub.replaceChildren();
+      else {
+        const holder = node("div", "atlas-tool-bars");
+        holder.append(...bars);
+        host.sub.replaceChildren(holder);
+      }
     }
 
     function refresh() {
-      host.main.querySelectorAll("[data-tool]").forEach((element) => {
-        element.setAttribute("aria-pressed", String(element.dataset.tool === host.state.tool));
-      });
+      for (const { spec, face } of tools) face.update({ active: spec.id === host.state.tool });
       // Una acción conectada puede no tener nada que hacer ahora (nada que deshacer).
-      host.main.querySelectorAll("[data-action]").forEach((element) => {
-        const action = catalog.side.find((candidate) => candidate.id === element.dataset.action);
-        element.disabled = !action?.ready || host.enabled?.(action.id) === false;
-      });
+      for (const { spec, face } of sides) face.update({ disabled: !spec.ready || host.enabled?.(spec.id) === false });
+      viewSwitch.update(host.narratorView());
       renderSub();
+      ui.dropStaleTooltip();
       refreshMenu();
-      global.lucide?.createIcons?.();
+      ui.drawIcons();
     }
 
-    const onDocumentClick = (event) => {
-      // Por el camino del clic y no por `contains`: un menú que se rearma al hacer clic ya no tiene adentro lo que se apretó.
-      if (openMenu && !event.composedPath().includes(openMenu.panel)) closeMenu();
+    // Como en Atlas: apretar fuera del menú, o Escape, lo cierra.
+    const onPointerDown = (event) => {
+      if (openMenu && !openMenu.holder.contains(event.target)) closeMenu();
     };
-    document.addEventListener("click", onDocumentClick);
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") closeMenu();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
 
     renderMain();
     refresh();
@@ -264,7 +337,9 @@
       closeMenu,
       destroy() {
         closeMenu();
-        document.removeEventListener("click", onDocumentClick);
+        ui.hideTooltip();
+        document.removeEventListener("pointerdown", onPointerDown);
+        document.removeEventListener("keydown", onKeyDown);
       },
     };
   };

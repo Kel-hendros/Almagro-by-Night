@@ -1,8 +1,8 @@
-// Los controles de Atlas VTT que la pantalla del mapa dibuja: el deslizador, la lista para elegir
-// y el interruptor.
+// Los controles de Atlas VTT que la pantalla del mapa dibuja: el deslizador, la lista para elegir,
+// el interruptor, el botón de una barra, la elección en segmentos y el cartel de un botón.
 //
 // En Atlas son componentes de React (packages/components/primitives: slider.tsx, Select.tsx,
-// Toggle.tsx). Acá se arma el mismo marcado con el DOM, con las mismas clases, así se ven con las
+// Toggle.tsx, ToolButton.tsx, SegmentedControl.tsx, tooltip.tsx). Acá se arma el mismo marcado con el DOM, con las mismas clases, así se ven con las
 // hojas de estilo de Atlas (map-engine/dist/abn-map-engine.css), y se comportan igual.
 //
 // Cada uno devuelve `{ node, update(...) }`: el elemento para poner en la pantalla y cómo ponerlo
@@ -250,8 +250,11 @@
     };
   }
 
-  /** Un interruptor: un clic, Enter o Espacio lo cambian. */
-  function toggle({ labelledBy, onChange }) {
+  /**
+   * Un interruptor: un clic, Enter o Espacio lo cambian. `icons` dice qué ícono lleva encendido y
+   * apagado (sin dato, una tilde y una cruz, como en Atlas).
+   */
+  function toggle({ labelledBy, onChange, icons = { on: "check", off: "x" } }) {
     const root = element("div", "atlas-toggle");
     root.setAttribute("role", "switch");
     root.setAttribute("aria-labelledby", labelledBy);
@@ -261,26 +264,164 @@
     track.append(thumb);
     root.append(track);
     let value = false;
-    root.addEventListener("click", () => onChange(!value));
+    let disabled = false;
+    root.addEventListener("click", () => {
+      if (!disabled) onChange(!value);
+    });
     root.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      onChange(!value);
+      if (!disabled) onChange(!value);
     });
     return {
       node: root,
-      update(next) {
+      /** `off`: se muestra pero no se puede cambiar. */
+      update(next, off = false) {
+        disabled = off;
+        root.classList.toggle("atlas-toggle--disabled", off);
+        if (off) root.setAttribute("aria-disabled", "true");
+        else root.removeAttribute("aria-disabled");
         if (thumb.firstChild && value === !!next) return;
         value = !!next;
         const state = value ? "on" : "off";
         root.setAttribute("aria-checked", String(value));
         track.className = `atlas-toggle__switch atlas-toggle__switch--${state}`;
         thumb.className = `atlas-toggle__thumb atlas-toggle__thumb--${state}`;
-        thumb.replaceChildren(icon(value ? "check" : "x", "atlas-toggle__icon"));
+        thumb.replaceChildren(icon(value ? icons.on : icons.off, "atlas-toggle__icon"));
         drawIcons();
       },
     };
   }
 
-  ns.atlasControls = { element, icon, drawIcons, slider, select, toggle };
+  // --- El cartel de un botón (tooltip.tsx): aparece arriba del botón al dejarle el puntero encima ---
+
+  const TOOLTIP_DELAY_MS = 300;
+  const TOOLTIP_GAP = 10;
+  let shownTip = null;
+  let tipTarget = null;
+  let tipTimer = 0;
+
+  function hideTooltip() {
+    clearTimeout(tipTimer);
+    shownTip?.remove();
+    shownTip = null;
+    tipTarget = null;
+  }
+
+  /** Saca el cartel de un botón que ya no está en la pantalla (una barra que se rearmó). */
+  function dropStaleTooltip() {
+    if (tipTarget && !tipTarget.isConnected) hideTooltip();
+  }
+
+  function showTooltip(target, text) {
+    const layer = document.querySelector(".map-scene__atlas-layer");
+    if (!layer || !target.isConnected || !text.label) return;
+    const place = element("div", "map-scene__tip");
+    const content = element("div", "tooltip-content");
+    content.dataset.side = "top";
+    content.dataset.state = "delayed-open";
+    content.setAttribute("role", "tooltip");
+    const body = element("div");
+    const inner = element("div", "tooltip-inner");
+    inner.append(element("span", "tooltip-label", text.label));
+    if (text.shortcut) inner.append(element("kbd", "tooltip-kbd", text.shortcut));
+    body.append(inner);
+    if (text.subtitle) body.append(element("span", "tooltip-subtitle", text.subtitle));
+    content.append(body);
+    place.append(content);
+    layer.append(place);
+    // Centrado sobre el botón, sin salirse de la ventana.
+    const box = target.getBoundingClientRect();
+    const half = place.offsetWidth / 2;
+    const x = Math.min(global.innerWidth - half - 8, Math.max(half + 8, box.left + box.width / 2));
+    place.style.setProperty("--map-scene-tip-x", `${x}px`);
+    place.style.setProperty("--map-scene-tip-y", `${box.top - TOOLTIP_GAP}px`);
+    shownTip = place;
+  }
+
+  /** `text()` da lo que dice el cartel de `target`: `{ label, shortcut, subtitle }`. */
+  function tooltip(target, text) {
+    target.addEventListener("pointerenter", () => {
+      hideTooltip();
+      tipTarget = target;
+      tipTimer = setTimeout(() => showTooltip(target, text()), TOOLTIP_DELAY_MS);
+    });
+    target.addEventListener("pointerleave", hideTooltip);
+    target.addEventListener("pointerdown", hideTooltip);
+  }
+
+  /**
+   * El botón de una barra (ToolButton): un ícono, y su nombre en el cartel. `className` es la de
+   * un botón dentro de la barra de un modo (`atlas-tool-bar__choice`).
+   */
+  function toolButton({ icon: name, label, shortcut, subtitle, className, onClick }) {
+    const root = element("div", "atlas-tool-button");
+    // Atlas envuelve el botón: sus reglas lo buscan ahí, y el cartel sale también de un botón que no toma el puntero.
+    const wrap = element("span", "map-scene__tool-wrap");
+    const button = element("button", `btn btn--toolbar btn--icon${className ? ` ${className}` : ""}`);
+    button.type = "button";
+    button.append(icon(name), element("span", "sr-only", label));
+    wrap.append(button);
+    root.append(wrap);
+    const text = { label, shortcut, subtitle };
+    tooltip(wrap, () => text);
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") !== "true") onClick();
+    });
+    return {
+      node: root,
+      button,
+      /** `active`: es lo elegido; `pressed`: lo mismo, dicho a quien no ve (solo en una elección); `disabled`: no se puede ahora. */
+      update({ active = false, pressed, disabled = false, subtitle: why }) {
+        button.classList.toggle("is-active", active);
+        button.classList.toggle("atlas-tool-button--disabled", disabled);
+        if (pressed === undefined) button.removeAttribute("aria-pressed");
+        else button.setAttribute("aria-pressed", String(pressed));
+        if (disabled) button.setAttribute("aria-disabled", "true");
+        else button.removeAttribute("aria-disabled");
+        if (why !== undefined) text.subtitle = why;
+      },
+    };
+  }
+
+  /**
+   * Una elección entre varias, en segmentos (SegmentedControl). Cada opción es
+   * `{ value, label, icon }`: con ícono, el nombre va en su cartel.
+   */
+  function segmented({ label, options, onChange }) {
+    const root = element("div", "atlas-segmented");
+    root.setAttribute("role", "radiogroup");
+    root.setAttribute("aria-label", label);
+    const buttons = options.map((option) => {
+      const button = element("button", `btn btn--ghost atlas-segmented__option${option.icon ? " atlas-segmented__option--icon" : ""}`);
+      button.type = "button";
+      button.setAttribute("role", "radio");
+      if (option.icon) {
+        const holder = element("span", "atlas-segmented__icon");
+        holder.setAttribute("aria-hidden", "true");
+        holder.append(icon(option.icon));
+        button.append(holder);
+        button.setAttribute("aria-label", option.label);
+        tooltip(button, () => ({ label: option.label }));
+      } else button.append(option.label);
+      button.addEventListener("click", () => onChange(option.value));
+      root.append(button);
+      return button;
+    });
+    return {
+      node: root,
+      update(value, disabled = false) {
+        if (disabled) root.setAttribute("aria-disabled", "true");
+        else root.removeAttribute("aria-disabled");
+        buttons.forEach((button, index) => {
+          const chosen = options[index].value === value;
+          button.classList.toggle("atlas-active", chosen);
+          button.setAttribute("aria-checked", String(chosen));
+          button.disabled = disabled;
+        });
+      },
+    };
+  }
+
+  ns.atlasControls = { element, icon, drawIcons, slider, select, toggle, tooltip, hideTooltip, dropStaleTooltip, toolButton, segmented };
 })(window);

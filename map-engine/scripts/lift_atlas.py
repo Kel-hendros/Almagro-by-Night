@@ -71,6 +71,56 @@ def style_closure(entries):
     return seen
 
 
+def scss_statements(text):
+    """Parte un bloque de SCSS en sus sentencias de primer nivel, cada una con los comentarios que la preceden."""
+    out, start, depth, i, n = [], 0, 0, 0, len(text)
+    while i < n:
+        two = text[i:i + 2]
+        if two == '//':
+            i = text.find('\n', i)
+            i = n if i < 0 else i
+        elif two == '/*':
+            i = text.find('*/', i) + 2
+        elif text[i] in '\'"':
+            i = text.find(text[i], i + 1) + 1
+        elif two == '#{':
+            # Una interpolación: sus llaves no abren ni cierran una regla.
+            i = text.find('}', i) + 1
+        elif text[i] == '{':
+            depth += 1
+            i += 1
+        elif text[i] == '}':
+            depth -= 1
+            i += 1
+            if depth == 0:
+                out.append(text[start:i])
+                start = i
+        elif text[i] == ';' and depth == 0:
+            i += 1
+            out.append(text[start:i])
+            start = i
+        else:
+            i += 1
+    return out
+
+
+SCSS_COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
+MAIN_SCOPE = re.compile(r'^\.atlas-vtt-plugin \{\n(.*?)^\}', re.M | re.S)
+
+
+def main_rules(main, names):
+    """De `styles/main.scss` de Atlas, las reglas de `.atlas-vtt-plugin` que nombran algo de `names`, sin tocarlas."""
+    kept = []
+    for scope in MAIN_SCOPE.findall(open(main, encoding='utf-8').read()):
+        for statement in scss_statements(scope):
+            code = SCSS_COMMENT.sub('', statement).strip()
+            head = re.split(r'(?<!#)\{', code, maxsplit=1)[0] if not code.startswith('@media') else code
+            # Las variables que las reglas usan van siempre; de lo demás, lo que nombra algo de la lista.
+            if re.match(r'\$[\w-]+\s*:', code) or ('{' in code and not code.startswith('&') and any(name in head for name in names)):
+                kept.append(statement.strip('\n'))
+    return kept
+
+
 def shims():
     """Los reemplazos: ruta relativa (la del archivo de Atlas que reemplazan) -> nuestro archivo."""
     found = {}
@@ -143,9 +193,17 @@ def main():
             os.rmdir(folder)
     os.makedirs(STYLES, exist_ok=True)
     for name in os.listdir(STYLES):
-        if os.path.join(STYLES, name) not in wanted_shared:
+        if os.path.join(STYLES, name) not in wanted_shared and name != '_main-rules.scss':
             os.remove(os.path.join(STYLES, name))
     wanted.update(wanted_shared)
+    rule_names = [line.strip() for line in open(os.path.join(HERE, 'atlas-main-rules.txt')) if line.strip() and not line.startswith('# ')]
+    rules = main_rules(os.path.join(shared, 'main.scss'), rule_names)
+    extract = ('// Reglas de `styles/main.scss` de Atlas VTT, copiadas sin tocar por `scripts/lift_atlas.py`: las que nombran\n'
+               '// algo de `scripts/atlas-main-rules.txt`. No se edita a mano. Como en Atlas, valen dentro de `.atlas-vtt-plugin`.\n'
+               "@use './tokens' as *;\n@use './mixins' as *;\n\n" + '\n\n'.join(rules) + '\n')
+    extract_path = os.path.join(STYLES, '_main-rules.scss')
+    if not (os.path.isfile(extract_path) and open(extract_path, encoding='utf-8').read() == extract):
+        open(extract_path, 'w', encoding='utf-8').write(extract)
     for target, path in sorted(wanted.items()):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         if not (os.path.isfile(target) and filecmp.cmp(path, target, shallow=False)):
@@ -162,6 +220,8 @@ def main():
                   f'- Paquetes externos que usan: {", ".join(sorted(external))}\n')
         out.write(f'\n## Estilos\n\n{len(styles)} hojas de estilo de Atlas, también sin modificar: las de `src/app/` están acá con su ruta, '
                   'y las de la carpeta `styles/` de Atlas (sus medidas y sus mixins) en `map-engine/styles/`. '
+                  'De `styles/main.scss`, la hoja de toda la aplicación de Atlas, solo las reglas que nombra '
+                  f'`scripts/atlas-main-rules.txt` ({len(rules)}), copiadas sin tocar a `styles/_main-rules.scss`. '
                   'Las compone `src/ui/atlas-ui.scss`, que es nuestro.\n')
         if used:
             out.write('\n## Reemplazos\n\n'

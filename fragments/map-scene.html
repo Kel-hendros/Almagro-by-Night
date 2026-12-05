@@ -28,34 +28,6 @@
         <span id="map-scene-message" class="map-scene__message" role="status"></span>
     </header>
 
-    <div id="map-scene-toolbar" class="map-scene__toolbar hidden" role="toolbar" aria-label="Herramientas del mapa">
-        <div id="map-scene-tools" class="map-scene__tools"></div>
-        <div class="map-scene__group map-scene__group--end">
-            <button id="map-scene-player-view" type="button" class="btn-icon btn-icon--md" aria-pressed="false" title="Vista de jugadores" aria-label="Vista de jugadores"><i data-lucide="eye"></i></button>
-            <div class="map-scene__anchor">
-                <button id="map-scene-scene-button" type="button" class="btn-icon btn-icon--md" aria-haspopup="true" aria-expanded="false" title="Mapa y cuadrícula" aria-label="Mapa y cuadrícula"><i data-lucide="image"></i></button>
-                <div id="map-scene-scene-menu" class="map-scene__menu map-scene__menu--end hidden">
-                    <button id="map-scene-background-button" type="button" class="map-scene__menu-row"><i data-lucide="image"></i><span>Imagen de fondo</span></button>
-                    <button id="map-scene-align-button" type="button" class="map-scene__menu-row"><i data-lucide="grid"></i><span>Alinear cuadrícula</span></button>
-                    <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
-                    <hr class="map-scene__menu-sep">
-                    <label class="map-scene__menu-row">
-                        <span>Casilla (px)</span>
-                        <input id="map-scene-grid-size" class="map-scene__input map-scene__input--number" type="number" min="10" max="500" step="any">
-                    </label>
-                    <label class="map-scene__menu-row">
-                        <span>Corrimiento X</span>
-                        <input id="map-scene-grid-offset-x" class="map-scene__input map-scene__input--number" type="number" step="any">
-                    </label>
-                    <label class="map-scene__menu-row">
-                        <span>Corrimiento Y</span>
-                        <input id="map-scene-grid-offset-y" class="map-scene__input map-scene__input--number" type="number" step="any">
-                    </label>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <div id="map-scene-align" class="map-scene__toolbar hidden" role="group" aria-label="Alinear cuadrícula">
         <div class="map-scene__group">
             <button id="map-scene-align-find" type="button" class="btn btn--secondary">Buscar grilla</button>
@@ -69,8 +41,49 @@
 
     <div id="map-scene-empty" class="map-scene__empty hidden"></div>
     <div id="map-scene-canvas" class="map-scene__canvas">
-        <div id="map-scene-subbar" class="map-scene__toolbar map-scene__toolbar--sub hidden" role="toolbar" aria-label="Opciones de la herramienta"></div>
         <span id="map-scene-hint" class="map-scene__hint"></span>
+        <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
+             la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
+        <div id="map-scene-toolbar" class="map-scene__chrome atlas-vtt-plugin hidden">
+            <div class="atlas-bottom-toolbar-row">
+                <div class="atlas-bottom-toolbar-row__lead"></div>
+                <div id="map-scene-side" class="atlas-bottom-toolbar-row__start"></div>
+                <div id="map-scene-tools" class="atlas-vtt-toolbar atlas-main-toolbar" role="toolbar" aria-label="Herramientas del mapa"></div>
+                <div class="atlas-bottom-toolbar-row__end">
+                    <div class="atlas-vtt-toolbar">
+                        <div id="map-scene-scene-holder" class="atlas-dropdown-menu" data-state="closed">
+                            <div class="atlas-tool-button">
+                                <span class="map-scene__tool-wrap">
+                                    <button id="map-scene-scene-button" type="button" class="btn btn--toolbar btn--icon" aria-haspopup="menu" aria-expanded="false"><i data-lucide="image"></i><span class="sr-only">Mapa y cuadrícula</span></button>
+                                </span>
+                            </div>
+                            <div id="map-scene-scene-menu" class="atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--right hidden">
+                                <div class="atlas-dropdown-section">
+                                    <button id="map-scene-background-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-lucide="image"></i><span>Imagen de fondo</span></button>
+                                    <button id="map-scene-align-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-lucide="grid"></i><span>Alinear cuadrícula</span></button>
+                                    <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
+                                </div>
+                                <div class="atlas-dropdown-section">
+                                    <label class="atlas-dropdown-toggle-row">
+                                        <span class="atlas-dropdown-toggle-row__label">Casilla (px)</span>
+                                        <input id="map-scene-grid-size" class="map-scene__number" type="number" min="10" max="500" step="any">
+                                    </label>
+                                    <label class="atlas-dropdown-toggle-row">
+                                        <span class="atlas-dropdown-toggle-row__label">Corrimiento X</span>
+                                        <input id="map-scene-grid-offset-x" class="map-scene__number" type="number" step="any">
+                                    </label>
+                                    <label class="atlas-dropdown-toggle-row">
+                                        <span class="atlas-dropdown-toggle-row__label">Corrimiento Y</span>
+                                        <input id="map-scene-grid-offset-y" class="map-scene__number" type="number" step="any">
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div id="map-scene-subbar" class="atlas-bottom-toolbar-row__options"></div>
+            </div>
+        </div>
     </div>
     <div id="map-scene-context-menu" class="map-scene__menu map-scene__menu--context hidden" role="menu"></div>
     <!-- Lo que se dibuja con las hojas de estilo de Atlas (`atlas-vtt-plugin`) flota sobre toda la ventana. -->

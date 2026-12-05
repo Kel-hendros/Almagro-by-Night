@@ -45,10 +45,6 @@ body {
     width: 200px;
 }
 
-.map-scene__input--number {
-    width: 76px;
-}
-
 .map-scene__message {
     margin-left: auto;
     color: var(--theme-text-secondary);
@@ -86,25 +82,12 @@ body {
     border-bottom: 1px solid var(--theme-border-divider);
 }
 
-.map-scene__check {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--theme-text-secondary);
-    font-size: 0.9rem;
-}
-
-.map-scene__range {
-    width: 120px;
-    accent-color: var(--theme-accent);
-}
-
-/* Encima del mapa, para que cambiar de herramienta no mueva el lienzo. */
+/* Encima del mapa, para que cambiar de herramienta no mueva el lienzo. Arriba: abajo va la barra. */
 .map-scene__hint {
     position: absolute;
     left: 12px;
     right: 12px;
-    bottom: 12px;
+    top: 12px;
     z-index: 1;
     width: fit-content;
     padding: 4px 10px;
@@ -120,108 +103,9 @@ body {
     display: none;
 }
 
-/* --- Barra de herramientas (organización de Atlas VTT) --- */
-
-.map-scene__tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-}
-
-.map-scene__group--end {
-    margin-left: auto;
-}
-
-/* Flota sobre el mapa, como en Atlas: que aparezca o cambie no corre el lienzo. */
-.map-scene__toolbar--sub {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    z-index: 2;
-    gap: 12px;
-    max-width: calc(100% - 16px);
-    border: 1px solid var(--theme-border-divider);
-    border-radius: 8px;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 30%);
-}
-
-.map-scene__divider {
-    align-self: stretch;
-    width: 1px;
-    background: var(--theme-border-divider);
-}
-
-/* Un botón con su menú: el menú se abre pegado debajo. */
-.map-scene__anchor {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-}
-
-.map-scene__more {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 14px;
-    height: 30px;
-    padding: 0;
-    color: var(--theme-text-tertiary);
-    background: none;
-    border: 0;
-    border-radius: 4px;
-    cursor: pointer;
-}
-
-.map-scene__more:hover,
-.map-scene__more[aria-expanded="true"] {
-    color: var(--theme-text-primary);
-    background: var(--theme-bg-elevated);
-}
-
-.map-scene__more .lucide {
-    width: 12px;
-    height: 12px;
-}
-
 /* Una función que la barra muestra pero el mapa todavía no hace. */
 .map-scene [data-pending] {
     opacity: 0.45;
-}
-
-.map-scene [data-pending][aria-pressed="true"] {
-    opacity: 0.8;
-}
-
-.map-scene__chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 10px;
-    color: var(--theme-text-secondary);
-    background: color-mix(in srgb, var(--theme-bg-elevated) 86%, transparent);
-    border: 1px solid var(--theme-text-tertiary);
-    border-radius: 8px;
-    font: inherit;
-    font-size: 0.85rem;
-    cursor: pointer;
-}
-
-.map-scene__chip .lucide {
-    width: 14px;
-    height: 14px;
-}
-
-.map-scene__chip:hover {
-    color: var(--theme-text-primary);
-    border-color: var(--theme-text-secondary);
-}
-
-.map-scene__chip[aria-pressed="true"] {
-    color: var(--theme-accent);
-    border-color: var(--theme-accent);
 }
 
 .map-scene__menu {
@@ -238,11 +122,6 @@ body {
     border: 1px solid var(--theme-border-primary);
     border-radius: 8px;
     box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
-}
-
-.map-scene__menu--end {
-    left: auto;
-    right: 0;
 }
 
 .map-scene__menu--context {
@@ -301,56 +180,6 @@ button.map-scene__menu-row:disabled {
     height: 14px;
 }
 
-.map-scene__menu-row input[type="checkbox"] {
-    accent-color: var(--theme-accent);
-}
-
-.map-scene__menu-value {
-    min-width: 40px;
-    color: var(--theme-text-secondary);
-    text-align: right;
-}
-
-.map-scene__menu-heading {
-    padding: 4px 8px 0;
-    color: var(--theme-text-secondary);
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
-
-.map-scene__menu-sep {
-    width: 100%;
-    margin: 4px 0;
-    border: 0;
-    border-top: 1px solid var(--theme-border-divider);
-}
-
-.map-scene__segmented {
-    flex-wrap: wrap;
-    gap: 4px;
-}
-
-.map-scene__segment {
-    padding: 4px 8px;
-    color: var(--theme-text-secondary);
-    background: var(--theme-bg-elevated);
-    border: 1px solid var(--theme-border-primary);
-    border-radius: 6px;
-    font: inherit;
-    font-size: 0.8rem;
-    cursor: pointer;
-}
-
-.map-scene__segment:disabled {
-    cursor: not-allowed;
-}
-
-.map-scene__segment[aria-pressed="true"] {
-    color: var(--theme-accent);
-    border-color: var(--theme-accent);
-}
-
 /* Lo que se dibuja con las hojas de estilo de Atlas (map-engine/dist/abn-map-engine.css) flota
    sobre toda la ventana, en una capa que no toma los clics: los toma lo que hay en ella. */
 .map-scene__atlas-layer {
@@ -372,16 +201,16 @@ button.map-scene__menu-row:disabled {
 
 /* El deslizador de Atlas, armado sin React: dónde está cada punta y qué tramo va lleno lo dice
    quien lo dibuja. Una punta queda dentro de la pista por la mitad de su ancho, como en Atlas. */
-.map-scene__atlas-layer .slider-root {
+.map-scene .atlas-vtt-plugin .slider-root {
     height: 1rem;
     cursor: pointer;
 }
 
-.map-scene__atlas-layer .slider-root[data-disabled] {
+.map-scene .atlas-vtt-plugin .slider-root[data-disabled] {
     cursor: default;
 }
 
-.map-scene__atlas-layer .slider-range {
+.map-scene .atlas-vtt-plugin .slider-range {
     left: var(--atlas-slider-from, 0%);
     right: var(--atlas-slider-to, 0%);
 }
@@ -390,4 +219,69 @@ button.map-scene__menu-row:disabled {
     position: absolute;
     left: calc(var(--atlas-slider-at, 0) * 1% + 8px - var(--atlas-slider-at, 0) * 0.16px);
     translate: -50% 0;
+}
+
+/* --- La barra de herramientas, con las hojas de estilo de Atlas --- */
+
+/* En Atlas la fila de abajo se mide contra la ventana, que es toda del mapa. Acá el mapa es una
+   parte de la pantalla: la fila se mide contra él. */
+.map-scene__canvas .atlas-vtt-plugin .atlas-bottom-toolbar-row {
+    position: absolute;
+}
+
+/* Atlas envuelve cada botón de una barra en un elemento que lo ciñe. */
+.map-scene__tool-wrap {
+    display: inline-flex;
+}
+
+/* El nombre de un botón que solo muestra un ícono, para quien no lo ve. */
+.map-scene .atlas-vtt-plugin .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* Un deslizador dentro de la barra de un modo: su ícono y la pista. */
+.map-scene__bar-slider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 148px;
+    padding-inline: 8px;
+    color: var(--text-muted);
+}
+
+.map-scene__bar-slider .lucide {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+.map-scene__bar-slider .slider-root {
+    flex: 1;
+}
+
+/* Un número de la escena en su menú (el tamaño de la casilla). */
+.map-scene__number {
+    width: 76px;
+    height: var(--input-height);
+    padding: 0 8px;
+    color: var(--text-normal);
+    background: var(--background-modifier-form-field);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 6px;
+    font: inherit;
+    font-size: var(--font-ui-small);
+}
+
+/* El cartel de un botón: arriba de él, donde lo pone quien lo muestra. */
+.map-scene__tip {
+    position: fixed;
+    top: var(--map-scene-tip-y, 0);
+    left: var(--map-scene-tip-x, 0);
+    width: max-content;
+    translate: -50% -100%;
 }

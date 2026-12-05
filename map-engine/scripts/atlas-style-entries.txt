@@ -11,3 +11,11 @@ src/app/packages/components/primitives/select.scss
 src/app/packages/components/primitives/toggle.scss
 # (las muestras de color están acá)
 src/app/packages/components/primitives/dropdown-menu.scss
+
+# Las barras de una herramienta, encima de la barra principal
+src/app/packages/components/toolbar/tool-options-bar.scss
+# Lo que hay en los menús de la barra
+src/app/packages/components/primitives/segmented-control.scss
+src/app/packages/components/toolbar/scene-lighting-section.scss
+# El cartel que dice qué hace un botón
+src/app/packages/components/primitives/tooltip.scss

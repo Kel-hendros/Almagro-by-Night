@@ -5,7 +5,8 @@
 // (i18n/locales/es). Acá no hay comportamiento: cada botón dice si su función ya está
 // conectada al motor (`ready`) y la pantalla (index.js) decide qué hace.
 //
-// Una barra es una lista de grupos. Un grupo es una elección entre varias (`pick` nombra qué
+// Un menú es una lista de secciones, cada una con sus filas (`rows`) y, si Atlas le da una clase
+// propia, su nombre (`look`). Una barra es una lista de grupos. Un grupo es una elección entre varias (`pick` nombra qué
 // se elige, `choices` las opciones), una fila de acciones sueltas (`actions`) o un deslizador
 // (`slider` nombra el valor, entre `min` y `max`).
 (function initMapSceneToolbarCatalog(global) {
@@ -79,14 +80,20 @@
         ready: true,
         menuLabel: "Opciones de la herramienta de mover",
         menu: [
-          { item: "move.select", icon: "mouse-pointer-2", label: "Mover/seleccionar", ready: true },
-          { item: "move.laser", icon: "pointer", label: "Puntero láser" },
-          { sep: true },
-          { toggle: "move.lasso", label: "Selección con lazo" },
-          { toggle: "move.selectMore", label: "Seleccionar más" },
-          { toggle: "move.snap", label: "Ajustar" },
-          { sep: true },
-          { item: "move.selectAll", icon: "box-select", label: "Seleccionar todo" },
+          {
+            rows: [
+              { item: "move.select", icon: "mouse-pointer-2", label: "Mover/seleccionar", key: "V", ready: true },
+              { item: "move.laser", icon: "pointer", label: "Puntero láser" },
+            ],
+          },
+          {
+            rows: [
+              { toggle: "move.lasso", label: "Selección con lazo" },
+              { toggle: "move.selectMore", label: "Seleccionar más" },
+              { toggle: "move.snap", label: "Ajustar" },
+            ],
+          },
+          { rows: [{ item: "move.selectAll", icon: "box-select", label: "Seleccionar todo" }] },
         ],
       },
       {
@@ -159,7 +166,7 @@
         label: "Regla",
         ready: true,
         menuLabel: "Opciones de la herramienta de medición",
-        menu: [{ item: "measure.rules", icon: "settings", label: "Reglas de medición…" }],
+        menu: [{ rows: [{ item: "measure.rules", icon: "settings", label: "Reglas de medición…" }] }],
         modes: {
           label: "Modos de medición",
           pick: "measureMode",
@@ -190,38 +197,49 @@
         ready: true,
         menuLabel: "Opciones de iluminación",
         menu: [
-          { heading: "Hora del día" },
           {
-            segmented: "lighting.timeOfDay",
-            ready: true,
-            options: [
-              { value: "day", label: "Día" },
-              { value: "dusk", label: "Anochecer" },
-              { value: "night", label: "Noche" },
-              { value: "dark", label: "Oscuridad total" },
+            look: "atlas-scene-lighting",
+            rows: [
+              {
+                segmented: "lighting.timeOfDay",
+                label: "Hora del día",
+                ready: true,
+                options: [
+                  { value: "day", label: "Día" },
+                  { value: "dusk", label: "Anochecer" },
+                  { value: "night", label: "Noche" },
+                  { value: "dark", label: "Oscuridad total" },
+                ],
+              },
+              // Con el color de la luz ambiental al lado, como en Atlas.
+              { slider: "lighting.ambient", label: "Luz ambiental", min: 0, max: 100, unit: "%", ready: true, colour: { id: "lighting.ambientColour", label: "Color ambiental" } },
             ],
           },
-          { slider: "lighting.ambient", label: "Luz ambiental", min: 0, max: 100, unit: "%", ready: true },
-          { item: "lighting.ambientColour", icon: "palette", label: "Color ambiental" },
-          { sep: true },
-          { heading: "Clima" },
           {
-            segmented: "lighting.weather",
-            options: [
-              { value: "none", label: "Despejado" },
-              { value: "snow", label: "Nieve" },
-              { value: "rain", label: "Lluvia" },
-              { value: "embers", label: "Brasas" },
-              { value: "sand", label: "Tormenta de arena" },
-              { value: "clouds", label: "Nubes" },
-              { value: "mist", label: "Niebla" },
+            look: "atlas-scene-weather",
+            rows: [
+              {
+                segmented: "lighting.weather",
+                label: "Clima",
+                options: [
+                  { value: "none", icon: "sun", label: "Despejado" },
+                  { value: "snow", icon: "snowflake", label: "Nieve" },
+                  { value: "rain", icon: "cloud-rain", label: "Lluvia" },
+                  { value: "embers", icon: "flame", label: "Brasas" },
+                  { value: "sand", icon: "wind", label: "Tormenta de arena" },
+                  { value: "clouds", icon: "cloud", label: "Nubes" },
+                  { value: "mist", icon: "cloud-fog", label: "Niebla" },
+                ],
+              },
             ],
           },
-          { sep: true },
-          { item: "lighting.revealAll", icon: "footprints", label: "Marcar todo como explorado", ready: true },
-          { item: "lighting.settings", icon: "settings", label: "Ajustes de iluminación…" },
-          { sep: true },
-          { toggle: "lighting.dynamic", label: "Iluminación dinámica", ready: true },
+          {
+            rows: [
+              { item: "lighting.revealAll", icon: "eye", label: "Marcar todo como explorado", ready: true },
+              { item: "lighting.settings", icon: "sliders-horizontal", label: "Ajustes de iluminación…" },
+            ],
+          },
+          { rows: [{ toggle: "lighting.dynamic", label: "Iluminación dinámica", ready: true }] },
         ],
         modes: {
           label: "Modos de iluminación",
@@ -270,7 +288,6 @@
           "place-light": [
             {
               pick: "lightKind",
-              text: true,
               choices: [
                 { value: "candle", icon: "flame", label: "Vela", ready: true },
                 { value: "torch", icon: "flame", label: "Antorcha", ready: true },
@@ -292,10 +309,13 @@
         label: "Herramienta de chincheta de nota",
         menuLabel: "Opciones de chincheta",
         menu: [
-          { item: "pin.note", icon: "map-pin", label: "Herramienta de chincheta de nota" },
-          { item: "pin.stairs", icon: "milestone", label: "Escaleras" },
-          { sep: true },
-          { toggle: "pin.snap", label: "Ajustar" },
+          {
+            rows: [
+              { item: "pin.note", icon: "map-pin", label: "Herramienta de chincheta de nota" },
+              { item: "pin.stairs", icon: "milestone", label: "Escaleras" },
+            ],
+          },
+          { rows: [{ toggle: "pin.snap", label: "Ajustar" }] },
         ],
       },
       { id: "dice", icon: "dices", label: "Bandeja de dados" },

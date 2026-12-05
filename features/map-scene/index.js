@@ -235,6 +235,7 @@
   /** El valor de una fila de los menús de la barra. */
   function menuValue(id) {
     if (id === "lighting.snap") return picked.lightingMode === "rooms" ? roomSnap : lightingSnap;
+    if (id === "move.select") return picked.tool === "move";
     if (id === "fog.brushSize") return fogBrush;
     if (id === "memory.brushSize") return memoryBrush;
     const light = lighting();
@@ -283,12 +284,12 @@
   function showBars(on) {
     el("map-scene-toolbar").classList.toggle("hidden", !on);
     if (on) toolbar?.refresh();
-    else el("map-scene-subbar").classList.add("hidden");
   }
 
   function closeSceneMenu() {
     el("map-scene-scene-menu")?.classList.add("hidden");
     el("map-scene-scene-button")?.setAttribute("aria-expanded", "false");
+    el("map-scene-scene-holder")?.setAttribute("data-state", "closed");
   }
 
   function showGrid() {
@@ -510,7 +511,6 @@
     status.value = opening.scene.scene.status;
     status.classList.toggle("hidden", opening.scene.role !== "narrator");
     playerPreview = false;
-    el("map-scene-player-view").setAttribute("aria-pressed", "false");
     resetTools();
     showBars(opening.scene.role === "narrator");
     showGrid();
@@ -639,6 +639,7 @@
     Object.assign(picked, ns.toolbarCatalog.defaults);
     toolbar = ns.createToolbar({
       main: el("map-scene-tools"),
+      side: el("map-scene-side"),
       sub: el("map-scene-subbar"),
       state: picked,
       choose: (key, value) => choose({ [key]: value }),
@@ -646,11 +647,20 @@
       enabled: actionEnabled,
       value: menuValue,
       change: changeMenu,
+      narratorView: () => !playerPreview,
+      setNarratorView: (on) => {
+        if (!current) return;
+        playerPreview = !on;
+        current.view.refreshPermissions();
+        toolbar?.refresh();
+      },
     });
     el("map-scene-scene-button").addEventListener("click", (event) => {
       const open = el("map-scene-scene-menu").classList.toggle("hidden") === false;
       event.currentTarget.setAttribute("aria-expanded", String(open));
+      el("map-scene-scene-holder").dataset.state = open ? "open" : "closed";
     });
+    ns.atlasControls.tooltip(el("map-scene-scene-button").parentElement, () => ({ label: "Mapa y cuadrícula" }));
     el("map-scene-align-button").addEventListener("click", openAlignment);
     el("map-scene-align-find").addEventListener("click", () => alignment?.find());
     el("map-scene-align-measure").addEventListener("click", () => alignment?.measure());
@@ -668,17 +678,11 @@
     ["map-scene-grid-size", "map-scene-grid-offset-x", "map-scene-grid-offset-y"].forEach((id) => {
       el(id).addEventListener("change", () => void changeGrid());
     });
-    el("map-scene-player-view").addEventListener("click", (event) => {
-      if (!current) return;
-      playerPreview = !playerPreview;
-      event.currentTarget.setAttribute("aria-pressed", String(playerPreview));
-      current.view.refreshPermissions();
-    });
     if (!keysBound) {
       keysBound = true;
       document.addEventListener("keydown", onKey);
       document.addEventListener("click", (event) => {
-        if (!event.target.closest?.("#map-scene-scene-menu, #map-scene-scene-button")) closeSceneMenu();
+        if (!event.target.closest?.("#map-scene-scene-holder")) closeSceneMenu();
       });
       // Apretar fuera del menú del mapa lo cierra (también el clic derecho que abre otro).
       document.addEventListener("pointerdown", (event) => {

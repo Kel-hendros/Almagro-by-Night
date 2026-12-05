@@ -22,17 +22,30 @@
     box-sizing: border-box;
   }
 
-  // En Obsidian los botones y los campos ya vienen con la tipografía de la interfaz; acá la app les pone la suya.
-  button,
+  // Lo que Obsidian le da a todo botón, y Atlas da por hecho: la tipografía de la interfaz, sin borde y en un
+  // renglón. Acá la aplicación les pone lo suyo (su `.btn` tiene borde, interlineado y espaciado propios).
+  button {
+    font-family: inherit;
+    line-height: normal;
+    letter-spacing: normal;
+    white-space: nowrap;
+    border: 0;
+    user-select: none;
+  }
+
   input {
     font-family: inherit;
   }
 
-  @include meta.load-css('./buttons');
+  @include meta.load-css('../../styles/main-rules');
   @include meta.load-css('../atlas/packages/components/primitives/slider.css');
   @include meta.load-css('../atlas/packages/components/primitives/select');
   @include meta.load-css('../atlas/packages/components/primitives/toggle');
   @include meta.load-css('../atlas/packages/components/primitives/dropdown-menu');
+  @include meta.load-css('../atlas/packages/components/primitives/segmented-control');
+  @include meta.load-css('../atlas/packages/components/primitives/tooltip');
+  @include meta.load-css('../atlas/packages/components/toolbar/tool-options-bar');
+  @include meta.load-css('../atlas/packages/components/toolbar/scene-lighting-section');
   @include meta.load-css('../atlas/pixi/lighting/light-panel');
   @include meta.load-css('../atlas/pixi/lighting/light-popover');
 }

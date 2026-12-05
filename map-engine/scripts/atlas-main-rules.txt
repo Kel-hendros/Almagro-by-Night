@@ -1,0 +1,18 @@
+# Las reglas de `styles/main.scss` de Atlas que usa la pantalla del mapa. Esa hoja es la de toda
+# la aplicación de Atlas y no se puede traer entera: `scripts/lift_atlas.py` copia de ella, sin
+# tocarlas, las reglas cuyo selector nombra algo de esta lista, a `styles/_main-rules.scss`.
+
+# La fila de abajo: la barra en el centro, lo que va a sus lados y las barras de la herramienta
+.atlas-bottom-toolbar-row
+# La barra y sus controles
+.atlas-vtt-toolbar
+.atlas-main-toolbar
+.atlas-toolbar-item
+.atlas-toolbar-end
+.atlas-toolbar-overflow
+.atlas-tool-button
+.atlas-tool-group
+.atlas-dropdown-menu
+# Los botones, y cómo se ven dentro de una barra
+#{$toolbars}
+.btn
