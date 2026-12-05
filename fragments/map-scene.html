@@ -72,7 +72,8 @@
         <span id="map-scene-hint" class="map-scene__hint"></span>
     </div>
     <div id="map-scene-context-menu" class="map-scene__menu map-scene__menu--context hidden" role="menu"></div>
-    <section id="map-scene-light-panel" class="map-scene__menu map-scene__light-panel hidden" role="dialog" tabindex="-1"></section>
+    <!-- `atlas-light-popover`: por esa clase el motor sabe que un clic acá es en el panel y no lo cierra. -->
+    <section id="map-scene-light-panel" class="map-scene__menu map-scene__light-panel atlas-light-popover hidden" role="dialog" tabindex="-1"></section>
 </div>
 
 <script src="features/map-scene/toolbar-catalog.js"></script>

@@ -20,6 +20,9 @@ import type { LightAnimation, LightChanges, LightEmission, LightSource } from '.
 import { coneAngle, type VisionCone } from '../atlas/vision/visionCone';
 import type { AtlasStore } from './atlasStore';
 
+/** La clase que lleva el elemento del panel: así lo reconoce `LightInteraction` de Atlas. */
+export const LIGHT_PANEL_CLASS = 'atlas-light-popover';
+
 /** Entre el borde de la marca, o el anillo de luz plena, y el panel: como en Atlas. */
 const GAP = 12;
 
@@ -54,7 +57,13 @@ export interface LightPanelAction {
   run(): void;
 }
 
-/** El panel de la luz que el narrador está configurando: lo que en Atlas es `LightPopover`. */
+/**
+ * El panel de la luz que el narrador está configurando: lo que en Atlas es `LightPopover`.
+ *
+ * Quien lo dibuja le pone la clase `atlas-light-popover` (`LIGHT_PANEL_CLASS`) a su elemento: un
+ * clic en cualquier otro lado cierra el panel (`LightInteraction` de Atlas), y por esa clase sabe
+ * que un clic es en el panel.
+ */
 export interface LightPanel {
   lightId: string;
   title: string;
