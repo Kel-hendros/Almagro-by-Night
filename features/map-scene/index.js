@@ -94,27 +94,35 @@
     return !!closed;
   }
 
-  /** Una fila del menú: su ícono, su texto y, si es una opción elegida, su tilde. */
+  /** Una fila del menú, con el marcado de AtlasContextMenu: su ícono, su texto y, al final, su tilde o su flecha. */
   function contextMenuRow(entry) {
-    const row = document.createElement("button");
+    const ui = ns.atlasControls;
+    const row = ui.element("button", `atlas-ctx-item${entry.destructive ? " atlas-ctx-item--destructive" : ""}`);
     row.type = "button";
-    row.className = "map-scene__menu-row";
-    row.classList.toggle("map-scene__menu-row--danger", !!entry.destructive);
     row.setAttribute("role", entry.checked === undefined ? "menuitem" : "menuitemcheckbox");
     if (entry.checked !== undefined) row.setAttribute("aria-checked", String(entry.checked));
-    const icon = document.createElement("i");
-    icon.dataset.lucide = entry.icon || "dot";
-    if (!entry.icon) icon.classList.add("map-scene__menu-icon--none");
-    row.append(icon);
-    const label = document.createElement("span");
-    label.textContent = entry.label;
-    row.append(label);
-    const mark = entry.type === "submenu" ? "chevron-down" : entry.checked ? "check" : null;
+    if (entry.disabled) row.dataset.disabled = "";
+    const leading = ui.element("span", "atlas-ctx-item__leading");
+    if (entry.icon) {
+      const holder = ui.element("span", "atlas-ctx-icon");
+      holder.append(ui.icon(entry.icon));
+      leading.append(holder);
+    } else leading.append(ui.element("span", "atlas-ctx-icon-spacer"));
+    leading.append(ui.element("span", "atlas-ctx-item__label", entry.label));
+    row.append(leading);
+    const mark = entry.type === "submenu" ? "chevron-right" : entry.checked !== undefined ? "check" : null;
     if (mark) {
-      const end = document.createElement("i");
-      end.dataset.lucide = mark;
-      row.append(end);
+      const trailing = ui.element("span", "atlas-ctx-item__trailing");
+      const holder = ui.element("span", `atlas-ctx-icon${mark === "check" ? " atlas-ctx-item__check" : ""}`);
+      if (mark === "check") holder.dataset.state = entry.checked ? "checked" : "unchecked";
+      holder.append(ui.icon(mark));
+      trailing.append(holder);
+      row.append(trailing);
     }
+    // Como Radix en Atlas: la fila bajo el puntero o con el foco se ilumina.
+    row.addEventListener("pointerenter", () => row.focus({ preventScroll: true }));
+    row.addEventListener("focus", () => (row.dataset.highlighted = ""));
+    row.addEventListener("blur", () => delete row.dataset.highlighted);
     if (entry.type !== "submenu") {
       row.addEventListener("click", () => {
         closeContextMenu();
@@ -134,7 +142,7 @@
       if (entry.type !== "submenu") continue;
       // Un submenú se despliega ahí mismo, debajo de su fila.
       const group = document.createElement("div");
-      group.className = "map-scene__menu-group hidden";
+      group.className = "map-scene__ctx-group hidden";
       group.setAttribute("role", "group");
       group.append(...entry.children.map(contextMenuRow));
       row.setAttribute("aria-expanded", "false");
@@ -152,7 +160,7 @@
     menu.style.setProperty("--map-scene-menu-x", `${x}px`);
     menu.style.setProperty("--map-scene-menu-y", `${y}px`);
     contextMenuClosed = closed;
-    menu.querySelector("button")?.focus();
+    menu.querySelector("button")?.focus({ preventScroll: true });
     return true;
   }
 

@@ -11,7 +11,7 @@ Los archivos están copiados sin modificar desde `src/app/` de Atlas, con las mi
 
 ## Estilos
 
-13 hojas de estilo de Atlas, también sin modificar: las de `src/app/` están acá con su ruta, y las de la carpeta `styles/` de Atlas (sus medidas y sus mixins) en `map-engine/styles/`. De `styles/main.scss`, la hoja de toda la aplicación de Atlas, solo las reglas que nombra `scripts/atlas-main-rules.txt` (37), copiadas sin tocar a `styles/_main-rules.scss`. Las compone `src/ui/atlas-ui.scss`, que es nuestro.
+14 hojas de estilo de Atlas, también sin modificar: las de `src/app/` están acá con su ruta, y las de la carpeta `styles/` de Atlas (sus medidas y sus mixins) en `map-engine/styles/`. De `styles/main.scss`, la hoja de toda la aplicación de Atlas, solo las reglas que nombra `scripts/atlas-main-rules.txt` (37), copiadas sin tocar a `styles/_main-rules.scss`. Las compone `src/ui/atlas-ui.scss`, que es nuestro.
 
 ## Reemplazos
 

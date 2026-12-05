@@ -124,12 +124,20 @@ body {
     box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
 }
 
-.map-scene__menu--context {
+/* El menú de clic derecho de Atlas: donde se hizo clic, lo dice quien lo abre. */
+.map-scene__ctx {
     position: fixed;
     top: var(--map-scene-menu-y, 0);
     left: var(--map-scene-menu-x, 0);
-    z-index: 30;
-    min-width: 180px;
+    pointer-events: auto;
+}
+
+/* Un submenú se despliega debajo de su fila, corrido hacia adentro. */
+.map-scene__ctx-group {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+    padding-left: 14px;
 }
 
 .map-scene__menu-row {
@@ -155,24 +163,12 @@ button.map-scene__menu-row {
     cursor: pointer;
 }
 
-.map-scene__menu-row--danger {
-    color: var(--theme-danger);
-}
-
 button.map-scene__menu-row:hover:not(:disabled) {
     background: var(--theme-bg-elevated);
 }
 
 button.map-scene__menu-row:disabled {
     cursor: not-allowed;
-}
-
-.map-scene__menu-group {
-    padding-left: 14px;
-}
-
-.map-scene__menu-icon--none {
-    visibility: hidden;
 }
 
 .map-scene__menu-row .lucide {

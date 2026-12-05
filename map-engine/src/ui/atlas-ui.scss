@@ -46,6 +46,7 @@
   @include meta.load-css('../atlas/packages/components/primitives/tooltip');
   @include meta.load-css('../atlas/packages/components/toolbar/tool-options-bar');
   @include meta.load-css('../atlas/packages/components/toolbar/scene-lighting-section');
+  @include meta.load-css('../atlas/react/components/context-menu/atlas-context-menu');
   @include meta.load-css('../atlas/pixi/lighting/light-panel');
   @include meta.load-css('../atlas/pixi/lighting/light-popover');
 }

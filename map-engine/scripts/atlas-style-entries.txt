@@ -19,3 +19,6 @@ src/app/packages/components/primitives/segmented-control.scss
 src/app/packages/components/toolbar/scene-lighting-section.scss
 # El cartel que dice qué hace un botón
 src/app/packages/components/primitives/tooltip.scss
+
+# El menú de clic derecho
+src/app/react/components/context-menu/atlas-context-menu.scss
