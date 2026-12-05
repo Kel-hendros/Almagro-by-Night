@@ -46,6 +46,22 @@
             </label>
         </div>
         <div class="map-scene__group">
+            <button id="map-scene-background-button" type="button" class="btn btn--secondary">Imagen de fondo</button>
+            <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
+            <label class="map-scene__check">
+                Celda (px)
+                <input id="map-scene-grid-size" class="map-scene__input map-scene__input--number" type="number" min="10" max="500" step="any">
+            </label>
+            <label class="map-scene__check">
+                Corrimiento X
+                <input id="map-scene-grid-offset-x" class="map-scene__input map-scene__input--number" type="number" step="any">
+            </label>
+            <label class="map-scene__check">
+                Y
+                <input id="map-scene-grid-offset-y" class="map-scene__input map-scene__input--number" type="number" step="any">
+            </label>
+        </div>
+        <div class="map-scene__group">
             <button id="map-scene-player-view" type="button" class="btn-icon btn-icon--md" aria-pressed="false" title="Ver como los jugadores"><i data-lucide="eye"></i></button>
         </div>
     </div>

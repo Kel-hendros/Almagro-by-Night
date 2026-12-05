@@ -40,6 +40,10 @@
     width: 200px;
 }
 
+.map-scene__input--number {
+    width: 76px;
+}
+
 .map-scene__message {
     margin-left: auto;
     color: var(--theme-text-secondary);

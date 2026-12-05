@@ -17,3 +17,6 @@ pixi/utils/shownView.ts
 tools/WallTool.ts
 pixi/lighting/wallEdits.ts
 pixi/lighting/wallEnds.ts
+
+# Tokens: retrato en disco, vidrio y anillo
+pixi/token-renderer/SpriteFactory.ts

@@ -76,6 +76,64 @@
     el("map-scene-ambient").value = String(lighting.ambient);
   }
 
+  function showGrid() {
+    const { grid } = current.view.store.getState();
+    el("map-scene-grid-size").value = String(grid.size);
+    el("map-scene-grid-offset-x").value = String(grid.offsetX);
+    el("map-scene-grid-offset-y").value = String(grid.offsetY);
+  }
+
+  async function changeGrid() {
+    if (!current?.scene) return;
+    const size = Number(el("map-scene-grid-size").value);
+    const offsetX = Number(el("map-scene-grid-offset-x").value);
+    const offsetY = Number(el("map-scene-grid-offset-y").value);
+    if (!(size >= 10 && size <= 500) || !Number.isFinite(offsetX) || !Number.isFinite(offsetY)) {
+      showGrid();
+      return;
+    }
+    try {
+      await current.scene.updateScene({ grid: { ...current.view.store.getState().grid, size, offsetX, offsetY } });
+      setMessage("Grilla guardada.");
+    } catch (error) {
+      console.error("map-scene: no se pudo guardar la grilla", error);
+      showGrid();
+      setMessage("No se pudo guardar la grilla.", true);
+    }
+  }
+
+  function uploadKey(prefix, filename) {
+    const clean = String(filename || "fondo").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+    return `${prefix}/${Date.now()}-${clean}`;
+  }
+
+  // Mismo lugar y misma cuenta de espacio que los fondos del mapa anterior.
+  async function uploadBackground(chronicleId, file) {
+    if (!current?.scene || !file) return;
+    const open = current;
+    setMessage("Subiendo imagen…");
+    try {
+      const quota = await global.supabase.rpc("check_user_storage_quota", { p_incoming_bytes: file.size });
+      if (quota.error || quota.data?.error) throw quota.error || new Error(quota.data.error);
+      if (quota.data && quota.data.allowed === false) {
+        setMessage("");
+        const showLimit = global.ABNShared?.modal?.showChronicleStorageLimitReached;
+        if (typeof showLimit === "function") await showLimit();
+        else setMessage("No queda espacio para subir la imagen.", true);
+        return;
+      }
+      const bucket = global.supabase.storage.from("encounter-backgrounds");
+      const path = uploadKey(`chronicle/${chronicleId}/encounter-backgrounds/map-scene-${open.scene.scene.id}`, file.name);
+      const upload = await bucket.upload(path, file, { upsert: false });
+      if (upload.error) throw upload.error;
+      await open.scene.updateScene({ backgroundUrl: bucket.getPublicUrl(path).data.publicUrl });
+      setMessage("Imagen de fondo guardada.");
+    } catch (error) {
+      console.error("map-scene: no se pudo subir el fondo", error);
+      setMessage("No se pudo subir la imagen de fondo.", true);
+    }
+  }
+
   function changeLighting(changes) {
     if (!current) return;
     const state = current.view.store.getState();
@@ -171,9 +229,12 @@
     showTool("move");
     if (opening.scene.role !== "narrator") el("map-scene-hint").textContent = "";
     showLighting();
-    // Otro narrador puede cambiar la iluminación desde su pantalla.
+    showGrid();
+    // Otro narrador puede cambiar la iluminación o la grilla desde su pantalla.
     opening.view.store.subscribe((state, previous) => {
-      if (current === opening && state.lighting !== previous.lighting) showLighting();
+      if (current !== opening) return;
+      if (state.lighting !== previous.lighting) showLighting();
+      if (state.grid !== previous.grid) showGrid();
     });
     setMessage(opening.scene.role === "narrator" ? "Sos el narrador de esta escena." : "Podés mover tu personaje.");
   }
@@ -288,6 +349,15 @@
     });
     el("map-scene-lighting").addEventListener("change", (event) => changeLighting({ enabled: event.target.checked }));
     el("map-scene-ambient").addEventListener("input", (event) => changeLighting({ ambient: Number(event.target.value) }));
+    el("map-scene-background-button").addEventListener("click", () => el("map-scene-background-file").click());
+    el("map-scene-background-file").addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      void uploadBackground(chronicleId, file);
+    });
+    ["map-scene-grid-size", "map-scene-grid-offset-x", "map-scene-grid-offset-y"].forEach((id) => {
+      el(id).addEventListener("change", () => void changeGrid());
+    });
     el("map-scene-player-view").addEventListener("click", (event) => {
       if (!current) return;
       playerPreview = !playerPreview;

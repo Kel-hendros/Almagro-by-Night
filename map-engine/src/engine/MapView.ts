@@ -105,10 +105,16 @@ export class MapView {
     const grid = new GridSystem(app, viewport, map, { size: gridSize });
 
     const store = createSceneStore(squareGrid(gridSize));
+    // Antes que nadie: los tokens leen de la grilla el tamaño de celda con que se dibujan.
+    store.subscribe((state, previous) => {
+      if (state.grid !== previous.grid) grid.updateOptions(state.grid);
+    });
     const tokens = new TokenLayer({
       viewport,
       ticker: app.ticker,
       store,
+      grid,
+      requestRender: () => scheduler.requestRender(),
       snap: (point, tokenSize) => grid.snapTokenCenter(point.x, point.y, tokenSize),
       canMove: options.canMove ?? (() => true),
       onDrag: (id, x, y) => {
@@ -144,9 +150,6 @@ export class MapView {
       preview: walls.preview,
       canEdit: options.canEdit ?? (() => true),
       setTokensInteractive: (on) => tokens.setInteractive(on),
-    });
-    store.subscribe((state, previous) => {
-      if (state.grid !== previous.grid) grid.updateOptions(state.grid);
     });
 
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, tools, store, container);

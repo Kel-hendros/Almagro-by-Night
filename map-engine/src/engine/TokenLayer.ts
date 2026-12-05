@@ -1,6 +1,13 @@
-import { Container, Graphics, Text, type FederatedPointerEvent, type Ticker } from 'pixi.js';
+import { CanvasSource, Circle, Container, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
-import { computeTokenStrokeWidth, tokenDiameterInCells } from '../atlas/pixi/token-renderer/tokenSizing';
+import type { GridSystem } from '../atlas/grid/GridSystem';
+import type { ArtHold } from '../atlas/pixi/token-renderer/art/artHold';
+import { SpriteFactory } from '../atlas/pixi/token-renderer/SpriteFactory';
+import { getTokenRingOuterDiameter } from '../atlas/pixi/token-renderer/tokenRingMetrics';
+import type { TokenGroupContainer } from '../atlas/pixi/token-renderer/types';
+import { loadAsset, unloadAsset } from '../atlas/pixi/utils/assetLifecycle';
+import { textureCanvas } from '../atlas/pixi/utils/textureCanvas';
+import type { TokenEntity } from '../atlas/types';
 import type { MapToken, SceneStore } from './sceneStore';
 
 /** Constante de tiempo con que un token ajeno se acerca a donde lo llevan: alisa los saltos de la red. */
@@ -12,6 +19,10 @@ export interface TokenLayerDeps {
   viewport: Viewport;
   ticker: Ticker;
   store: SceneStore;
+  /** La grilla: de su celda sale el tamaño de los tokens. */
+  grid: GridSystem;
+  /** Algo cambió fuera de un cuadro (llegó una imagen): hay que volver a dibujar. */
+  requestRender(): void;
   /** Dónde queda el centro de un token soltado en `point`: la celda de la grilla. */
   snap(point: { x: number; y: number }, tokenSize: number): { x: number; y: number };
   /** Si quien mira puede mover este token. */
@@ -26,6 +37,10 @@ interface TokenView {
   root: Container;
   drawn: MapToken;
   drawnGridSize: number;
+  /** El token como lo arma Atlas: retrato en disco, vidrio y anillo. */
+  group: TokenGroupContainer | null;
+  /** Cada dibujo pisa al anterior: uno que termina tarde se descarta. */
+  drawing: number;
   /** A dónde va el token cuando no está donde debe: lo que dice el estado, o un arrastre ajeno. */
   target: { x: number; y: number };
 }
@@ -33,6 +48,31 @@ interface TokenView {
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return words.slice(0, 2).map((word) => word[0]!.toUpperCase()).join('');
+}
+
+const hexColor = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
+
+/** Lado, en píxeles, del arte que se dibuja para un token sin retrato. */
+const INITIALS_ART_SIZE = 256;
+
+/** El arte de un token sin retrato: sus iniciales sobre su color. */
+function initialsArt(name: string, color: number): Texture {
+  const drawn = textureCanvas(INITIALS_ART_SIZE, INITIALS_ART_SIZE);
+  if (!drawn) return Texture.WHITE;
+  const { canvas, context } = drawn;
+  context.fillStyle = hexColor(color);
+  context.fillRect(0, 0, INITIALS_ART_SIZE, INITIALS_ART_SIZE);
+  context.fillStyle = '#ffffff';
+  context.font = `700 ${INITIALS_ART_SIZE * 0.4}px system-ui, sans-serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(initials(name), INITIALS_ART_SIZE / 2, INITIALS_ART_SIZE / 2);
+  return new Texture({ source: new CanvasSource({ resource: canvas, autoGenerateMipmaps: true, scaleMode: 'linear' }) });
+}
+
+/** Atlas lleva la cuenta de quién usa cada imagen; acá cada textura vive lo que vive la capa. */
+function heldArt(texture: Texture): ArtHold {
+  return { texture: Promise.resolve(texture), seen: true, setSeen: () => {}, release: () => {} };
 }
 
 /** Dibuja los tokens de la escena y deja arrastrarlos. */
@@ -43,8 +83,22 @@ export class TokenLayer {
   private dragging: { id: string; grabX: number; grabY: number } | null = null;
   /** Tokens que otro está arrastrando: siguen su puntero y no la posición guardada. */
   private readonly remoteDrags = new Set<string>();
+  private readonly factory: SpriteFactory;
+  /** Retratos por dirección: la textura, o null si no se pudo cargar. */
+  private readonly portraits = new Map<string, Texture | null>();
+  private readonly portraitLoads = new Set<string>();
+  private readonly initialsArts = new Map<string, Texture>();
+  private destroyed = false;
 
   constructor(private readonly deps: TokenLayerDeps) {
+    this.factory = new SpriteFactory(deps.grid);
+    // El anillo es una imagen: hasta que carga, Atlas dibuja uno liso.
+    this.factory.setTokenRingTextureReadyCallback(() => {
+      for (const view of this.views.values()) {
+        if (view.group) this.factory.createTokenRing(view.group, hexColor(view.drawn.color));
+      }
+      deps.requestRender();
+    });
     this.sync();
     this.unsubscribe = deps.store.subscribe(() => this.sync());
     deps.ticker.add(this.follow);
@@ -77,10 +131,15 @@ export class TokenLayer {
   }
 
   destroy(): void {
+    this.destroyed = true;
     this.unsubscribe();
+    this.factory.setTokenRingTextureReadyCallback(undefined);
     this.deps.ticker.remove(this.follow);
+    for (const view of this.views.values()) this.clearView(view);
     this.container.destroy({ children: true });
     this.views.clear();
+    for (const texture of this.initialsArts.values()) texture.destroy(true);
+    for (const [url, texture] of this.portraits) if (texture) void unloadAsset(url);
   }
 
   private sync(): void {
@@ -88,6 +147,7 @@ export class TokenLayer {
     const gridSize = grid.size;
     for (const [id, view] of this.views) {
       if (id in tokens) continue;
+      this.clearView(view);
       view.root.destroy({ children: true });
       this.views.delete(id);
       this.remoteDrags.delete(id);
@@ -99,7 +159,7 @@ export class TokenLayer {
         continue;
       }
       const sameLook = view.drawn.name === token.name && view.drawn.size === token.size
-        && view.drawn.color === token.color && view.drawnGridSize === gridSize;
+        && view.drawn.color === token.color && view.drawn.imageUrl === token.imageUrl && view.drawnGridSize === gridSize;
       if (!sameLook) this.draw(view, token, gridSize);
       view.drawn = token;
       if (!this.remoteDrags.has(token.id) && this.dragging?.id !== token.id) view.target = { x: token.x, y: token.y };
@@ -114,30 +174,72 @@ export class TokenLayer {
     root.on('globalpointermove', (event) => this.moveDrag(token.id, event));
     root.on('pointerup', () => this.endDrag(token.id));
     root.on('pointerupoutside', () => this.endDrag(token.id));
-    const view: TokenView = { root, drawn: token, drawnGridSize: gridSize, target: { x: token.x, y: token.y } };
+    const view: TokenView = { root, drawn: token, drawnGridSize: gridSize, target: { x: token.x, y: token.y }, group: null, drawing: 0 };
     this.draw(view, token, gridSize);
     this.container.addChild(root);
     return view;
   }
 
   private draw(view: TokenView, token: MapToken, gridSize: number): void {
-    for (const child of view.root.removeChildren()) child.destroy();
-    const stroke = computeTokenStrokeWidth(gridSize);
-    const radius = (gridSize * tokenDiameterInCells(token.size)) / 2 - stroke;
-    const disc = new Graphics()
-      .circle(0, 0, radius)
-      .fill(token.color)
-      .stroke({ width: stroke, color: 0x000000, alpha: 0.65 });
-    const label = new Text({
-      text: initials(token.name),
-      style: { fontFamily: 'system-ui, sans-serif', fontSize: radius * 0.8, fontWeight: '700', fill: 0xffffff },
-      // El texto se rasteriza una vez: con margen para que no se pixele al acercar.
-      resolution: 3,
-    });
-    label.anchor.set(0.5);
-    view.root.addChild(disc, label);
-    view.root.cursor = this.deps.canMove(token) ? 'grab' : 'default';
+    const drawing = ++view.drawing;
     view.drawnGridSize = gridSize;
+    view.root.cursor = this.deps.canMove(token) ? 'grab' : 'default';
+    const entity: TokenEntity = {
+      kind: 'token', id: token.id, x: 0, y: 0, size: token.size, imagePath: token.imageUrl ?? '', ringColor: hexColor(token.color),
+    };
+    const texture = this.artOf(token);
+    void this.factory.createTokenSprite(entity, texture, heldArt(texture)).then((group) => {
+      if (this.destroyed || drawing !== view.drawing || view.root.destroyed) {
+        this.factory.destroyTokenSprite(group);
+        return;
+      }
+      this.clearView(view);
+      view.group = group;
+      view.root.addChild(group);
+      // El grupo de Atlas no atiende al puntero: el token se agarra de todo su círculo, anillo incluido.
+      view.root.hitArea = new Circle(0, 0, getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2);
+      this.deps.requestRender();
+    });
+  }
+
+  private clearView(view: TokenView): void {
+    if (!view.group) return;
+    this.factory.destroyTokenSprite(view.group);
+    view.group = null;
+  }
+
+  /** El retrato del token si ya cargó; si no, sus iniciales, y el retrato se pide. */
+  private artOf(token: MapToken): Texture {
+    const url = token.imageUrl;
+    const portrait = url ? this.portraits.get(url) : null;
+    if (portrait) return portrait;
+    if (url && !this.portraits.has(url) && !this.portraitLoads.has(url)) this.loadPortrait(url);
+    const key = `${token.color}|${initials(token.name)}`;
+    let art = this.initialsArts.get(key);
+    if (!art) {
+      art = initialsArt(token.name, token.color);
+      this.initialsArts.set(key, art);
+    }
+    return art;
+  }
+
+  private loadPortrait(url: string): void {
+    this.portraitLoads.add(url);
+    loadAsset<Texture>({ src: url, parser: 'texture', data: { autoGenerateMipmaps: true, scaleMode: 'linear' } })
+      .then((texture) => (texture instanceof Texture ? texture : null), () => null)
+      .then((texture) => {
+        this.portraitLoads.delete(url);
+        if (this.destroyed) {
+          if (texture) void unloadAsset(url);
+          return;
+        }
+        this.portraits.set(url, texture);
+        if (!texture) return;
+        const gridSize = this.deps.store.getState().grid.size;
+        for (const view of this.views.values()) {
+          if (view.drawn.imageUrl === url) this.draw(view, view.drawn, gridSize);
+        }
+      });
   }
 
   private startDrag(id: string, event: FederatedPointerEvent): void {
