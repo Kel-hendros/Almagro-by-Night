@@ -1,9 +1,13 @@
-import { CanvasSource, Circle, Container, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
+import { CanvasSource, Circle, Container, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import type { GridSystem } from '../atlas/grid/GridSystem';
 import type { ArtHold } from '../atlas/pixi/token-renderer/art/artHold';
 import { SpriteFactory } from '../atlas/pixi/token-renderer/SpriteFactory';
-import { tokenBounds } from '../atlas/pixi/token-renderer/tokenSizing';
+import { HIDDEN_TOKEN_ALPHA } from '../atlas/pixi/playerSafeFrame';
+import { HiddenTokenIcon } from '../atlas/pixi/token-renderer/HiddenTokenIcon';
+import { nameplateStyle } from '../atlas/pixi/token-renderer/nameplateStyle';
+import { NAMEPLATE_HEIGHT, NAMEPLATE_TEXT, tokenBounds, tokenUIScale } from '../atlas/pixi/token-renderer/tokenSizing';
+import { canvasBadgeColors } from '../atlas/pixi/utils/canvasBadgeColors';
 import { getTokenRingOuterDiameter } from '../atlas/pixi/token-renderer/tokenRingMetrics';
 import type { TokenGroupContainer } from '../atlas/pixi/token-renderer/types';
 import { loadAsset, unloadAsset } from '../atlas/pixi/utils/assetLifecycle';
@@ -75,6 +79,28 @@ interface TokenView {
   target: { x: number; y: number };
 }
 
+/** El nombre de un token debajo de él, como lo dibuja Atlas (`TokenUIRenderer`): un cartel redondeado contra su borde de abajo. */
+function nameplate(name: string, spriteWidth: number): Container {
+  const { background, stroke } = canvasBadgeColors();
+  const plate = new Container({ label: 'nameplate', eventMode: 'none', interactiveChildren: false });
+  const text = new Text({ text: name, style: nameplateStyle(stroke) });
+  text.alpha = NAMEPLATE_TEXT.alpha;
+  const width = Math.max(text.getLocalBounds().width * NAMEPLATE_TEXT.textScale + NAMEPLATE_TEXT.padding * 2, 40);
+  const y = -NAMEPLATE_HEIGHT / 2;
+  const badge = new Graphics()
+    .roundRect(-width / 2, y - NAMEPLATE_HEIGHT / 2, width, NAMEPLATE_HEIGHT, NAMEPLATE_HEIGHT / 2)
+    .fill({ color: background, alpha: 1 })
+    .roundRect(-width / 2, y - NAMEPLATE_HEIGHT / 2, width, NAMEPLATE_HEIGHT, NAMEPLATE_HEIGHT / 2)
+    .stroke({ width: 0.5, color: stroke, alpha: 0.4 });
+  text.anchor.set(0.5, 0.5);
+  text.position.set(0, y);
+  text.scale.set(NAMEPLATE_TEXT.textScale);
+  plate.addChild(badge, text);
+  plate.position.set(0, spriteWidth / 2);
+  plate.scale.set(tokenUIScale(spriteWidth));
+  return plate;
+}
+
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return words.slice(0, 2).map((word) => word[0]!.toUpperCase()).join('');
@@ -121,6 +147,7 @@ export class TokenLayer {
   private readonly initialsArts = new Map<string, Texture>();
   private destroyed = false;
   private hidden: ReadonlySet<string> = new Set();
+  private readonly hiddenIcon = new HiddenTokenIcon();
 
   constructor(private readonly deps: TokenLayerDeps) {
     this.factory = new SpriteFactory(deps.grid);
@@ -192,6 +219,7 @@ export class TokenLayer {
     this.factory.setTokenRingTextureReadyCallback(undefined);
     this.deps.ticker.remove(this.follow);
     for (const view of this.views.values()) this.clearView(view);
+    this.hiddenIcon.destroy();
     this.container.destroy({ children: true });
     this.views.clear();
     for (const texture of this.initialsArts.values()) texture.destroy(true);
@@ -217,7 +245,8 @@ export class TokenLayer {
         continue;
       }
       const sameLook = view.drawn.name === token.name && view.drawn.size === token.size
-        && view.drawn.color === token.color && view.drawn.imageUrl === token.imageUrl && view.drawnGridSize === gridSize;
+        && view.drawn.color === token.color && view.drawn.imageUrl === token.imageUrl && view.drawnGridSize === gridSize
+        && !view.drawn.hidden === !token.hidden && !view.drawn.showNameplate === !token.showNameplate;
       if (!sameLook) this.draw(view, token, gridSize);
       view.drawn = token;
       if (!this.remoteDrags.has(token.id) && !this.dragging?.starts.has(token.id)) view.target = { x: token.x, y: token.y };
@@ -254,6 +283,10 @@ export class TokenLayer {
       this.clearView(view);
       view.group = group;
       view.root.addChild(group);
+      // Un token oculto lo ve solo el narrador: a medias y con el ojo tachado, como en Atlas.
+      group.alpha = token.hidden ? HIDDEN_TOKEN_ALPHA : 1;
+      this.hiddenIcon.update(group, !!token.hidden);
+      if (token.showNameplate && token.name.trim()) view.root.addChild(nameplate(token.name.trim(), group.tokenSize));
       // El grupo de Atlas no atiende al puntero: el token se agarra de todo su círculo, anillo incluido.
       view.root.hitArea = new Circle(0, 0, getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2);
       this.deps.requestRender();
@@ -261,6 +294,7 @@ export class TokenLayer {
   }
 
   private clearView(view: TokenView): void {
+    view.root.getChildByLabel('nameplate')?.destroy({ children: true });
     if (!view.group) return;
     this.factory.destroyTokenSprite(view.group);
     view.group = null;

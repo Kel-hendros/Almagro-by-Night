@@ -22,3 +22,8 @@ src/app/packages/components/primitives/tooltip.scss
 
 # El menú de clic derecho
 src/app/react/components/context-menu/atlas-context-menu.scss
+
+# El diálogo "Editar token": su marco (la ventana, el encabezado, el pie y los campos de texto) y lo suyo
+src/app/packages/components/primitives/input-modal.scss
+src/app/packages/components/primitives/close-button.scss
+src/app/pixi/token-renderer/edit-token-modal.scss

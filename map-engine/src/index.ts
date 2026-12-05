@@ -6,6 +6,7 @@ import './ui/atlas-ui.scss';
 export { MapView, type MapViewOptions } from './engine/MapView';
 export type { MapMenuEntry } from './engine/atlasStore';
 export type { LightPanel, LightPanelAction, LightPanelField, LightPanelKind, LightPanelRange, LightPanelSlider } from './engine/LightPanel';
+export type { TokenDialog, TokenDialogNumber, TokenDialogRow, TokenDialogSection } from './engine/TokenDialog';
 export type { FogChoice, MemoryChoice, RoomChoice, SceneTool } from './engine/SceneTools';
 export type { MeasureMode } from './engine/Measuring';
 export type { AlignmentWay, GridAlignment, GridAlignmentState } from './engine/GridAlignment';
@@ -20,7 +21,7 @@ export {
   type SceneRole,
   type SceneStatus,
 } from './engine/sceneDb';
-export type { FogOperation, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SceneState, SceneStore } from './engine/sceneStore';
+export type { FogOperation, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SceneState, SceneStore, TokenChanges } from './engine/sceneStore';
 export { drawAtlasIcons } from './ui/icons';
 export { WEATHER_START } from './atlas/lighting/sceneWeather';
 export type { SceneWeather, WeatherKind } from './atlas/lighting/sceneWeather';

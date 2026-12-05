@@ -95,3 +95,6 @@ lighting/sceneWeather.ts
 pixi/SelectionManager.ts
 pixi/input/MouseDrag.ts
 pixi/lighting/LightZoneEditor.ts
+pixi/token-renderer/HiddenTokenIcon.ts
+pixi/token-renderer/tokenSizeOptions.ts
+pixi/token-renderer/nameplateStyle.ts

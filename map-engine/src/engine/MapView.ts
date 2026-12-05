@@ -10,7 +10,8 @@ import { fitMapRect, refitZoomRange } from '../atlas/pixi/fitMapRect';
 import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
 import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
-import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './sceneStore';
+import { createSceneStore, squareGrid, type MapToken, type SceneStore, type TokenChanges } from './sceneStore';
+import { TokenDialogHost, type TokenDialog } from './TokenDialog';
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
@@ -54,6 +55,13 @@ export interface MapViewOptions {
   onLightPanel?(panel: LightPanel | null): void;
   /** Hay que sacar estos tokens de la escena (se borraron los elegidos): lo hace quien la guarda. */
   onTokensRemove?(ids: string[]): void;
+  /**
+   * El narrador cambió algo de estos tokens (su tamaño, su anillo, su visión…): lo aplica y lo
+   * guarda quien guarda la escena. Sin esto, cambia solo acá.
+   */
+  onTokensChange?(ids: string[], changes: TokenChanges): void;
+  /** El diálogo "Editar token" para dibujarlo; null cuando ya no hay. Con cada cambio en él llega uno nuevo. */
+  onTokenDialog?(dialog: TokenDialog | null): void;
 }
 
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
@@ -65,6 +73,7 @@ export class MapView {
   /** El panel de la luz que se configura, para quien usa el motor. */
   private lightPanel: LightPanelHost | null = null;
   private zonePanel: LightZonePanelHost | null = null;
+  private tokenDialog: TokenDialogHost | null = null;
   private weather: Weather | null = null;
   private selection: SelectionManager | null = null;
   private canEdit: () => boolean = () => true;
@@ -199,6 +208,17 @@ export class MapView {
       removeTokens: (ids) => options.onTokensRemove?.(ids),
     });
 
+    const changeTokens = (ids: string[], changes: TokenChanges): void => {
+      if (options.onTokensChange) options.onTokensChange(ids, changes);
+      else for (const id of ids) store.getState().patchToken(id, changes);
+    };
+    const tokenDialog = new TokenDialogHost({
+      atlas,
+      store,
+      show: (dialog) => options.onTokenDialog?.(dialog),
+      change: (id, changes) => changeTokens([id], changes),
+    });
+
     const tools = new SceneTools({
       app,
       viewport,
@@ -208,6 +228,9 @@ export class MapView {
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       playerView,
       atlas,
+      tokenAt: (x, y) => tokens.hitTest(x, y),
+      changeTokens,
+      editToken: (id) => tokenDialog.edit(id),
       editExplored: (edit) => lighting.editExplored(edit),
       requestRender: () => scheduler.requestRender(),
       setMeasuring: (on) => measuring.setActive(on),
@@ -224,6 +247,7 @@ export class MapView {
     const weather = new Weather({ app, viewport, store, map, lightingLayer: lighting.layer });
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
     view.weather = weather;
+    view.tokenDialog = tokenDialog;
     view.canEdit = options.canEdit ?? (() => true);
     view.syncSelection();
     // El panel de una luz y el de una zona de luz van en el mismo lugar: se muestra el de la zona si hay uno abierto.
@@ -511,6 +535,7 @@ export class MapView {
     this.endGridAlignment();
     this.lightPanel?.destroy();
     this.zonePanel?.destroy();
+    this.tokenDialog?.destroy();
     this.weather?.destroy();
     this.selection?.destroy();
     this.tools.destroy();

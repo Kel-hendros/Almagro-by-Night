@@ -147,6 +147,117 @@ function withPriority(emission: LightEmission, priority: number): LightEmission 
   return priority === 0 ? rest : { ...rest, priority };
 }
 
+export interface EmissionFieldsOptions {
+  atlas: AtlasStore;
+  emission: LightEmission;
+  update(next: LightEmission): void;
+  /** Alumbra desde una superficie: no tiene haz ni tamaño de fuente. */
+  surface?: boolean;
+  /** Hacia dónde apunta el haz, donde se puede girar (una luz puesta en el mapa; la de un token sigue al token). */
+  direction?: { degrees: number; set(degrees: number): void };
+  /** Se soltó un deslizador del haz. */
+  settled?(): void;
+}
+
+/**
+ * Los renglones de lo que una luz emite (`LightEmissionFields` de Atlas): los mismos en el panel de
+ * una luz y en la luz que lleva un token.
+ */
+export function emissionFields({ atlas, emission, update, surface = false, direction, settled }: EmissionFieldsOptions): LightPanelField[] {
+  const settings = atlas.measurement();
+  const unit = unitLabelFor(settings.unitType, settings.unitName);
+  const maxRange = maxLightRange(unitScaleOf(settings, atlas.store.getState().grid));
+  const presets = atlas.lightPresets();
+  const current = lightPresetOf(emission, presets);
+  const { chips, more } = lightPresetChips(presets);
+
+  // La elegida es la marca de la luz en chico: el fondo de las marcas, con el dibujo del color de la luz.
+  const theme = lightMarkerTheme();
+  const look = lightMarkerLook({ id: '', kind: 'light', x: 0, y: 0, emission }, { hovered: false, selected: false, dragging: false }, theme);
+  const css = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
+  const kinds: LightPanelField = {
+    id: 'kinds',
+    section: 0,
+    type: 'kinds',
+    label: t('light.kind'),
+    glyphBox: LIGHT_GLYPH_VIEW_BOX,
+    badge: css(theme.background),
+    tint: css(look.glyphTint),
+    kinds: [
+      ...[...chips, ...more].map((preset) => ({ label: lightPresetName(preset), glyph: LIGHT_GLYPH_PATHS[preset.kind], pressed: preset === current, pick: () => update(emissionOf(preset)) })),
+      { label: t('light.custom'), glyph: LIGHT_GLYPH_PATHS.custom, pressed: current === null, pick: () => update(asCustomLight(emission)) },
+    ],
+  };
+  const slider = rangeSliderScale(settings.unitDistance, emission.dim);
+  const range = (field: RangeField, label: string): LightPanelRange => ({
+    label,
+    text: formatRange(emission[field]),
+    typed: (text) => update(editEmission(emission, field, text, maxRange)),
+  });
+  const ranges = (section: number, fields: readonly RangeField[], labels: string[], names: string[]): LightPanelField => ({
+    id: 'ranges',
+    section,
+    type: 'ranges',
+    unit,
+    ranges: fields.map((field, index) => range(field, labels[index]!)),
+    values: fields.map((field) => emission[field]),
+    labels: names,
+    min: 0,
+    max: Math.min(slider.max, maxRange),
+    step: slider.step,
+    set: (index, value) => update(withEmissionValue(emission, fields[index]!, value, maxRange)),
+  });
+  // Una fuente de oscuridad mágica tiene su tipo y un solo radio.
+  if (emission.darkness) return [kinds, ranges(1, ['dim'], [t('light.radius')], [t('light.darknessRadius')])];
+
+  const beam = surface ? BEAM_SLIDER.max : coneAngle(emission.angle) ?? BEAM_SLIDER.max;
+  const narrow = beam < BEAM_SLIDER.max;
+  const core = narrow ? beamInner(emission) ?? beam : beam;
+  return [
+    kinds,
+    {
+      id: 'colour', section: 1, type: 'colour', label: t('light.colourLabel'), customLabel: t('light.customColour'), value: emission.color, swatches: swatches(),
+      set: (color) => update({ ...emission, color }),
+    },
+    ranges(2, ['bright', 'dim'], [t('light.bright'), t('light.dim')], [t('light.brightRange'), t('light.dimRange')]),
+    {
+      id: 'beam',
+      section: 2,
+      type: 'beam',
+      sliders: [
+        {
+          id: 'beam', label: t('light.beam'), value: beam, ...BEAM_SLIDER, display: surface ? '–' : narrow ? `${beam}°` : t('light.beamAll'), disabled: surface,
+          set: (value) => update(withBeam(emission, value)), ...(settled && { settled }),
+        },
+        {
+          id: 'core', label: t('light.beamCore'), value: core, min: INNER_SLIDER.min, max: beam, step: INNER_SLIDER.step, display: narrow ? `${Math.round(core)}°` : '–', disabled: !narrow,
+          set: (value) => update(withInner(emission, value)), ...(settled && { settled }),
+        },
+        ...(direction ? [{
+          id: 'direction', label: t('light.direction'), value: direction.degrees, min: 0, max: 360 - DIRECTION_STEP, step: DIRECTION_STEP, display: narrow ? `${direction.degrees}°` : '–', disabled: !narrow,
+          set: direction.set, ...(settled && { settled }),
+        }] : []),
+      ],
+    },
+    {
+      id: 'intensity', section: 2, type: 'slider', label: t('light.intensity'), value: emission.intensity, min: 0, max: 2, step: 0.05, display: `${Math.round(emission.intensity * 100)} %`, disabled: false,
+      set: (value) => update(editEmission(emission, 'intensity', String(value))),
+    },
+    {
+      id: 'softness', section: 2, type: 'slider', label: t('light.softness'), value: emission.sourceRadius ?? 1, min: 0, max: 5, step: 0.25, display: surface ? '–' : String(emission.sourceRadius ?? 1), disabled: surface,
+      set: (value) => update(editEmission(emission, 'sourceRadius', String(value))),
+    },
+    {
+      id: 'flicker', section: 2, type: 'select', label: t('light.flicker'), value: emission.animation, options: flickers(),
+      set: (animation) => update({ ...emission, animation: animation as LightAnimation }),
+    },
+    {
+      id: 'outshines', section: 2, type: 'toggle', label: t('light.outshines'), value: (emission.priority ?? 0) > 0,
+      set: (on) => update(withPriority(emission, on ? 1 : 0)),
+    },
+  ];
+}
+
 /**
  * El panel de la luz que se configura (`lightPopover` del estado de Atlas), para que lo dibuje
  * quien usa el motor. Hace lo que `LightPopover`, `LightEmissionFields` y
@@ -222,51 +333,6 @@ export class LightPanelHost {
   }
 
   private fields(light: LightSource, update: (next: LightEmission) => void, patch: (changes: LightChanges) => void): LightPanelField[] {
-    const { atlas } = this.deps;
-    const { emission } = light;
-    const settings = atlas.measurement();
-    const unit = unitLabelFor(settings.unitType, settings.unitName);
-    const maxRange = maxLightRange(unitScaleOf(settings, atlas.store.getState().grid));
-    const presets = atlas.lightPresets();
-    const current = lightPresetOf(emission, presets);
-    const { chips, more } = lightPresetChips(presets);
-
-    // La elegida es la marca de la luz en chico: el fondo de las marcas, con el dibujo del color de la luz.
-    const theme = lightMarkerTheme();
-    const look = lightMarkerLook({ id: '', kind: 'light', x: 0, y: 0, emission }, { hovered: false, selected: false, dragging: false }, theme);
-    const css = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
-    const kinds: LightPanelField = {
-      id: 'kinds',
-      section: 0,
-      type: 'kinds',
-      label: t('light.kind'),
-      glyphBox: LIGHT_GLYPH_VIEW_BOX,
-      badge: css(theme.background),
-      tint: css(look.glyphTint),
-      kinds: [
-        ...[...chips, ...more].map((preset) => ({ label: lightPresetName(preset), glyph: LIGHT_GLYPH_PATHS[preset.kind], pressed: preset === current, pick: () => update(emissionOf(preset)) })),
-        { label: t('light.custom'), glyph: LIGHT_GLYPH_PATHS.custom, pressed: current === null, pick: () => update(asCustomLight(emission)) },
-      ],
-    };
-    const slider = rangeSliderScale(settings.unitDistance, emission.dim);
-    const range = (field: RangeField, label: string): LightPanelRange => ({
-      label,
-      text: formatRange(emission[field]),
-      typed: (text) => update(editEmission(emission, field, text, maxRange)),
-    });
-    const ranges = (section: number, fields: readonly RangeField[], labels: string[], names: string[]): LightPanelField => ({
-      id: 'ranges',
-      section,
-      type: 'ranges',
-      unit,
-      ranges: fields.map((field, index) => range(field, labels[index]!)),
-      values: fields.map((field) => emission[field]),
-      labels: names,
-      min: 0,
-      max: Math.min(slider.max, maxRange),
-      step: slider.step,
-      set: (index, value) => update(withEmissionValue(emission, fields[index]!, value, maxRange)),
-    });
     const schedule = scheduleOf(light);
     const shines = (section: number): LightPanelField => ({
       id: 'shines',
@@ -281,59 +347,17 @@ export class LightPanelHost {
         if (stop) patch({ activeBelowAmbient: stop.level });
       },
     });
-    // Una fuente de oscuridad mágica tiene su tipo y un solo radio.
-    if (emission.darkness) return [kinds, ranges(1, ['dim'], [t('light.radius')], [t('light.darknessRadius')]), shines(1)];
-
-    const surface = !!light.area;
-    const beam = surface ? BEAM_SLIDER.max : coneAngle(emission.angle) ?? BEAM_SLIDER.max;
-    const narrow = beam < BEAM_SLIDER.max;
-    const core = narrow ? beamInner(emission) ?? beam : beam;
-    const settled = (): void => this.makeWay(light.id);
-    const direction = light.rotation ?? 0;
-    return [
-      kinds,
-      {
-        id: 'colour', section: 1, type: 'colour', label: t('light.colourLabel'), customLabel: t('light.customColour'), value: emission.color, swatches: swatches(),
-        set: (color) => update({ ...emission, color }),
-      },
-      ranges(2, ['bright', 'dim'], [t('light.bright'), t('light.dim')], [t('light.brightRange'), t('light.dimRange')]),
-      {
-        id: 'beam',
-        section: 2,
-        type: 'beam',
-        sliders: [
-          {
-            id: 'beam', label: t('light.beam'), value: beam, ...BEAM_SLIDER, display: surface ? '–' : narrow ? `${beam}°` : t('light.beamAll'), disabled: surface,
-            set: (value) => update(withBeam(emission, value)), settled,
-          },
-          {
-            id: 'core', label: t('light.beamCore'), value: core, min: INNER_SLIDER.min, max: beam, step: INNER_SLIDER.step, display: narrow ? `${Math.round(core)}°` : '–', disabled: !narrow,
-            set: (value) => update(withInner(emission, value)), settled,
-          },
-          {
-            id: 'direction', label: t('light.direction'), value: direction, min: 0, max: 360 - DIRECTION_STEP, step: DIRECTION_STEP, display: narrow ? `${direction}°` : '–', disabled: !narrow,
-            set: (rotation) => patch({ rotation }), settled,
-          },
-        ],
-      },
-      {
-        id: 'intensity', section: 2, type: 'slider', label: t('light.intensity'), value: emission.intensity, min: 0, max: 2, step: 0.05, display: `${Math.round(emission.intensity * 100)} %`, disabled: false,
-        set: (value) => update(editEmission(emission, 'intensity', String(value))),
-      },
-      {
-        id: 'softness', section: 2, type: 'slider', label: t('light.softness'), value: emission.sourceRadius ?? 1, min: 0, max: 5, step: 0.25, display: surface ? '–' : String(emission.sourceRadius ?? 1), disabled: surface,
-        set: (value) => update(editEmission(emission, 'sourceRadius', String(value))),
-      },
-      {
-        id: 'flicker', section: 2, type: 'select', label: t('light.flicker'), value: emission.animation, options: flickers(),
-        set: (animation) => update({ ...emission, animation: animation as LightAnimation }),
-      },
-      shines(2),
-      {
-        id: 'outshines', section: 2, type: 'toggle', label: t('light.outshines'), value: (emission.priority ?? 0) > 0,
-        set: (on) => update(withPriority(emission, on ? 1 : 0)),
-      },
-    ];
+    const fields = emissionFields({
+      atlas: this.deps.atlas,
+      emission: light.emission,
+      update,
+      surface: !!light.area,
+      direction: { degrees: light.rotation ?? 0, set: (rotation) => patch({ rotation }) },
+      settled: () => this.makeWay(light.id),
+    });
+    // Cuándo alumbra va al final; en una luz común, antes de "Eclipsa a otras".
+    if (light.emission.darkness) return [...fields, shines(1)];
+    return [...fields.slice(0, -1), shines(2), fields[fields.length - 1]!];
   }
 
   /** Se soltó el ancho o el giro del haz: si sus manijas quedaron debajo del panel, el panel se corre. */

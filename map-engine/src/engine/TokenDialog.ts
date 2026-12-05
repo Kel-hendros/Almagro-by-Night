@@ -1,0 +1,209 @@
+import { unitLabelFor } from '../atlas/grid/measurementFormat';
+import { t } from '../atlas/i18n';
+import { defaultLightPreset, emissionOf } from '../atlas/lighting/lightPresetChoice';
+import type { LightEmission, TokenVision } from '../atlas/types/lightingTypes';
+import { numberText, parseNumberText, positiveNumber } from '../atlas/utils/numberInput';
+import { coneAngle } from '../atlas/vision/visionCone';
+import type { AtlasStore } from './atlasStore';
+import { emissionFields, type LightPanelField } from './LightPanel';
+import { visionOf, type MapToken, type SceneStore, type TokenChanges } from './sceneStore';
+
+/** Un número que se escribe; vacío es lo que dice `placeholder` ("Ilimitado"). */
+export interface TokenDialogNumber {
+  id: string;
+  label: string;
+  text: string;
+  placeholder: string;
+  /** Lo que dice el botón que lo vacía. */
+  resetLabel: string;
+  hint?: string;
+  min: number;
+  max?: number;
+  typed(text: string): void;
+}
+
+/** Un renglón del diálogo "Editar token". `id` es el mismo mientras el renglón sea el mismo. */
+export type TokenDialogRow =
+  | { type: 'name'; id: string; label: string; value: string; placeholder: string; typed(text: string): void }
+  | { type: 'switch'; id: string; label: string; hint?: string; value: boolean; set(value: boolean): void }
+  /** Números de a dos por renglón. */
+  | { type: 'numbers'; id: string; fields: TokenDialogNumber[] }
+  /** La luz que lleva, con los renglones del panel de una luz. */
+  | { type: 'light'; id: string; fields: LightPanelField[] };
+
+export interface TokenDialogSection {
+  id: string;
+  title: string;
+  rows: TokenDialogRow[];
+}
+
+/**
+ * El diálogo "Editar token" (`EditTokenModal` de Atlas): dos columnas de secciones, lo del token
+ * a la izquierda (nombre, visión) y la luz que lleva a la derecha. Nada cambia en el mapa hasta
+ * Guardar.
+ */
+export interface TokenDialog {
+  tokenId: string;
+  title: string;
+  columns: TokenDialogSection[][];
+  closeLabel: string;
+  cancelLabel: string;
+  saveLabel: string;
+  save(): void;
+  close(): void;
+}
+
+interface Values {
+  name: string;
+  showNameplate: boolean;
+  /** Como se escriben: en metros y en grados; vacío es sin límite, y todo alrededor. */
+  vision: { enabled: boolean; range: string; angle: string };
+  /** La luz se guarda aunque esté apagada, así volver a prenderla no pierde nada (`LightForm` de Atlas). */
+  light: { on: boolean; emission: LightEmission };
+}
+
+export interface TokenDialogDeps {
+  atlas: AtlasStore;
+  store: SceneStore;
+  /** El diálogo a mostrar, o que ya no hay. */
+  show(dialog: TokenDialog | null): void;
+  /** Guarda lo que cambió en el token. */
+  change(id: string, changes: TokenChanges): void;
+}
+
+/**
+ * El diálogo de un token, para que lo dibuje quien usa el motor. Hace lo que `EditTokenModal`,
+ * `EditTokenSections` y `TokenLightingFields` de Atlas, que son de React y no se pueden traer: qué
+ * renglones hay, qué dice cada uno y qué se guarda, con las mismas funciones de Atlas. De lo que
+ * tiene el de Atlas faltan los que este mapa todavía no usa: la velocidad, los recursos y la
+ * lista de sentidos.
+ */
+export class TokenDialogHost {
+  private open: { tokenId: string; initial: Values; values: Values } | null = null;
+
+  constructor(private readonly deps: TokenDialogDeps) {}
+
+  destroy(): void {
+    this.close();
+  }
+
+  /** Abre el diálogo del token; con otro abierto, lo reemplaza. */
+  edit(tokenId: string): void {
+    const token = this.deps.store.getState().tokens[tokenId];
+    if (!token) return;
+    const vision = visionOf(token);
+    const initial: Values = {
+      name: token.name,
+      showNameplate: token.showNameplate ?? false,
+      vision: { enabled: vision.enabled, range: numberText(vision.range), angle: numberText(vision.angle) },
+      light: { on: token.light !== undefined, emission: token.light ?? emissionOf(defaultLightPreset(this.deps.atlas.lightPresets())) },
+    };
+    this.open = { tokenId, initial, values: initial };
+    this.deps.show(this.dialog());
+  }
+
+  close(): void {
+    if (!this.open) return;
+    this.open = null;
+    this.deps.show(null);
+  }
+
+  private set(changes: Partial<Values>): void {
+    if (!this.open) return;
+    this.open.values = { ...this.open.values, ...changes };
+    this.deps.show(this.dialog());
+  }
+
+  /**
+   * Guarda solo lo que el diálogo cambió, sobre el token como está ahora (`handleSave` de Atlas):
+   * el mapa sigue mientras el diálogo está abierto, y un campo que no se tocó no vuelve atrás.
+   */
+  private save(): void {
+    if (!this.open) return;
+    const { tokenId, initial, values } = this.open;
+    const current = this.deps.store.getState().tokens[tokenId];
+    const changed = <Key extends keyof Values>(key: Key): boolean => JSON.stringify(values[key]) !== JSON.stringify(initial[key]);
+    const changes: TokenChanges = {
+      ...(changed('name') && { name: values.name.trim() || current?.name }),
+      ...(changed('showNameplate') && { showNameplate: values.showNameplate || undefined }),
+      ...(changed('vision') && current && { vision: visionFromValues(values.vision, current) }),
+      ...(changed('light') && { light: values.light.on ? values.light.emission : undefined }),
+    };
+    if (current && Object.keys(changes).length > 0) this.deps.change(tokenId, changes);
+    this.close();
+  }
+
+  private dialog(): TokenDialog {
+    const { tokenId, values } = this.open!;
+    const { vision, light } = values;
+    const settings = this.deps.atlas.measurement();
+    const unit = unitLabelFor(settings.unitType, settings.unitName);
+    const token: TokenDialogSection = {
+      id: 'token',
+      title: t('editToken.token'),
+      rows: [
+        { type: 'name', id: 'name', label: t('editToken.name'), value: values.name, placeholder: t('editToken.namePlaceholder'), typed: (name) => this.set({ name }) },
+        { type: 'switch', id: 'nameplate', label: t('editToken.showNameplate'), value: values.showNameplate, set: (showNameplate) => this.set({ showNameplate }) },
+      ],
+    };
+    const sight: TokenDialogSection = {
+      id: 'vision',
+      title: t('vision.toggle'),
+      rows: [
+        {
+          type: 'switch', id: 'sees', label: t('vision.partyMember'), hint: t('vision.partyMemberHint'), value: vision.enabled,
+          set: (enabled) => this.set({ vision: { ...vision, enabled } }),
+        },
+        ...(vision.enabled ? [{
+          type: 'numbers' as const,
+          id: 'sight',
+          // Los de `VISION_FIELDS` de Atlas.
+          fields: [
+            {
+              id: 'range', label: unit ? t('vision.withUnit', { label: t('vision.range'), unit }) : t('vision.range'), text: vision.range,
+              placeholder: t('vision.unlimited'), resetLabel: t('vision.unlimitedSight'), min: 0,
+              typed: (range: string) => this.set({ vision: { ...vision, range } }),
+            },
+            {
+              id: 'angle', label: t('vision.angle'), text: vision.angle, placeholder: '360', resetLabel: t('vision.allAround'), hint: t('vision.angleHint'), min: 1, max: 360,
+              typed: (angle: string) => this.set({ vision: { ...vision, angle } }),
+            },
+          ],
+        }] : []),
+      ],
+    };
+    const carried: TokenDialogSection = {
+      id: 'light',
+      title: t('vision.carriedLight'),
+      rows: [
+        {
+          type: 'switch', id: 'carries', label: t('vision.carriesLight'), hint: t('vision.carriesLightHint'), value: light.on,
+          set: (on) => this.set({ light: { ...light, on } }),
+        },
+        ...(light.on ? [{
+          type: 'light' as const,
+          id: 'emission',
+          fields: emissionFields({ atlas: this.deps.atlas, emission: light.emission, update: (emission) => this.set({ light: { ...light, emission } }) }),
+        }] : []),
+      ],
+    };
+    return {
+      tokenId,
+      title: t('editToken.title'),
+      columns: [[token, sight], [carried]],
+      closeLabel: t('common.close'),
+      cancelLabel: t('common.cancel'),
+      saveLabel: t('common.save'),
+      save: () => this.save(),
+      close: () => this.close(),
+    };
+  }
+}
+
+/** La visión a guardar (`visionFromForm` de Atlas); los sentidos que el token ya tenga quedan como están. */
+function visionFromValues(form: Values['vision'], token: MapToken): TokenVision {
+  const { enabled: _enabled, range: _range, angle: _angle, ...senses } = token.vision ?? { enabled: false };
+  const range = positiveNumber(parseNumberText(form.range));
+  const angle = coneAngle(parseNumberText(form.angle));
+  return { ...senses, enabled: form.enabled, ...(range !== undefined && { range }), ...(angle !== undefined && { angle }) };
+}

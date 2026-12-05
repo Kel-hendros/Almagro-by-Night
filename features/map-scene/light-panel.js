@@ -27,309 +27,341 @@
   const press = () => drawn?.panel.beginGesture();
   const release = () => drawn?.panel.endGesture();
 
-  /** Un deslizador con su nombre y su valor al lado (`SliderField` de Atlas). `read()` da el del panel de ahora. */
-  function sliderField(read) {
-    const row = element("div", "atlas-light-panel__slider");
-    const head = element("div", "atlas-light-panel__slider-head");
-    const label = element("span");
-    label.id = `map-scene-light-${++ids}`;
-    const display = element("output");
-    display.setAttribute("aria-hidden", "true");
-    head.append(label, display);
-    const slider = controls().slider({
-      onPress: press,
-      onChange: (_, value) => read()?.set(value),
-      onCommit: () => {
-        release();
-        read()?.settled?.();
-      },
-    });
-    row.append(head, slider.node);
-    return {
-      node: row,
-      update(next) {
-        label.textContent = next.label;
-        display.textContent = next.display;
-        slider.update({ values: [next.value], min: next.min, max: next.max, step: next.step, disabled: next.disabled, labels: [next.label] });
-      },
-    };
-  }
-
-  /** Un renglón con su nombre a la izquierda y un control a la derecha. */
-  function labelledRow(make) {
-    const row = element("div", "atlas-light-popover__flicker");
-    const label = element("span");
-    label.id = `map-scene-light-${++ids}`;
-    const control = make(label.id);
-    row.append(label, control.node);
-    return { row, label, control };
-  }
-
-  const builders = {
-    kinds(field) {
-      const row = element("div", "atlas-light-popover__kinds");
-      row.setAttribute("role", "group");
-      row.setAttribute("aria-label", field.label);
-      const buttons = field.kinds.map((kind, index) => {
-        const button = element("button", "atlas-light-kind");
-        button.type = "button";
-        const glyph = document.createElementNS(SVG, "svg");
-        glyph.setAttribute("class", "atlas-light-glyph");
-        glyph.setAttribute("viewBox", field.glyphBox);
-        glyph.setAttribute("aria-hidden", "true");
-        const path = document.createElementNS(SVG, "path");
-        path.setAttribute("d", kind.glyph);
-        path.setAttribute("fill", "currentColor");
-        glyph.append(path);
-        button.append(glyph);
-        button.addEventListener("click", () => fieldOf(field.id)?.kinds[index]?.pick());
-        row.append(button);
-        return button;
+  /**
+   * Cómo se dibuja cada renglón de una luz. Los usa este panel y el diálogo de un token, para la
+   * luz que lleva: `fieldOf(id)` da el renglón como está ahora, y `press` y `release` rodean un
+   * arrastre o el selector de color abierto.
+   */
+  function makeBuilders(fieldOf, press, release) {
+    /** Un deslizador con su nombre y su valor al lado (`SliderField` de Atlas). `read()` da el del panel de ahora. */
+    function sliderField(read) {
+      const row = element("div", "atlas-light-panel__slider");
+      const head = element("div", "atlas-light-panel__slider-head");
+      const label = element("span");
+      label.id = `map-scene-light-${++ids}`;
+      const display = element("output");
+      display.setAttribute("aria-hidden", "true");
+      head.append(label, display);
+      const slider = controls().slider({
+        onPress: press,
+        onChange: (_, value) => read()?.set(value),
+        onCommit: () => {
+          release();
+          read()?.settled?.();
+        },
       });
+      row.append(head, slider.node);
       return {
         node: row,
         update(next) {
-          row.style.setProperty("--atlas-light-badge", next.badge);
-          row.style.setProperty("--atlas-light-tint", next.tint);
-          next.kinds.forEach((kind, index) => {
-            buttons[index].title = kind.label;
-            buttons[index].setAttribute("aria-label", kind.label);
-            buttons[index].setAttribute("aria-pressed", String(kind.pressed));
-          });
+          label.textContent = next.label;
+          display.textContent = next.display;
+          slider.update({ values: [next.value], min: next.min, max: next.max, step: next.step, disabled: next.disabled, labels: [next.label] });
         },
       };
-    },
+    }
 
-    colour(field) {
-      const group = element("div", "atlas-dropdown-swatches");
-      group.setAttribute("role", "group");
-      group.setAttribute("aria-label", field.label);
-      const grid = element("div", "atlas-swatch-grid");
-      const buttons = field.swatches.map((swatch) => {
-        const button = element("button", "atlas-swatch");
-        button.type = "button";
-        button.title = swatch.label;
-        button.setAttribute("aria-label", swatch.label);
-        button.style.setProperty("--map-scene-swatch", swatch.value);
-        button.addEventListener("click", () => fieldOf(field.id)?.set(swatch.value));
-        grid.append(button);
-        return button;
-      });
-      // La última celda abre el selector del sistema: un espectro hasta que se elige un color propio.
-      const custom = element("span", "atlas-swatch atlas-swatch--custom");
-      custom.title = field.customLabel;
-      const picker = element("input");
-      picker.type = "color";
-      picker.setAttribute("aria-label", field.customLabel);
-      // Todos los colores que se prueban con el selector abierto son un solo paso de deshacer.
-      let picking = false;
-      const end = () => {
-        if (!picking) return;
-        picking = false;
-        release();
-      };
-      picker.addEventListener("input", () => {
-        if (!picking) {
-          picking = true;
-          press();
-        }
-        fieldOf(field.id)?.set(picker.value);
-      });
-      picker.addEventListener("change", end);
-      picker.addEventListener("blur", end);
-      custom.append(picker);
-      grid.append(custom);
-      group.append(grid);
-      return {
-        node: group,
-        update(next) {
-          const value = next.value.toLowerCase();
-          next.swatches.forEach((swatch, index) => {
-            const active = swatch.value.toLowerCase() === value;
-            const button = buttons[index];
-            button.setAttribute("aria-pressed", String(active));
-            if (button.classList.contains("atlas-swatch--active") === active) return;
-            button.classList.toggle("atlas-swatch--active", active);
-            button.replaceChildren(...(active ? [controls().icon("check", "atlas-swatch-check")] : []));
+    /** Un renglón con su nombre a la izquierda y un control a la derecha. */
+    function labelledRow(make) {
+      const row = element("div", "atlas-light-popover__flicker");
+      const label = element("span");
+      label.id = `map-scene-light-${++ids}`;
+      const control = make(label.id);
+      row.append(label, control.node);
+      return { row, label, control };
+    }
+
+    const builders = {
+      kinds(field) {
+        const row = element("div", "atlas-light-popover__kinds");
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-label", field.label);
+        const buttons = field.kinds.map((kind, index) => {
+          const button = element("button", "atlas-light-kind");
+          button.type = "button";
+          const glyph = document.createElementNS(SVG, "svg");
+          glyph.setAttribute("class", "atlas-light-glyph");
+          glyph.setAttribute("viewBox", field.glyphBox);
+          glyph.setAttribute("aria-hidden", "true");
+          const path = document.createElementNS(SVG, "path");
+          path.setAttribute("d", kind.glyph);
+          path.setAttribute("fill", "currentColor");
+          glyph.append(path);
+          button.append(glyph);
+          button.addEventListener("click", () => fieldOf(field.id)?.kinds[index]?.pick());
+          row.append(button);
+          return button;
+        });
+        return {
+          node: row,
+          update(next) {
+            row.style.setProperty("--atlas-light-badge", next.badge);
+            row.style.setProperty("--atlas-light-tint", next.tint);
+            next.kinds.forEach((kind, index) => {
+              buttons[index].title = kind.label;
+              buttons[index].setAttribute("aria-label", kind.label);
+              buttons[index].setAttribute("aria-pressed", String(kind.pressed));
+            });
+          },
+        };
+      },
+
+      colour(field) {
+        const group = element("div", "atlas-dropdown-swatches");
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", field.label);
+        const grid = element("div", "atlas-swatch-grid");
+        const buttons = field.swatches.map((swatch) => {
+          const button = element("button", "atlas-swatch");
+          button.type = "button";
+          button.title = swatch.label;
+          button.setAttribute("aria-label", swatch.label);
+          button.style.setProperty("--map-scene-swatch", swatch.value);
+          button.addEventListener("click", () => fieldOf(field.id)?.set(swatch.value));
+          grid.append(button);
+          return button;
+        });
+        // La última celda abre el selector del sistema: un espectro hasta que se elige un color propio.
+        const custom = element("span", "atlas-swatch atlas-swatch--custom");
+        custom.title = field.customLabel;
+        const picker = element("input");
+        picker.type = "color";
+        picker.setAttribute("aria-label", field.customLabel);
+        // Todos los colores que se prueban con el selector abierto son un solo paso de deshacer.
+        let picking = false;
+        const end = () => {
+          if (!picking) return;
+          picking = false;
+          release();
+        };
+        picker.addEventListener("input", () => {
+          if (!picking) {
+            picking = true;
+            press();
+          }
+          fieldOf(field.id)?.set(picker.value);
+        });
+        picker.addEventListener("change", end);
+        picker.addEventListener("blur", end);
+        custom.append(picker);
+        grid.append(custom);
+        group.append(grid);
+        return {
+          node: group,
+          update(next) {
+            const value = next.value.toLowerCase();
+            next.swatches.forEach((swatch, index) => {
+              const active = swatch.value.toLowerCase() === value;
+              const button = buttons[index];
+              button.setAttribute("aria-pressed", String(active));
+              if (button.classList.contains("atlas-swatch--active") === active) return;
+              button.classList.toggle("atlas-swatch--active", active);
+              button.replaceChildren(...(active ? [controls().icon("check", "atlas-swatch-check")] : []));
+            });
+            const isCustom = !next.swatches.some((swatch) => swatch.value.toLowerCase() === value);
+            custom.classList.toggle("atlas-swatch--active", isCustom);
+            if (isCustom) custom.style.setProperty("--map-scene-swatch", next.value);
+            else custom.style.removeProperty("--map-scene-swatch");
+            if (/^#[0-9a-f]{6}$/.test(value) && picker.value !== value) picker.value = value;
+          },
+        };
+      },
+
+      ranges(field) {
+        const row = element("div", "atlas-light-popover__field");
+        const inputs = element("div", "atlas-light-popover__ranges");
+        const typed = field.ranges.map((_, index) => {
+          const label = element("label", "atlas-light-popover__range");
+          const name = element("span");
+          const text = element("input");
+          text.type = "text";
+          text.inputMode = "decimal";
+          text.autocomplete = "off";
+          text.id = `map-scene-light-${++ids}`;
+          label.htmlFor = text.id;
+          // Vale al terminar de escribir (Enter, o salir del campo): un número a medias no llega a la luz.
+          const commit = () => {
+            fieldOf(field.id)?.ranges[index]?.typed(text.value);
+            // También si el alcance queda como estaba: se muestra el alcance, no lo escrito.
+            const now = fieldOf(field.id)?.ranges[index];
+            if (now) text.value = now.text;
+          };
+          text.addEventListener("focus", () => text.select());
+          text.addEventListener("blur", commit);
+          text.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            commit();
           });
-          const isCustom = !next.swatches.some((swatch) => swatch.value.toLowerCase() === value);
-          custom.classList.toggle("atlas-swatch--active", isCustom);
-          if (isCustom) custom.style.setProperty("--map-scene-swatch", next.value);
-          else custom.style.removeProperty("--map-scene-swatch");
-          if (/^#[0-9a-f]{6}$/.test(value) && picker.value !== value) picker.value = value;
-        },
-      };
-    },
+          label.append(name, text);
+          inputs.append(label);
+          return { name, text };
+        });
+        const unit = element("span", "atlas-light-popover__unit");
+        inputs.append(unit);
+        const slider = controls().slider({
+          onPress: press,
+          onChange: (index, value) => fieldOf(field.id)?.set(index, value),
+          onCommit: release,
+        });
+        row.append(inputs, slider.node);
+        return {
+          node: row,
+          update(next) {
+            next.ranges.forEach((range, index) => {
+              typed[index].name.textContent = range.label;
+              if (document.activeElement !== typed[index].text) typed[index].text.value = range.text;
+            });
+            unit.textContent = next.unit;
+            unit.classList.toggle("hidden", !next.unit);
+            slider.update({ values: next.values, min: next.min, max: next.max, step: next.step, labels: next.labels });
+          },
+        };
+      },
 
-    ranges(field) {
-      const row = element("div", "atlas-light-popover__field");
-      const inputs = element("div", "atlas-light-popover__ranges");
-      const typed = field.ranges.map((_, index) => {
+      beam(field) {
+        const row = element("div", "atlas-light-popover__beam");
+        const sliders = field.sliders.map((_, index) => sliderField(() => fieldOf(field.id)?.sliders[index]));
+        row.append(...sliders.map((slider) => slider.node));
+        return {
+          node: row,
+          update(next) {
+            next.sliders.forEach((slider, index) => sliders[index].update(slider));
+          },
+        };
+      },
+
+      slider(field) {
+        return sliderField(() => fieldOf(field.id));
+      },
+
+      select(field) {
+        const { row, label, control } = labelledRow((labelledBy) => controls().select({ labelledBy, onChange: (value) => fieldOf(field.id)?.set(value) }));
+        return {
+          node: row,
+          update(next) {
+            label.textContent = next.label;
+            control.update({ value: next.value, options: next.options });
+          },
+        };
+      },
+
+      toggle(field) {
+        const { row, label, control } = labelledRow((labelledBy) => controls().toggle({ labelledBy, onChange: (value) => fieldOf(field.id)?.set(value) }));
+        return {
+          node: row,
+          update(next) {
+            label.textContent = next.label;
+            control.update(next.value);
+          },
+        };
+      },
+
+      /** El nombre de una zona (`ZoneName` de Atlas): vale con Enter o al salir del campo; vacío lo quita. */
+      text(field) {
         const label = element("label", "atlas-light-popover__range");
         const name = element("span");
-        const text = element("input");
-        text.type = "text";
-        text.inputMode = "decimal";
-        text.autocomplete = "off";
-        text.id = `map-scene-light-${++ids}`;
-        label.htmlFor = text.id;
-        // Vale al terminar de escribir (Enter, o salir del campo): un número a medias no llega a la luz.
+        const input = element("input");
+        input.type = "text";
+        input.autocomplete = "off";
+        input.id = `map-scene-light-${++ids}`;
+        label.htmlFor = input.id;
+        let current = "";
         const commit = () => {
-          fieldOf(field.id)?.ranges[index]?.typed(text.value);
-          // También si el alcance queda como estaba: se muestra el alcance, no lo escrito.
-          const now = fieldOf(field.id)?.ranges[index];
-          if (now) text.value = now.text;
+          const next = input.value.trim();
+          input.value = next;
+          if (next !== current) fieldOf(field.id)?.set(next === "" ? undefined : next);
         };
-        text.addEventListener("focus", () => text.select());
-        text.addEventListener("blur", commit);
-        text.addEventListener("keydown", (event) => {
+        input.addEventListener("blur", commit);
+        input.addEventListener("keydown", (event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();
           commit();
         });
-        label.append(name, text);
-        inputs.append(label);
-        return { name, text };
-      });
-      const unit = element("span", "atlas-light-popover__unit");
-      inputs.append(unit);
-      const slider = controls().slider({
-        onPress: press,
-        onChange: (index, value) => fieldOf(field.id)?.set(index, value),
-        onCommit: release,
-      });
-      row.append(inputs, slider.node);
-      return {
-        node: row,
-        update(next) {
-          next.ranges.forEach((range, index) => {
-            typed[index].name.textContent = range.label;
-            if (document.activeElement !== typed[index].text) typed[index].text.value = range.text;
-          });
-          unit.textContent = next.unit;
-          unit.classList.toggle("hidden", !next.unit);
-          slider.update({ values: next.values, min: next.min, max: next.max, step: next.step, labels: next.labels });
-        },
-      };
-    },
+        label.append(name, input);
+        return {
+          node: label,
+          update(next) {
+            name.textContent = next.label;
+            input.placeholder = next.placeholder;
+            current = next.value;
+            if (document.activeElement !== input) input.value = next.value;
+          },
+        };
+      },
 
-    beam(field) {
-      const row = element("div", "atlas-light-popover__beam");
-      const sliders = field.sliders.map((_, index) => sliderField(() => fieldOf(field.id)?.sliders[index]));
-      row.append(...sliders.map((slider) => slider.node));
-      return {
-        node: row,
-        update(next) {
-          next.sliders.forEach((slider, index) => sliders[index].update(slider));
-        },
-      };
-    },
+      segmented(field) {
+        const control = controls().segmented({ label: field.label, options: field.options, onChange: (value) => fieldOf(field.id)?.set(value) });
+        control.node.classList.add("atlas-segmented--fit");
+        return {
+          node: control.node,
+          update(next) {
+            control.update(next.value);
+          },
+        };
+      },
 
-    slider(field) {
-      return sliderField(() => fieldOf(field.id));
-    },
+      /** La luz ambiente de una zona, con el color de esa luz al lado (`ZoneColour` de Atlas). */
+      ambient(field) {
+        const row = element("div", "atlas-light-popover__ambient");
+        const slider = sliderField(() => fieldOf(field.id)?.slider);
+        const picker = element("input", "atlas-swatch atlas-swatch--picker");
+        picker.type = "color";
+        // Todos los colores que se prueban con el selector abierto son un solo paso de deshacer.
+        let picking = false;
+        const end = () => {
+          if (!picking) return;
+          picking = false;
+          release();
+        };
+        picker.addEventListener("input", () => {
+          if (!picking) {
+            picking = true;
+            press();
+          }
+          fieldOf(field.id)?.setColour(picker.value);
+        });
+        picker.addEventListener("change", end);
+        picker.addEventListener("blur", end);
+        controls().tooltip(picker, () => ({ label: fieldOf(field.id)?.colourLabel ?? "" }));
+        row.append(slider.node, picker);
+        return {
+          node: row,
+          update(next) {
+            slider.update(next.slider);
+            picker.setAttribute("aria-label", next.colourLabel);
+            const value = next.colour.toLowerCase();
+            if (/^#[0-9a-f]{6}$/.test(value) && picker.value !== value) picker.value = value;
+          },
+        };
+      },
+    };
+    return builders;
+  }
 
-    select(field) {
-      const { row, label, control } = labelledRow((labelledBy) => controls().select({ labelledBy, onChange: (value) => fieldOf(field.id)?.set(value) }));
-      return {
-        node: row,
-        update(next) {
-          label.textContent = next.label;
-          control.update({ value: next.value, options: next.options });
-        },
-      };
-    },
+  const builders = makeBuilders(fieldOf, press, release);
 
-    toggle(field) {
-      const { row, label, control } = labelledRow((labelledBy) => controls().toggle({ labelledBy, onChange: (value) => fieldOf(field.id)?.set(value) }));
-      return {
-        node: row,
-        update(next) {
-          label.textContent = next.label;
-          control.update(next.value);
-        },
-      };
-    },
+  /** Arma los renglones en sus secciones: los sueltos arriba; los de una misma sección, juntos bajo una línea. */
+  function layout(panelFields, using) {
+    const fields = panelFields.map((field) => ({ section: field.section, ...using[field.type](field) }));
+    const nodes = [];
+    let section = null;
+    for (const field of fields) {
+      if (field.section === 0) {
+        nodes.push(field.node);
+        continue;
+      }
+      if (section?.number !== field.section) {
+        section = { number: field.section, node: element("div", "atlas-light-popover__section") };
+        nodes.push(section.node);
+      }
+      section.node.append(field.node);
+    }
+    return { fields, nodes };
+  }
 
-    /** El nombre de una zona (`ZoneName` de Atlas): vale con Enter o al salir del campo; vacío lo quita. */
-    text(field) {
-      const label = element("label", "atlas-light-popover__range");
-      const name = element("span");
-      const input = element("input");
-      input.type = "text";
-      input.autocomplete = "off";
-      input.id = `map-scene-light-${++ids}`;
-      label.htmlFor = input.id;
-      let current = "";
-      const commit = () => {
-        const next = input.value.trim();
-        input.value = next;
-        if (next !== current) fieldOf(field.id)?.set(next === "" ? undefined : next);
-      };
-      input.addEventListener("blur", commit);
-      input.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter") return;
-        event.preventDefault();
-        commit();
-      });
-      label.append(name, input);
-      return {
-        node: label,
-        update(next) {
-          name.textContent = next.label;
-          input.placeholder = next.placeholder;
-          current = next.value;
-          if (document.activeElement !== input) input.value = next.value;
-        },
-      };
-    },
-
-    segmented(field) {
-      const control = controls().segmented({ label: field.label, options: field.options, onChange: (value) => fieldOf(field.id)?.set(value) });
-      control.node.classList.add("atlas-segmented--fit");
-      return {
-        node: control.node,
-        update(next) {
-          control.update(next.value);
-        },
-      };
-    },
-
-    /** La luz ambiente de una zona, con el color de esa luz al lado (`ZoneColour` de Atlas). */
-    ambient(field) {
-      const row = element("div", "atlas-light-popover__ambient");
-      const slider = sliderField(() => fieldOf(field.id)?.slider);
-      const picker = element("input", "atlas-swatch atlas-swatch--picker");
-      picker.type = "color";
-      // Todos los colores que se prueban con el selector abierto son un solo paso de deshacer.
-      let picking = false;
-      const end = () => {
-        if (!picking) return;
-        picking = false;
-        release();
-      };
-      picker.addEventListener("input", () => {
-        if (!picking) {
-          picking = true;
-          press();
-        }
-        fieldOf(field.id)?.setColour(picker.value);
-      });
-      picker.addEventListener("change", end);
-      picker.addEventListener("blur", end);
-      controls().tooltip(picker, () => ({ label: fieldOf(field.id)?.colourLabel ?? "" }));
-      row.append(slider.node, picker);
-      return {
-        node: row,
-        update(next) {
-          slider.update(next.slider);
-          picker.setAttribute("aria-label", next.colourLabel);
-          const value = next.colour.toLowerCase();
-          if (/^#[0-9a-f]{6}$/.test(value) && picker.value !== value) picker.value = value;
-        },
-      };
-    },
-  };
+  /** De qué están hechos unos renglones: mientras no cambie, se ponen al día sin armarlos de nuevo. */
+  const fieldsShape = (fields) => fields.map((field) => `${field.id}:${field.type}:${field.section}:${(field.kinds || field.ranges || field.sliders || []).length}`).join("/");
 
   function actionsRow(panel) {
     const row = element("div", "atlas-light-popover__section atlas-light-popover__actions");
@@ -348,24 +380,10 @@
 
   /** De qué está hecho el panel: mientras no cambie, se pone al día sin armarlo de nuevo. */
   const shapeOf = (panel) =>
-    [panel.lightId, panel.variant ?? "", ...panel.fields.map((field) => `${field.id}:${field.type}:${field.section}:${(field.kinds || field.ranges || field.sliders || []).length}`), ...panel.actions.map((action) => action.label)].join("/");
+    [panel.lightId, panel.variant ?? "", fieldsShape(panel.fields), ...panel.actions.map((action) => action.label)].join("/");
 
   function build(panel, host) {
-    const fields = panel.fields.map((field) => ({ section: field.section, ...builders[field.type](field) }));
-    const nodes = [];
-    let section = null;
-    for (const field of fields) {
-      // Los renglones sueltos van arriba; los de una misma sección, juntos bajo una línea.
-      if (field.section === 0) {
-        nodes.push(field.node);
-        continue;
-      }
-      if (section?.number !== field.section) {
-        section = { number: field.section, node: element("div", "atlas-light-popover__section") };
-        nodes.push(section.node);
-      }
-      section.node.append(field.node);
-    }
+    const { fields, nodes } = layout(panel.fields, builders);
     host.replaceChildren(...nodes, actionsRow(panel));
     host.classList.toggle("atlas-light-popover--zone", panel.variant === "zone");
     host.setAttribute("aria-label", panel.title);
@@ -418,5 +436,5 @@
     root()?.addEventListener("keydown", onKeyDown);
   }
 
-  ns.lightPanel = { init, show };
+  ns.lightPanel = { init, show, makeBuilders, layout, fieldsShape };
 })(window);

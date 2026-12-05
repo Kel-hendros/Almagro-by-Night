@@ -22,7 +22,9 @@ import { WallEditor } from '../atlas/pixi/lighting/WallEditor';
 import type { RoomToolOptions } from '../atlas/stores/roomsSlice';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { AtlasStore } from './atlasStore';
-import type { SceneStore } from './sceneStore';
+import { openContextMenuGlobal } from '../atlas/react/root/ContextMenuContext';
+import type { SceneStore, TokenChanges } from './sceneStore';
+import { tokenMenuEntries } from './TokenMenu';
 
 /** Qué hace un trazo sobre lo explorado (revelar u olvidar), con qué forma y con qué pincel. */
 export type MemoryChoice = ExploredBrushOptions;
@@ -66,6 +68,12 @@ export interface SceneToolsDeps {
   setMeasuring(on: boolean): void;
   /** Escape con la regla: deja la medición en curso. Devuelve si había una. */
   cancelMeasuring(): boolean;
+  /** El token que hay en un punto del mapa, o ninguno. */
+  tokenAt(x: number, y: number): string | null;
+  /** Cambia lo mismo en esos tokens: lo guarda quien guarda la escena. */
+  changeTokens(ids: string[], changes: TokenChanges): void;
+  /** Abre el diálogo "Editar token". */
+  editToken(id: string): void;
   /** Aplica un trazo a lo explorado. Devuelve si cambió algo. */
   editExplored(edit: ExploredEdit): boolean;
   requestRender(): void;
@@ -436,9 +444,33 @@ export class SceneTools {
     }
     const doorId = this.doors.gmHitTest(at.x, at.y);
     if (doorId) return (up) => showDoorMenu(store, doorId, up.clientX, up.clientY);
+    const token = this.current === 'move' ? this.tokenMenuAt(at) : null;
+    if (token) return token;
     const fog = this.fog.menuPointer();
     if ((this.current !== 'move' && this.current !== 'fog') || !fog.menuAt(at.x, at.y)) return null;
     return (up) => fog.openMenu(at.x, at.y, up.clientX, up.clientY);
+  }
+
+  /**
+   * El menú de un token, con la herramienta de mover: vale para todos los elegidos si el token es
+   * uno de ellos, y si no para él solo, que pasa a ser el elegido (`targetsOf` de Atlas).
+   */
+  private tokenMenuAt(at: Point): ((up: FederatedPointerEvent) => void) | null {
+    const { deps } = this;
+    const id = deps.tokenAt(at.x, at.y);
+    if (!id) return null;
+    return (up) => {
+      const token = deps.store.getState().tokens[id];
+      if (!token) return;
+      const atlas = deps.atlas.store.getState();
+      if (!atlas.selectedIds.includes(id)) atlas.setSelection([id]);
+      const targets = deps.atlas.store.getState().selectedIds.filter((target) => deps.store.getState().tokens[target]);
+      openContextMenuGlobal(tokenMenuEntries(token, {
+        change: (changes) => deps.changeTokens(targets, changes),
+        edit: () => deps.editToken(id),
+        remove: () => deps.atlas.store.getState().removeObjects(targets),
+      }), { x: up.clientX, y: up.clientY });
+    };
   }
 
   private readonly onDown = (event: FederatedPointerEvent): void => {

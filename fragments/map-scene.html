@@ -93,6 +93,11 @@
         <div id="map-scene-context-menu" class="atlas-ctx-menu map-scene__ctx hidden" role="menu"></div>
         <section id="map-scene-light-panel" class="atlas-light-popover hidden" role="dialog" tabindex="-1"></section>
     </div>
+    <!-- Los diálogos de Atlas tapan toda la ventana, la barra lateral incluida. -->
+    <div class="map-scene__dialog-layer atlas-vtt-plugin">
+        <!-- El diálogo "Editar token" (EditTokenModal de Atlas): lo llena token-dialog.js. -->
+        <div id="map-scene-token-dialog" class="atlas-modal-overlay hidden"></div>
+    </div>
     <!-- Los carteles de los botones (tooltip.tsx de Atlas), por encima de todo lo del mapa. -->
     <div class="map-scene__tip-layer atlas-vtt-plugin"></div>
 </div>
@@ -100,6 +105,7 @@
 <script src="features/map-scene/toolbar-catalog.js"></script>
 <script src="features/map-scene/atlas-controls.js"></script>
 <script src="features/map-scene/light-panel.js"></script>
+<script src="features/map-scene/token-dialog.js"></script>
 <script src="features/map-scene/toolbar.js"></script>
 <script src="features/map-scene/index.js"></script>
 <script>

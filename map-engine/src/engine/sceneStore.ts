@@ -4,9 +4,9 @@ import { withHistory } from '../atlas/stores/history';
 import { isFogArea } from '../atlas/fog/fogAreas';
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { SceneWeather } from '../atlas/lighting/sceneWeather';
-import type { LightZone } from '../atlas/types/lightingTypes';
+import type { LightEmission, LightZone, TokenVision } from '../atlas/types/lightingTypes';
 
-export type { FogOperation, FogOperationInput, LightZone };
+export type { FogOperation, FogOperationInput, LightEmission, LightZone, TokenVision };
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
@@ -20,8 +20,25 @@ export interface MapToken {
   imageUrl?: string | null;
   /** La ficha que el token representa; su dueño puede moverlo. */
   characterSheetId?: string | null;
-  /** El token ve: lo que no alcanza a ver queda oculto para su jugador. */
-  vision?: boolean;
+  /**
+   * Cómo ve el token (`TokenVision` de Atlas): si ve, hasta dónde, con qué ángulo y con qué
+   * sentidos. Sin dato, ve el que representa una ficha (`visionOf`).
+   */
+  vision?: TokenVision;
+  /** La luz que lleva (`LightEmission` de Atlas, con alcances en metros): se mueve con él. */
+  light?: LightEmission;
+  /** El narrador lo ocultó: los jugadores no lo ven. */
+  hidden?: boolean;
+  /** Se muestra su nombre debajo. */
+  showNameplate?: boolean;
+}
+
+/** Lo que se le puede cambiar a un token desde su menú o su diálogo; un campo dado como `undefined` se quita. */
+export type TokenChanges = { [Field in 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate']?: MapToken[Field] | undefined };
+
+/** Cómo ve el token: lo que tiene dicho, o que ve si representa una ficha. */
+export function visionOf(token: MapToken): TokenVision {
+  return token.vision ?? { enabled: !!token.characterSheetId };
 }
 
 /** Una pared: corta la luz y la vista de un extremo al otro. Coordenadas en unidades de mundo. */
@@ -158,6 +175,7 @@ export interface SceneState {
   removeFog(id: string): void;
   putToken(token: MapToken): void;
   moveToken(id: string, x: number, y: number): void;
+  patchToken(id: string, changes: TokenChanges): void;
   removeToken(id: string): void;
 }
 
@@ -261,6 +279,16 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       const token = state.tokens[id];
       if (!token || (token.x === x && token.y === y)) return state;
       return { tokens: { ...state.tokens, [id]: { ...token, x, y } } };
+    }),
+    patchToken: (id, changes) => set((state) => {
+      const token = state.tokens[id];
+      if (!token) return state;
+      const next = { ...token } as Record<string, unknown>;
+      for (const [field, value] of Object.entries(changes)) {
+        if (value === undefined) delete next[field];
+        else next[field] = value;
+      }
+      return { tokens: { ...state.tokens, [id]: next as unknown as MapToken } };
     }),
     removeToken: (id) => set((state) => {
       if (!(id in state.tokens)) return state;

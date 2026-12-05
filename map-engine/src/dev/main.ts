@@ -33,7 +33,7 @@ function seedTokens(): MapToken[] {
     name,
     color,
     size,
-    vision: index < 3,
+    vision: { enabled: index < 3 },
     // Tamaño 1.5 ocupa 2×2 y se centra donde se cruzan las celdas; el resto, en el centro de una.
     x: gridSize * (4 + index * 2) + (size === 1.5 ? 0 : gridSize / 2),
     y: gridSize * 5 + (size === 1.5 ? 0 : gridSize / 2),

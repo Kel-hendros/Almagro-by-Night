@@ -3,7 +3,7 @@ import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
 import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
 import type { MapView } from './MapView';
-import type { FogOperation, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight } from './sceneStore';
+import type { FogOperation, LightEmission, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight, TokenChanges, TokenVision } from './sceneStore';
 
 /** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
 const DRAG_SEND_INTERVAL_MS = 33;
@@ -73,6 +73,8 @@ export interface OpenScene {
   dropToken(id: string, x: number, y: number): Promise<void>;
   addToken(token: NewToken): Promise<MapToken>;
   removeToken(id: string): Promise<void>;
+  /** Cambia lo mismo en esos tokens (su tamaño, su anillo, su visión…) y lo guarda; si no se puede, vuelven a como estaban. */
+  updateTokens(ids: string[], changes: TokenChanges): Promise<void>;
   updateScene(patch: ScenePatch): Promise<void>;
   close(): Promise<void>;
 }
@@ -168,6 +170,12 @@ interface TokenRow {
   color: number;
   image_url: string | null;
   character_sheet_id: string | null;
+  /** `TokenVision` de Atlas; null es "ve si representa una ficha". */
+  vision: TokenVision | null;
+  /** `LightEmission` de Atlas, con alcances en metros; null es que no lleva luz. */
+  light: LightEmission | null;
+  hidden: boolean;
+  show_nameplate: boolean;
 }
 
 const sceneFromRow = (row: SceneRow): SceneInfo => ({
@@ -194,7 +202,24 @@ const tokenFromRow = (row: TokenRow): MapToken => ({
   color: row.color,
   imageUrl: row.image_url,
   characterSheetId: row.character_sheet_id,
+  ...(row.vision && { vision: row.vision }),
+  ...(row.light && { light: row.light }),
+  ...(row.hidden && { hidden: true }),
+  ...(row.show_nameplate && { showNameplate: true }),
 });
+
+/** Lo que cambia en la fila de un token; lo que se quita vuelve a su valor de fábrica. */
+function tokenRowChanges(changes: TokenChanges): Partial<TokenRow> {
+  const row: Partial<TokenRow> = {};
+  if (changes.name !== undefined) row.name = changes.name;
+  if (changes.size !== undefined) row.size = changes.size;
+  if (changes.color !== undefined) row.color = changes.color;
+  if ('vision' in changes) row.vision = changes.vision ?? null;
+  if ('light' in changes) row.light = changes.light ?? null;
+  if ('hidden' in changes) row.hidden = !!changes.hidden;
+  if ('showNameplate' in changes) row.show_nameplate = !!changes.showNameplate;
+  return row;
+}
 
 const lightingFromRow = (row: SceneRow): SceneLight => ({
   enabled: row.lighting_enabled,
@@ -803,6 +828,20 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       if (error) throw error;
       saved.delete(id);
       store.getState().removeToken(id);
+    },
+    async updateTokens(ids, changes) {
+      const state = store.getState();
+      const before = ids.flatMap((id) => (state.tokens[id] ? [state.tokens[id]] : []));
+      if (before.length === 0) return;
+      for (const token of before) state.patchToken(token.id, changes);
+      const { error } = await client.from('map_tokens').update(tokenRowChanges(changes)).in('id', before.map((token) => token.id));
+      if (!error) return;
+      // Vuelven a como estaban, donde estén ahora.
+      for (const token of before) {
+        const now = store.getState().tokens[token.id];
+        if (now) store.getState().putToken({ ...token, x: now.x, y: now.y });
+      }
+      options.onError?.(before.length === 1 ? 'No se pudo guardar el cambio del token.' : 'No se pudieron guardar los cambios de los tokens.', error);
     },
     async updateScene(patch) {
       const changes: Partial<SceneRow> = {};

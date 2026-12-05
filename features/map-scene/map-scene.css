@@ -187,11 +187,24 @@ button.map-scene__menu-row:disabled {
     pointer-events: none;
 }
 
+/* Un diálogo de Atlas tapa toda la ventana: va al nivel de los diálogos de la aplicación, sobre la barra lateral. */
+.map-scene__dialog-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    pointer-events: none;
+}
+
+/* El color de una muestra lo dice quien la dibuja. */
+.map-scene__dialog-layer .atlas-swatch {
+    background-color: var(--map-scene-swatch);
+}
+
 /* Los carteles de los botones van sobre todo lo del mapa, como en Atlas. */
 .map-scene__tip-layer {
     position: fixed;
     inset: 0;
-    z-index: 300;
+    z-index: 2100;
     pointer-events: none;
 }
 

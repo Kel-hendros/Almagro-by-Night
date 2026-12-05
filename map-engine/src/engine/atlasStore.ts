@@ -23,7 +23,7 @@ import { t, type MessageKey } from '../atlas/i18n';
 import { setContextMenuHost, type ContextMenuEntry } from '../atlas/react/root/ContextMenuContext';
 import { setNoticeHost } from '../atlas/ui/notice';
 import type { TokenEntity } from '../atlas/types';
-import { timeAfterAll, type MapLight, type SceneGrid, type SceneState, type SceneStore } from './sceneStore';
+import { timeAfterAll, visionOf, type MapLight, type SceneGrid, type SceneState, type SceneStore } from './sceneStore';
 import { fromSegment, segmentsOf } from './wallSegments';
 
 /** Cuánto mide una celda del mapa: 1,5 metros. */
@@ -135,7 +135,8 @@ const NONE = { pins: {}, texts: {}, drawings: {}, audios: {} } as const;
 const tokenRecords = new WeakMap<SceneState['tokens'], Record<string, TokenEntity>>();
 
 /**
- * Los tokens de la escena como los lee Atlas (`Token`): dónde están, su tamaño y su retrato.
+ * Los tokens de la escena como los lee Atlas (`Token`): dónde están, su tamaño, su retrato, cómo
+ * ven, la luz que llevan y si están ocultos.
  * El mismo objeto mientras no cambien. Los dibuja nuestra capa de tokens, no Atlas: acá
  * están para lo que Atlas hace con ellos sin dibujarlos (elegirlos con un recuadro o un lazo).
  */
@@ -144,6 +145,10 @@ export function tokensOf(tokens: SceneState['tokens']): Record<string, TokenEnti
   if (!record) {
     record = Object.fromEntries(Object.values(tokens).map((token) => [token.id, {
       kind: 'token', id: token.id, x: token.x, y: token.y, size: token.size, imagePath: token.imageUrl ?? '',
+      vision: visionOf(token),
+      ...(token.light && { light: token.light }),
+      ...(token.hidden && { isHidden: true }),
+      ...(token.showNameplate && { showNameplate: true }),
     } satisfies TokenEntity]));
     tokenRecords.set(tokens, record);
   }

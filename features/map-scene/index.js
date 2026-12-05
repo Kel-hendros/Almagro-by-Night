@@ -446,6 +446,8 @@
 
   function onKey(event) {
     if (!current || !el("map-scene-toolbar")) return;
+    // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
+    if (ns.tokenDialog.isOpen()) return;
     if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
     const key = event.key.toLowerCase();
     if (event.metaKey || event.ctrlKey) {
@@ -514,6 +516,7 @@
     closeAlignment();
     closeContextMenu();
     ns.lightPanel.show(null);
+    ns.tokenDialog.show(null);
     const open = current;
     current = null;
     if (!open) return;
@@ -553,6 +556,10 @@
       onMenu: openContextMenu,
       onLightPanel: (panel) => ns.lightPanel.show(panel),
       onTokensRemove: (ids) => removeTokens(opening, ids),
+      onTokensChange: (ids, changes) => {
+        if (opening.scene?.role === "narrator") void opening.scene.updateTokens(ids, changes);
+      },
+      onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
     });
     try {
       opening.scene = await engine.openScene({
@@ -782,6 +789,7 @@
     await closeCurrent();
     setMessage("");
     ns.lightPanel.init();
+    ns.tokenDialog.init();
 
     const chronicleId = localStorage.getItem("currentChronicleId");
     if (!chronicleId) {

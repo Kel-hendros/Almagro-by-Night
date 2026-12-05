@@ -49,4 +49,17 @@
   @include meta.load-css('../atlas/react/components/context-menu/atlas-context-menu');
   @include meta.load-css('../atlas/pixi/lighting/light-panel');
   @include meta.load-css('../atlas/pixi/lighting/light-popover');
+  // El fondo y el cuerpo de un diálogo. En Atlas estas dos reglas están en la hoja de los diálogos
+  // de su gestor de recursos (`asset-manager/_modals.scss`), que no se trae: son sus mismos mixins. Van antes que la hoja del diálogo, como allá, que al cuerpo le cambia la disposición.
+  .atlas-modal-overlay {
+    @include atlas-modal-overlay($z-atlas-modal);
+  }
+
+  .atlas-modal-body {
+    @include atlas-modal-body;
+  }
+
+  @include meta.load-css('../atlas/packages/components/primitives/input-modal');
+  @include meta.load-css('../atlas/packages/components/primitives/close-button');
+  @include meta.load-css('../atlas/pixi/token-renderer/edit-token-modal');
 }
