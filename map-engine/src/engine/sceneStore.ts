@@ -13,6 +13,42 @@ export interface MapToken {
   imageUrl?: string | null;
   /** La ficha que el token representa; su dueño puede moverlo. */
   characterSheetId?: string | null;
+  /** El token ve: lo que no alcanza a ver queda oculto para su jugador. */
+  vision?: boolean;
+}
+
+/** Una pared: corta la luz y la vista de un extremo al otro. Coordenadas en unidades de mundo. */
+export interface MapWall {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  type: 'solid' | 'door';
+  /** Solo puertas: abierta deja pasar luz y vista. */
+  open?: boolean;
+}
+
+/** Una luz puesta en el mapa. Los radios se cuentan en celdas. */
+export interface MapLight {
+  id: string;
+  x: number;
+  y: number;
+  /** Hasta dónde ilumina del todo. */
+  bright: number;
+  /** Hasta dónde llega; al menos `bright`. */
+  dim: number;
+  /** `#rrggbb`. */
+  color: string;
+  intensity: number;
+  animation: 'none' | 'torch' | 'candle' | 'pulse' | 'magic' | 'smoulder';
+}
+
+/** La iluminación de la escena. Apagada, todo se ve como está dibujado. */
+export interface SceneLight {
+  enabled: boolean;
+  /** Luz sin fuente: 0 es oscuridad total, 1 es pleno día. */
+  ambient: number;
 }
 
 export interface SceneGrid {
@@ -30,8 +66,16 @@ export function squareGrid(size: number): SceneGrid {
 export interface SceneState {
   grid: SceneGrid;
   tokens: Record<string, MapToken>;
-  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[] }): void;
+  walls: Record<string, MapWall>;
+  lights: Record<string, MapLight>;
+  lighting: SceneLight;
+  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lighting?: SceneLight }): void;
   setGrid(grid: SceneGrid): void;
+  setLighting(lighting: SceneLight): void;
+  putWall(wall: MapWall): void;
+  removeWall(id: string): void;
+  putLight(light: MapLight): void;
+  removeLight(id: string): void;
   putToken(token: MapToken): void;
   moveToken(id: string, x: number, y: number): void;
   removeToken(id: string): void;
@@ -39,16 +83,37 @@ export interface SceneState {
 
 export type SceneStore = StoreApi<SceneState>;
 
+function byId<T extends { id: string }>(items: T[]): Record<string, T> {
+  return Object.fromEntries(items.map((item) => [item.id, item]));
+}
+
+function without<T>(items: Record<string, T>, id: string): Record<string, T> {
+  if (!(id in items)) return items;
+  const { [id]: _removed, ...rest } = items;
+  return rest;
+}
+
 /** El estado de una escena. Lo que se dibuja y lo que se sincroniza sale de acá. */
 export function createSceneStore(grid: SceneGrid): SceneStore {
   return createStore<SceneState>((set) => ({
     grid,
     tokens: {},
+    walls: {},
+    lights: {},
+    lighting: { enabled: false, ambient: 0.1 },
     setGrid: (next) => set({ grid: next }),
-    replaceScene: (scene) => set({
+    setLighting: (lighting) => set({ lighting }),
+    replaceScene: (scene) => set((state) => ({
       grid: scene.grid,
-      tokens: Object.fromEntries(scene.tokens.map((token) => [token.id, token])),
-    }),
+      tokens: byId(scene.tokens),
+      walls: scene.walls ? byId(scene.walls) : state.walls,
+      lights: scene.lights ? byId(scene.lights) : state.lights,
+      lighting: scene.lighting ?? state.lighting,
+    })),
+    putWall: (wall) => set((state) => ({ walls: { ...state.walls, [wall.id]: wall } })),
+    removeWall: (id) => set((state) => ({ walls: without(state.walls, id) })),
+    putLight: (light) => set((state) => ({ lights: { ...state.lights, [light.id]: light } })),
+    removeLight: (id) => set((state) => ({ lights: without(state.lights, id) })),
     putToken: (token) => set((state) => ({ tokens: { ...state.tokens, [token.id]: token } })),
     moveToken: (id, x, y) => set((state) => {
       const token = state.tokens[id];

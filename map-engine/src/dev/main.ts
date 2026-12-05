@@ -5,9 +5,12 @@
  *   ?img=url        imagen de fondo
  *   ?grid=70        lado de la celda en píxeles de la imagen
  *   ?nav=trackpad   dos dedos desplazan, el pellizco hace zoom
+ *   ?luz=0          sin iluminación (por defecto la sala de prueba tiene paredes y luces)
+ *   ?jugador=N      mirar como el jugador del token N de la sala de prueba (0 a 4)
+ *   ?ambiente=0.1   luz ambiente, de 0 a 1
  */
 import { createClient } from '@supabase/supabase-js';
-import { MapView, type MapToken } from '../index';
+import { MapView, type MapLight, type MapToken, type MapWall } from '../index';
 import { squareGrid } from '../engine/sceneStore';
 import { connectScene, type SceneSync } from './demoRoom';
 
@@ -30,17 +33,47 @@ function seedTokens(): MapToken[] {
     name,
     color,
     size,
+    vision: index < 3,
     // Tamaño 1.5 ocupa 2×2 y se centra donde se cruzan las celdas; el resto, en el centro de una.
     x: gridSize * (4 + index * 2) + (size === 1.5 ? 0 : gridSize / 2),
     y: gridSize * 5 + (size === 1.5 ? 0 : gridSize / 2),
   }));
 }
 
+/** Una casa de dos cuartos con una puerta entre ellos y otra hacia afuera, en celdas. */
+function seedWalls(): MapWall[] {
+  const g = gridSize;
+  const lines: Array<[number, number, number, number, MapWall['type']?]> = [
+    [3, 3, 17, 3], [17, 3, 17, 12], [17, 12, 11, 12], [9, 12, 3, 12], [3, 12, 3, 3],
+    [9, 12, 11, 12, 'door'],
+    [10, 3, 10, 6], [10, 8, 10, 12], [10, 6, 10, 8, 'door'],
+    [13, 6, 15, 6], [15, 6, 15, 8],
+  ];
+  return lines.map(([x1, y1, x2, y2, type = 'solid'], index) => ({
+    id: `wall-${index}`, x1: x1 * g, y1: y1 * g, x2: x2 * g, y2: y2 * g, type, ...(index === 8 && { open: true }),
+  }));
+}
+
+function seedLights(): MapLight[] {
+  const g = gridSize;
+  return [
+    { id: 'torch', x: 5.5 * g, y: 4.5 * g, bright: 3, dim: 6, color: '#ff9a3c', intensity: 1, animation: 'torch' },
+    { id: 'lamp', x: 15.5 * g, y: 10.5 * g, bright: 2, dim: 5, color: '#8fb8ff', intensity: 1, animation: 'none' },
+    { id: 'street', x: 22.5 * g, y: 15.5 * g, bright: 3, dim: 7, color: '#ffe2a8', intensity: 1, animation: 'none' },
+  ];
+}
+
+const lit = params.get('luz') !== '0';
+const playerToken = params.get('jugador');
+const mine = (token: MapToken): boolean => playerToken === null || token.id === `seed-${playerToken}`;
+
 let sync: SceneSync | null = null;
 const view = await MapView.create({
   container: document.getElementById('map')!,
   gridSize,
   navigation: params.get('nav') === 'trackpad' ? 'trackpad' : 'mouse',
+  canMove: mine,
+  playerView: () => playerToken !== null,
   onTokenDrag: (id, x, y) => sync?.sendDrag(id, x, y),
   onTokenDrop: (id, x, y) => sync?.sendDrop(id, x, y),
 });
@@ -58,6 +91,12 @@ sync = connectScene({
     status.textContent = `sala "${sceneId}" · ${receivedScene ? 'escena recibida de otra pestaña' : 'primera pestaña: escena creada'}`;
   },
 });
+
+// Las paredes y las luces de la sala de prueba no se sincronizan: cada pestaña pone las mismas.
+const scene = view.store.getState();
+for (const wall of seedWalls()) scene.putWall(wall);
+for (const light of seedLights()) scene.putLight(light);
+scene.setLighting({ enabled: lit, ambient: Number(params.get('ambiente') ?? 0.08) });
 
 // Para inspeccionar desde la consola.
 Object.assign(window, { abnMapView: view });

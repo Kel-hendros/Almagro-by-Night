@@ -10,6 +10,8 @@ import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
 import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './sceneStore';
 import { TokenLayer } from './TokenLayer';
+import { Lighting } from './Lighting';
+import { WallLayer } from './WallLayer';
 
 /** Celdas por lado del mundo vacío de una escena sin imagen. */
 const EMPTY_WORLD_CELLS = { columns: 30, rows: 20 };
@@ -25,6 +27,8 @@ export interface MapViewOptions {
   canMove?(token: MapToken): boolean;
   onTokenDrag?(id: string, x: number, y: number): void;
   onTokenDrop?(id: string, x: number, y: number): void;
+  /** Quien mira lo hace como jugador: ve solo lo que ven sus tokens, y no ve las paredes dibujadas. Sin esto, como narrador. */
+  playerView?(): boolean;
 }
 
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
@@ -39,6 +43,8 @@ export class MapView {
     private readonly map: MapImage,
     private readonly grid: GridSystem,
     private readonly tokens: TokenLayer,
+    private readonly walls: WallLayer,
+    private readonly lighting: Lighting,
     store: SceneStore,
     container: HTMLElement,
   ) {
@@ -61,6 +67,8 @@ export class MapView {
       height,
       backgroundColor: 0x0e0d10,
       antialias: true,
+      // La iluminación lee lo dibujado debajo de ella, y en WebGL eso pide dibujar a través de un buffer intermedio.
+      useBackBuffer: true,
       autoDensity: true,
       resolution: window.devicePixelRatio || 1,
       powerPreference: 'high-performance',
@@ -99,15 +107,37 @@ export class MapView {
       store,
       snap: (point, tokenSize) => grid.snapTokenCenter(point.x, point.y, tokenSize),
       canMove: options.canMove ?? (() => true),
-      onDrag: options.onTokenDrag ?? (() => undefined),
-      onDrop: options.onTokenDrop ?? (() => undefined),
+      onDrag: (id, x, y) => {
+        lighting.hold(id, { x, y });
+        options.onTokenDrag?.(id, x, y);
+      },
+      onDrop: (id, x, y) => {
+        lighting.hold(id, null);
+        options.onTokenDrop?.(id, x, y);
+      },
     });
     viewport.addChild(tokens.container);
+    const playerView = options.playerView ?? (() => false);
+    const canMove = options.canMove ?? (() => true);
+    const lighting = new Lighting({
+      app,
+      viewport,
+      store,
+      bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
+      albedo: () => map.texture,
+      grid: () => grid,
+      seesFor: (token) => !playerView() || canMove(token),
+      playerView,
+    });
+    // Las paredes son una ayuda del narrador: van por encima de la iluminación para que se lean a oscuras.
+    const walls = new WallLayer(store, playerView);
+    viewport.addChild(walls.container);
+    map.onChange(() => lighting.refresh());
     store.subscribe((state, previous) => {
       if (state.grid !== previous.grid) grid.updateOptions(state.grid);
     });
 
-    const view = new MapView(app, scheduler, viewport, map, grid, tokens, store, container);
+    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, store, container);
     view.fit();
     return view;
   }
@@ -125,6 +155,8 @@ export class MapView {
   /** Vuelve a leer quién puede mover cada token (cambió el rol de quien mira). */
   refreshPermissions(): void {
     this.tokens.refreshPermissions();
+    this.walls.refresh();
+    this.lighting.refresh();
   }
 
   /** Encuadra el mapa entero. */
@@ -141,15 +173,19 @@ export class MapView {
   /** Otro está arrastrando el token `id` y va por `x`, `y`. */
   showRemoteDrag(id: string, x: number, y: number): void {
     this.tokens.showRemoteDrag(id, x, y);
+    this.lighting.hold(id, { x, y });
   }
 
   /** El arrastre ajeno de `id` terminó. */
   endRemoteDrag(id: string): void {
     this.tokens.endRemoteDrag(id);
+    this.lighting.hold(id, null);
   }
 
   destroy(): void {
     this.resizeObserver.disconnect();
+    this.lighting.destroy();
+    this.walls.destroy();
     this.tokens.destroy();
     this.grid.destroy();
     this.map.destroy();

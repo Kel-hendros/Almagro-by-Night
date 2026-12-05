@@ -31,6 +31,8 @@ export class MapImage implements MosaicCanvasView {
   readonly layer = new Container();
   worldRect: PixelRect | null = null;
   imageSize: { width: number; height: number } | null = null;
+  /** La textura de la imagen, que cubre todo el mundo; null en un mundo vacío. */
+  texture: Texture | null = null;
   private image: HTMLImageElement | null = null;
   private readonly listeners = new Set<(change: MosaicCanvasChange) => void>();
   /** Cada carga pisa a la anterior: una imagen que llega tarde no reemplaza a la más nueva. */
@@ -43,7 +45,8 @@ export class MapImage implements MosaicCanvasView {
     if (generation !== this.generation) return;
     this.clear();
     this.image = image;
-    this.layer.addChild(new Sprite(Texture.from(image)));
+    this.texture = Texture.from(image);
+    this.layer.addChild(new Sprite(this.texture));
     this.imageSize = { width: image.naturalWidth, height: image.naturalHeight };
     this.worldRect = { x: 0, y: 0, width: image.naturalWidth, height: image.naturalHeight };
     this.emit('image');
@@ -82,6 +85,7 @@ export class MapImage implements MosaicCanvasView {
   private clear(): void {
     for (const child of this.layer.removeChildren()) child.destroy({ texture: true, textureSource: true });
     this.image = null;
+    this.texture = null;
     this.imageSize = null;
     this.worldRect = null;
   }

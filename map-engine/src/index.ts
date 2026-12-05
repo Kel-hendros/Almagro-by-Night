@@ -13,4 +13,4 @@ export {
   type SceneRole,
   type SceneStatus,
 } from './engine/sceneDb';
-export type { MapToken, SceneGrid, SceneState, SceneStore } from './engine/sceneStore';
+export type { MapLight, MapToken, MapWall, SceneGrid, SceneLight, SceneState, SceneStore } from './engine/sceneStore';

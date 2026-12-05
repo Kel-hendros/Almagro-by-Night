@@ -6,3 +6,10 @@ pixi/SmoothWheelZoom.ts
 pixi/SmoothDecelerate.ts
 pixi/fitMapRect.ts
 pixi/viewCamera.ts
+# Luces, sombras y visión
+pixi/lighting/engine/LightingEngine.ts
+lighting/sealWalls.ts
+lighting/lightingConstants.ts
+vision/sight.ts
+pixi/utils/animationFrames.ts
+pixi/utils/shownView.ts
