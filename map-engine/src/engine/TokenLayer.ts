@@ -66,6 +66,11 @@ export class TokenLayer {
     if (view && token) view.target = { x: token.x, y: token.y };
   }
 
+  /** Si los tokens responden al puntero; no mientras el narrador edita la escena. */
+  setInteractive(on: boolean): void {
+    this.container.eventMode = on ? 'passive' : 'none';
+  }
+
   /** Vuelve a leer `canMove` para cada token. */
   refreshPermissions(): void {
     for (const view of this.views.values()) view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';

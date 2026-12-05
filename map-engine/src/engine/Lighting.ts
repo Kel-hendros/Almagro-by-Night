@@ -149,7 +149,8 @@ export class Lighting {
     const walls = sealedWalls(this.walls.drawn, worldTexel(bounds));
 
     const unlimited = Math.hypot(bounds.width, bounds.height);
-    const visionTokens = Object.values(state.tokens).filter((token) => token.vision);
+    // Mientras no se diga otra cosa, ven los tokens que representan una ficha.
+    const visionTokens = Object.values(state.tokens).filter((token) => token.vision ?? !!token.characterSheetId);
     const sources: SightSource[] = visionTokens
       .filter((token) => this.deps.seesFor(token))
       .map((token) => ({ tokenId: token.id, origin: this.held.get(token.id) ?? { x: token.x, y: token.y }, range: unlimited, senses: [] }));

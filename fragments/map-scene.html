@@ -27,8 +27,33 @@
         <span id="map-scene-message" class="map-scene__message" role="status"></span>
     </header>
 
+    <div id="map-scene-toolbar" class="map-scene__toolbar hidden" role="toolbar" aria-label="Herramientas del mapa">
+        <div class="map-scene__group">
+            <button type="button" class="btn-icon btn-icon--md" data-map-tool="move" aria-pressed="true" title="Mover tokens y abrir puertas (V)"><i data-lucide="mouse-pointer-2"></i></button>
+            <button type="button" class="btn-icon btn-icon--md" data-map-tool="wall" aria-pressed="false" title="Pared: arrastrá para trazarla (W)"><i data-lucide="minus"></i></button>
+            <button type="button" class="btn-icon btn-icon--md" data-map-tool="door" aria-pressed="false" title="Puerta: arrastrá para trazarla (D)"><i data-lucide="door-open"></i></button>
+            <button type="button" class="btn-icon btn-icon--md" data-map-tool="light" aria-pressed="false" title="Luz: clic para ponerla, arrastrá para moverla (L)"><i data-lucide="lightbulb"></i></button>
+            <button type="button" class="btn-icon btn-icon--md" data-map-tool="erase" aria-pressed="false" title="Borrar una pared o una luz (E)"><i data-lucide="eraser"></i></button>
+        </div>
+        <div class="map-scene__group">
+            <label class="map-scene__check">
+                <input id="map-scene-lighting" type="checkbox">
+                Iluminación
+            </label>
+            <label class="map-scene__check">
+                Luz ambiente
+                <input id="map-scene-ambient" class="map-scene__range" type="range" min="0" max="1" step="0.01" value="0.1">
+            </label>
+        </div>
+        <div class="map-scene__group">
+            <button id="map-scene-player-view" type="button" class="btn-icon btn-icon--md" aria-pressed="false" title="Ver como los jugadores"><i data-lucide="eye"></i></button>
+        </div>
+    </div>
+
     <div id="map-scene-empty" class="map-scene__empty hidden"></div>
-    <div id="map-scene-canvas" class="map-scene__canvas"></div>
+    <div id="map-scene-canvas" class="map-scene__canvas">
+        <span id="map-scene-hint" class="map-scene__hint"></span>
+    </div>
 </div>
 
 <script src="features/map-scene/index.js"></script>

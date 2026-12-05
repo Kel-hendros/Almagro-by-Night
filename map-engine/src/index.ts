@@ -2,6 +2,7 @@
  * Lo que la app usa del motor de mapa. El build lo deja en `window.ABNMapEngine`.
  */
 export { MapView, type MapViewOptions } from './engine/MapView';
+export type { SceneTool } from './engine/SceneTools';
 export {
   openScene,
   SceneUnavailableError,

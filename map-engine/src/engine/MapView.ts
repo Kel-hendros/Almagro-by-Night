@@ -12,6 +12,7 @@ import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { WallLayer } from './WallLayer';
+import { SceneTools, type SceneTool } from './SceneTools';
 
 /** Celdas por lado del mundo vacío de una escena sin imagen. */
 const EMPTY_WORLD_CELLS = { columns: 30, rows: 20 };
@@ -29,6 +30,8 @@ export interface MapViewOptions {
   onTokenDrop?(id: string, x: number, y: number): void;
   /** Quien mira lo hace como jugador: ve solo lo que ven sus tokens, y no ve las paredes dibujadas. Sin esto, como narrador. */
   playerView?(): boolean;
+  /** Si quien mira puede editar paredes y luces. Sin esto, sí. */
+  canEdit?(): boolean;
 }
 
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
@@ -45,6 +48,7 @@ export class MapView {
     private readonly tokens: TokenLayer,
     private readonly walls: WallLayer,
     private readonly lighting: Lighting,
+    private readonly tools: SceneTools,
     store: SceneStore,
     container: HTMLElement,
   ) {
@@ -133,11 +137,20 @@ export class MapView {
     const walls = new WallLayer(store, playerView);
     viewport.addChild(walls.container);
     map.onChange(() => lighting.refresh());
+    const tools = new SceneTools({
+      app,
+      viewport,
+      store,
+      preview: walls.preview,
+      snapToGrid: (x, y) => grid.snapToGrid(x, y),
+      canEdit: options.canEdit ?? (() => true),
+      setTokensInteractive: (on) => tokens.setInteractive(on),
+    });
     store.subscribe((state, previous) => {
       if (state.grid !== previous.grid) grid.updateOptions(state.grid);
     });
 
-    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, store, container);
+    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, tools, store, container);
     view.fit();
     return view;
   }
@@ -157,6 +170,15 @@ export class MapView {
     this.tokens.refreshPermissions();
     this.walls.refresh();
     this.lighting.refresh();
+  }
+
+  /** La herramienta que usa el puntero sobre el mapa. */
+  get tool(): SceneTool {
+    return this.tools.tool;
+  }
+
+  setTool(tool: SceneTool): void {
+    this.tools.setTool(tool);
   }
 
   /** Encuadra el mapa entero. */
@@ -184,6 +206,7 @@ export class MapView {
 
   destroy(): void {
     this.resizeObserver.disconnect();
+    this.tools.destroy();
     this.lighting.destroy();
     this.walls.destroy();
     this.tokens.destroy();

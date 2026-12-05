@@ -66,3 +66,45 @@
     color: var(--theme-text-secondary);
     text-align: center;
 }
+
+.map-scene__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 20px;
+    padding: 6px 12px;
+    background: var(--theme-bg-surface);
+    border-bottom: 1px solid var(--theme-border-divider);
+}
+
+.map-scene__check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--theme-text-secondary);
+    font-size: 0.9rem;
+}
+
+.map-scene__range {
+    width: 120px;
+    accent-color: var(--theme-accent);
+}
+
+/* Encima del mapa, para que cambiar de herramienta no mueva el lienzo. */
+.map-scene__hint {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 1;
+    padding: 4px 10px;
+    color: var(--theme-text-secondary);
+    background: var(--theme-bg-surface);
+    border: 1px solid var(--theme-border-divider);
+    border-radius: 6px;
+    font-size: 0.85rem;
+    pointer-events: none;
+}
+
+.map-scene__hint:empty {
+    display: none;
+}

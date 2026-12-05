@@ -6,6 +6,18 @@
   const ENGINE_SRC = "map-engine/dist/abn-map-engine.js";
   const TOKEN_COLORS = [0x8e2b3a, 0x2f5d8a, 0x6b4a8c, 0x4d6b3c, 0x9a6a1f, 0x3c7a78, 0x7a3c5f];
 
+  const TOOL_KEYS = { v: "move", w: "wall", d: "door", l: "light", e: "erase", escape: "move" };
+  const TOOL_HINTS = {
+    move: "Arrastrá un token para moverlo. Clic en una puerta para abrirla o cerrarla.",
+    wall: "Arrastrá para trazar una pared. Se pega a los cruces de la grilla y a otras paredes; con Alt, libre.",
+    door: "Arrastrá para trazar una puerta.",
+    light: "Clic para poner una luz. Arrastrá una luz para moverla.",
+    erase: "Clic sobre una pared o una luz para borrarla.",
+  };
+
+  /** El narrador mira el mapa como lo ven los jugadores. */
+  let playerPreview = false;
+  let keysBound = false;
   /** Lo que está abierto: la vista del motor y su conexión con la escena guardada. */
   let current = null;
   /** Cada init pisa al anterior: lo que llega tarde de uno viejo se descarta. */
@@ -42,6 +54,39 @@
     el("map-scene-empty").classList.remove("hidden");
     el("map-scene-canvas").classList.add("hidden");
     el("map-scene-status").classList.add("hidden");
+    el("map-scene-toolbar").classList.add("hidden");
+  }
+
+  function showTool(tool) {
+    document.querySelectorAll("[data-map-tool]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.mapTool === tool));
+    });
+    el("map-scene-hint").textContent = TOOL_HINTS[tool] || "";
+  }
+
+  function chooseTool(tool) {
+    if (!current?.scene || current.scene.role !== "narrator") return;
+    current.view.setTool(tool);
+    showTool(current.view.tool);
+  }
+
+  function showLighting() {
+    const { lighting } = current.view.store.getState();
+    el("map-scene-lighting").checked = lighting.enabled;
+    el("map-scene-ambient").value = String(lighting.ambient);
+  }
+
+  function changeLighting(changes) {
+    if (!current) return;
+    const state = current.view.store.getState();
+    state.setLighting({ ...state.lighting, ...changes });
+  }
+
+  function onKey(event) {
+    if (!current || !el("map-scene-toolbar")) return;
+    if (event.metaKey || event.ctrlKey || event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
+    const tool = TOOL_KEYS[event.key.toLowerCase()];
+    if (tool) chooseTool(tool);
   }
 
   function sceneIdFromHash() {
@@ -76,6 +121,8 @@
       canMove: (token) => !!opening.scene && opening.scene.canMove(token),
       onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
       onTokenDrop: (id, x, y) => opening.scene?.dropToken(id, x, y),
+      playerView: () => opening.scene?.role !== "narrator" || playerPreview,
+      canEdit: () => opening.scene?.role === "narrator",
     });
     try {
       opening.scene = await engine.openScene({
@@ -115,6 +162,12 @@
     const status = el("map-scene-status");
     status.value = opening.scene.scene.status;
     status.classList.toggle("hidden", opening.scene.role !== "narrator");
+    el("map-scene-toolbar").classList.toggle("hidden", opening.scene.role !== "narrator");
+    playerPreview = false;
+    el("map-scene-player-view").setAttribute("aria-pressed", "false");
+    showTool("move");
+    if (opening.scene.role !== "narrator") el("map-scene-hint").textContent = "";
+    showLighting();
     setMessage(opening.scene.role === "narrator" ? "Sos el narrador de esta escena." : "Podés mover tu personaje.");
   }
 
@@ -223,6 +276,21 @@
       void addNpc(name);
     });
     el("map-scene-add-characters").addEventListener("click", () => void addChronicleCharacters(chronicleId));
+    document.querySelectorAll("[data-map-tool]").forEach((button) => {
+      button.addEventListener("click", () => chooseTool(button.dataset.mapTool));
+    });
+    el("map-scene-lighting").addEventListener("change", (event) => changeLighting({ enabled: event.target.checked }));
+    el("map-scene-ambient").addEventListener("input", (event) => changeLighting({ ambient: Number(event.target.value) }));
+    el("map-scene-player-view").addEventListener("click", (event) => {
+      if (!current) return;
+      playerPreview = !playerPreview;
+      event.currentTarget.setAttribute("aria-pressed", String(playerPreview));
+      current.view.refreshPermissions();
+    });
+    if (!keysBound) {
+      keysBound = true;
+      document.addEventListener("keydown", onKey);
+    }
   }
 
   ns.init = async function init() {

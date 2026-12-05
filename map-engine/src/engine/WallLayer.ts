@@ -6,16 +6,20 @@ const DOOR_COLOR = 0xd9a441;
 /** Grosor del trazo como parte de la celda. */
 const STROKE_CELLS = 0.06;
 
-/** Dibuja las paredes y puertas de la escena para el narrador; un jugador no las ve. */
+const LIGHT_MARK_CELLS = 0.14;
+
+/** Dibuja las paredes, las puertas y dónde está cada luz, para el narrador; un jugador no las ve. */
 export class WallLayer {
   readonly container = new Container({ label: 'walls' });
   private readonly lines = new Graphics();
+  /** El trazo de la pared que se está dibujando (`SceneTools`). */
+  readonly preview = new Graphics();
   private readonly unsubscribe: () => void;
-  private drawn: { walls: SceneState['walls']; cellSize: number } | null = null;
+  private drawn: { walls: SceneState['walls']; lights: SceneState['lights']; cellSize: number } | null = null;
 
   constructor(private readonly store: SceneStore, private readonly hidden: () => boolean) {
     this.container.eventMode = 'none';
-    this.container.addChild(this.lines);
+    this.container.addChild(this.lines, this.preview);
     this.unsubscribe = store.subscribe(() => this.draw());
     this.draw();
   }
@@ -32,9 +36,9 @@ export class WallLayer {
 
   private draw(): void {
     this.refresh();
-    const { walls, grid } = this.store.getState();
-    if (this.drawn?.walls === walls && this.drawn.cellSize === grid.size) return;
-    this.drawn = { walls, cellSize: grid.size };
+    const { walls, lights, grid } = this.store.getState();
+    if (this.drawn?.walls === walls && this.drawn.lights === lights && this.drawn.cellSize === grid.size) return;
+    this.drawn = { walls, lights, cellSize: grid.size };
     const width = grid.size * STROKE_CELLS;
     this.lines.clear();
     for (const wall of Object.values(walls)) {
@@ -44,6 +48,13 @@ export class WallLayer {
         .lineTo(wall.x2, wall.y2)
         .stroke({ width, color: door ? DOOR_COLOR : WALL_COLOR, alpha: door && wall.open ? 0.35 : 0.9, cap: 'round' });
       this.lines.circle(wall.x1, wall.y1, width).circle(wall.x2, wall.y2, width).fill({ color: door ? DOOR_COLOR : WALL_COLOR });
+    }
+    const mark = grid.size * LIGHT_MARK_CELLS;
+    for (const light of Object.values(lights)) {
+      this.lines
+        .circle(light.x, light.y, mark)
+        .fill({ color: Number.parseInt(light.color.slice(1), 16) })
+        .stroke({ width: mark * 0.3, color: 0xffffff, alpha: 0.9 });
     }
   }
 }
