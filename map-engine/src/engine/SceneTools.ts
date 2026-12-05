@@ -7,12 +7,14 @@ import { beginHistoryTransaction, endHistoryTransaction } from '../atlas/stores/
 import { WallTool } from '../atlas/tools/WallTool';
 import type { WallInput, WallType } from '../atlas/types/wallTypes';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
+import type { FogLayer } from './FogLayer';
+import { FogTool, type FogChoice } from './FogTool';
 import { DEFAULT_ROOM_CHOICE, RoomTool, type RoomChoice } from './RoomTool';
 import type { MapLight, MapWall, SceneStore } from './sceneStore';
 import { segmentsOf } from './wallSegments';
 
 /** Lo que hace el puntero sobre el mapa. */
-export type SceneTool = 'move' | 'wall' | 'room' | 'light';
+export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'fog';
 
 /** Distancia en píxeles de pantalla dentro de la cual el puntero toma una luz, una pared o una puerta. */
 const GRAB_PX = 12;
@@ -48,6 +50,12 @@ export interface SceneToolsDeps {
   setTokensInteractive(on: boolean): void;
   /** El tamaño del mapa. */
   bounds(): { width: number; height: number } | null;
+  /** Dónde se dibuja la niebla. */
+  fogLayer: FogLayer;
+  /** Quien mira lo hace como jugador. */
+  playerView(): boolean;
+  /** Un clic de la niebla por sala cayó donde los muros no cierran ninguna. */
+  onRoomOpen(): void;
   /** Cambió lo seleccionado: quien dibuja las paredes y las luces lo resalta. */
   onSelection(walls: ReadonlySet<string>, lights: ReadonlySet<string>): void;
 }
@@ -95,6 +103,7 @@ function toWall(piece: WallInput): MapWall {
  *   pared cercana; con Alt, donde está el puntero. No se ajusta a la grilla.
  * - Salas: excavar, rellenar y arrastrar puertas (`RoomTool`). En el modo puerta, además, un clic
  *   sobre una pared pone una puerta de una celda de ancho que la parte a sus lados.
+ * - Niebla: tapar y destapar partes del mapa (`FogTool`).
  * - Luz: un clic la pone; arrastrada, se mueve.
  * - Selección, con las herramientas de pared y de luz (`pixi/vision/WallInteraction.ts`): un clic sobre
  *   una pared o una luz la selecciona, con Ctrl se suma o se quita; el extremo de una pared se arrastra
@@ -121,9 +130,22 @@ export class SceneTools {
   private drag: JointDrag | null = null;
   /** El modo salas; va dentro del mapa, debajo de las paredes. */
   readonly rooms: RoomTool;
+  /** La herramienta de niebla; sus marcas van dentro del mapa, encima de todo. */
+  readonly fog: FogTool;
 
   constructor(private readonly deps: SceneToolsDeps) {
     const { stage } = deps.app;
+    this.fog = new FogTool({
+      viewport: deps.viewport,
+      store: deps.store,
+      layer: deps.fogLayer,
+      mapRect: () => {
+        const bounds = deps.bounds();
+        return bounds && { x: 0, y: 0, ...bounds };
+      },
+      playerView: deps.playerView,
+      onRoomOpen: deps.onRoomOpen,
+    });
     this.rooms = new RoomTool({
       viewport: deps.viewport,
       store: deps.store,
@@ -138,6 +160,7 @@ export class SceneTools {
     stage.on('pointerupoutside', this.onUp);
     stage.on('pointertap', this.onTap);
     deps.app.canvas.addEventListener('dblclick', this.onDoubleClick);
+    deps.app.canvas.addEventListener('pointerleave', this.onLeave);
 
     this.events.on('wall-chain-start', (point: Point) => {
       this.anchor = point;
@@ -169,9 +192,10 @@ export class SceneTools {
     this.deps.preview.clear();
     this.current = tool;
     this.rooms.setActive(tool === 'room');
+    this.fog.setActive(tool === 'fog');
     if (this.drag?.moved) endHistoryTransaction(this.deps.store);
     this.drag = null;
-    if (tool === 'move' || tool === 'room') this.clearSelection();
+    if (tool === 'move' || tool === 'room' || tool === 'fog') this.clearSelection();
     const editing = tool !== 'move';
     this.deps.viewport.drag({ mouseButtons: editing ? 'middle-right' : 'all' });
     this.deps.setTokensInteractive(!editing);
@@ -190,15 +214,21 @@ export class SceneTools {
     this.deps.preview.clear();
   }
 
-  /** Enter: cierra la sala que se está trazando punto a punto. Devuelve si había una. */
+  /** Qué hace la herramienta de niebla y con qué forma. */
+  setFogChoice(choice: FogChoice): void {
+    this.fog.setChoice(choice);
+  }
+
+  /** Enter: cierra la forma que se está trazando punto a punto. Devuelve si había una. */
   confirm(): boolean {
+    if (this.current === 'fog') return this.fog.closeShape();
     return this.current === 'room' && this.rooms.closeShape();
   }
 
   /** Escape: deja la cadena o la sala que se está trazando. Devuelve si había algo que dejar. */
   cancel(): boolean {
     this.releaseLight();
-    if (this.rooms.cancel()) return true;
+    if (this.rooms.cancel() || this.fog.cancel()) return true;
     if (!this.wallTool.isCurrentlyDrawing() && this.hasSelection) {
       this.clearSelection();
       return true;
@@ -216,8 +246,10 @@ export class SceneTools {
     stage.off('pointerupoutside', this.onUp);
     stage.off('pointertap', this.onTap);
     this.deps.app.canvas.removeEventListener('dblclick', this.onDoubleClick);
+    this.deps.app.canvas.removeEventListener('pointerleave', this.onLeave);
     this.events.removeAllListeners();
     this.rooms.destroy();
+    this.fog.destroy();
   }
 
   private get hasSelection(): boolean {
@@ -406,6 +438,10 @@ export class SceneTools {
       this.rooms.pointerDown(point, event);
       return;
     }
+    if (this.current === 'fog') {
+      this.fog.pointerDown(point, event.global, event);
+      return;
+    }
     const add = event.ctrlKey || event.metaKey;
     const drawsWalls = this.current === 'wall';
     // Una cadena en curso se queda con cada clic, también sobre una pared o su extremo: ahí es donde se une a ellas.
@@ -451,6 +487,10 @@ export class SceneTools {
   };
 
   private readonly onMove = (event: FederatedPointerEvent): void => {
+    if (this.current === 'fog') {
+      this.fog.pointerMove(this.world(event), event.global, event);
+      return;
+    }
     if (this.current === 'room') {
       this.rooms.pointerMove(this.world(event), event);
       // Sin puerta en curso, se muestra la que un clic pondría sobre la pared bajo el puntero.
@@ -490,6 +530,10 @@ export class SceneTools {
   }
 
   private readonly onUp = (event: FederatedPointerEvent): void => {
+    if (this.current === 'fog') {
+      this.fog.pointerUp();
+      return;
+    }
     this.releaseLight();
     const drag = this.drag;
     this.drag = null;
@@ -510,6 +554,11 @@ export class SceneTools {
   private readonly onDoubleClick = (): void => {
     if (this.current === 'wall') this.wallTool.finishChain();
     else if (this.current === 'room') this.rooms.closeShape();
+    else if (this.current === 'fog') this.fog.closeShape();
+  };
+
+  private readonly onLeave = (): void => {
+    this.fog.pointerLeft();
   };
 
   /** Con la herramienta de mover, un clic del narrador sobre una puerta la abre o la cierra. */

@@ -22,7 +22,13 @@
     points: " Clic en cada esquina; doble clic, Enter o clic en la primera la cierra. Escape la deja.",
     door: "Arrastrá la puerta a través de una abertura o a lo largo de un muro. Un clic sobre un muro pone una de una casilla.",
     light: "Clic para poner la luz elegida. Arrastrá una luz para moverla; clic la selecciona y Suprimir la borra.",
+    fog: "Pintá para tapar esa parte del mapa: los jugadores no la ven. Con Alt, destapa.",
+    eraser: "Pintá para destapar esa parte del mapa. Con Alt, tapa.",
+    fogRoom: " Clic dentro de una sala cerrada por muros.",
+    fogCells: " Arrastrá sobre las casillas.",
+    fogSquare: " Con Mayús, un cuadrado.",
   };
+  const ROOM_OPEN_MESSAGE = "Ahí los muros no cierran ninguna sala.";
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
   /** Los tipos de luz que el motor ya sabe poner. */
   const LIGHT_KINDS = ["candle", "torch", "lantern", "magical"];
@@ -33,6 +39,8 @@
   const picked = {};
   /** "Ajustar" del modo salas: las esquinas caen en la cuadrícula. */
   let roomSnap = false;
+  /** El radio del pincel de niebla, en píxeles del mapa (el de Atlas al empezar). */
+  let fogBrush = 50;
   let toolbar = null;
   /** El narrador mira el mapa como lo ven los jugadores. */
   let playerPreview = false;
@@ -81,6 +89,7 @@
   /** La herramienta del motor que corresponde a lo elegido en la barra; null si esa función todavía no está conectada. */
   function engineTool() {
     if (picked.tool === "move") return "move";
+    if (picked.tool === "fog") return "fog";
     if (picked.tool !== "lighting") return null;
     if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
     if (picked.lightingMode === "rooms") return picked.roomAction === "door" || picked.roomShape !== "bucket" ? "room" : null;
@@ -94,12 +103,20 @@
     const tool = engineTool();
     if (LIGHT_KINDS.includes(picked.lightKind)) current.view.setLightKind(picked.lightKind);
     if (tool === "room") current.view.setRoomChoice({ action: picked.roomAction, shape: picked.roomShape, snap: roomSnap });
+    if (tool === "fog") current.view.setFogChoice(fogChoice());
     current.view.setTool(tool || "move");
     toolbar?.refresh();
     let hint = PENDING_HINT;
     if (tool === "room") hint = TOOL_HINTS[picked.roomAction] + (picked.roomAction !== "door" && picked.roomShape === "polygon" ? TOOL_HINTS.points : "");
-    else if (tool) hint = TOOL_HINTS[tool];
+    else if (tool === "fog") {
+      const extra = { polygon: TOOL_HINTS.points, room: TOOL_HINTS.fogRoom, cells: TOOL_HINTS.fogCells, rectangle: TOOL_HINTS.fogSquare };
+      hint = TOOL_HINTS[picked.fogMode] + (extra[picked.fogShape] || "");
+    } else if (tool) hint = TOOL_HINTS[tool];
     el("map-scene-hint").textContent = current.scene?.role === "narrator" ? hint : "";
+  }
+
+  function fogChoice() {
+    return { erase: picked.fogMode === "eraser", shape: picked.fogShape, brushSize: fogBrush };
   }
 
   function choose(changes) {
@@ -120,6 +137,7 @@
   /** El valor de una fila de los menús de la barra. */
   function menuValue(id) {
     if (id === "lighting.snap") return roomSnap;
+    if (id === "fog.brushSize") return fogBrush;
     const light = lighting();
     if (!light) return null;
     if (id === "lighting.dynamic") return light.enabled;
@@ -132,6 +150,9 @@
     if (id === "lighting.snap") {
       roomSnap = !!value;
       applyTool();
+    } else if (id === "fog.brushSize") {
+      fogBrush = value;
+      current?.view.setFogChoice(fogChoice());
     } else if (id === "lighting.dynamic") changeLighting({ enabled: value });
     else if (id === "lighting.ambient") changeLighting({ ambient: value / 100 });
     else if (id === "lighting.timeOfDay") changeLighting({ ambient: TIMES_OF_DAY[value] });
@@ -139,6 +160,8 @@
 
   function menuAction(id) {
     if (id === "move.select") choose({ tool: "move" });
+    else if (id === "fog.coverAll") current?.view.coverAllFog();
+    else if (id === "fog.deleteAll") current?.view.clearFog();
     else if (id === "undo") current?.view.undo();
     else if (id === "redo") current?.view.redo();
   }
@@ -147,6 +170,7 @@
     const history = current?.view.history;
     if (id === "undo") return !!history?.undo;
     if (id === "redo") return !!history?.redo;
+    if (id === "fog.deleteAll") return !!current?.view.hasFog;
     return true;
   }
 
@@ -334,6 +358,7 @@
       onTokenDrop: (id, x, y) => opening.scene?.dropToken(id, x, y),
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
       canEdit: () => opening.scene?.role === "narrator",
+      onRoomOpen: () => setMessage(ROOM_OPEN_MESSAGE),
     });
     try {
       opening.scene = await engine.openScene({
@@ -382,6 +407,8 @@
     opening.view.store.subscribe((state, previous) => {
       if (current !== opening) return;
       if (state.lighting !== previous.lighting) toolbar?.refresh();
+      // "Eliminar toda la niebla" solo tiene qué hacer si hay niebla.
+      if ((Object.keys(state.fog).length > 0) !== (Object.keys(previous.fog).length > 0)) toolbar?.refresh();
       if (state.grid !== previous.grid) showGrid();
     });
     opening.view.onHistoryChange(() => {

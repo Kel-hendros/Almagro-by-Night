@@ -38,3 +38,18 @@ pixi/utils/strokePreview.ts
 pixi/utils/fillWithHoles.ts
 pixi/fog/FogCursorPreview.ts
 stores/history.ts
+
+# Niebla manual: operaciones, cobertura y su dibujo en un canvas
+pixi/fog/FogCanvasCompositor.ts
+pixi/fog/fogBounds.ts
+pixi/utils/RectCanvasSource.ts
+pixi/fog/fogMarkLines.ts
+pixi/fog/fogOutlines.ts
+pixi/fog/FogRevealWash.ts
+fog/fogAreas.ts
+fog/fogToolChoices.ts
+fog/gmFogOpacity.ts
+fog/fogCells.ts
+fog/fogRooms.ts
+fog/fogRoomCover.ts
+fog/fogConstrain.ts

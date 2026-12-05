@@ -8,6 +8,7 @@ sigue sus imports relativos (también los de solo tipos) y copia el cierre compl
 src/atlas/ conservando las rutas. Volver a correrlo contra un checkout más nuevo trae
 las actualizaciones de Atlas. Los archivos de src/atlas/ no se editan a mano.
 """
+import filecmp
 import os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,13 +57,22 @@ def main():
     files, external = closure([os.path.join(app, entry) for entry in entries])
     if 'obsidian' in external:
         raise SystemExit('Una de las entradas llega a importar "obsidian": no se puede levantar tal cual.')
-    if os.path.isdir(DEST):
-        shutil.rmtree(DEST)
-    for path in sorted(files):
-        target = os.path.join(DEST, os.path.relpath(path, app))
+    # La carpeta se pone al día en el lugar, sin borrarla entera: el repo vive en iCloud, y borrar y
+    # volver a crear cientos de archivos iguales le hace dejar copias "nombre 2.ts" al sincronizar.
+    wanted = {os.path.join(DEST, os.path.relpath(path, app)): path for path in files}
+    wanted[os.path.join(DEST, 'LICENSE')] = os.path.join(atlas, 'LICENSE')
+    upstream = os.path.join(DEST, 'UPSTREAM.md')
+    for folder, _, names in os.walk(DEST, topdown=False):
+        for name in names:
+            old = os.path.join(folder, name)
+            if old not in wanted and old != upstream:
+                os.remove(old)
+        if folder != DEST and not os.listdir(folder):
+            os.rmdir(folder)
+    for target, path in sorted(wanted.items()):
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copyfile(path, target)
-    shutil.copyfile(os.path.join(atlas, 'LICENSE'), os.path.join(DEST, 'LICENSE'))
+        if not (os.path.isfile(target) and filecmp.cmp(path, target, shallow=False)):
+            shutil.copyfile(path, target)
     commit = subprocess.run(['git', '-C', atlas, 'log', '-1', '--format=%H %ad', '--date=short'], capture_output=True, text=True).stdout.strip()
     version = re.search(r'"version":\s*"([^"]+)"', open(os.path.join(atlas, 'package.json')).read()).group(1)
     with open(os.path.join(DEST, 'UPSTREAM.md'), 'w', encoding='utf-8') as out:

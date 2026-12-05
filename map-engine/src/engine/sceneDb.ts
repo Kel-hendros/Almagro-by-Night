@@ -2,7 +2,7 @@ import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
 import type { MapView } from './MapView';
-import type { MapLight, MapToken, MapWall, SceneGrid, SceneLight } from './sceneStore';
+import type { FogOperation, MapLight, MapToken, MapWall, SceneGrid, SceneLight } from './sceneStore';
 
 /** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
 const DRAG_SEND_INTERVAL_MS = 33;
@@ -10,6 +10,8 @@ const DRAG_SEND_INTERVAL_MS = 33;
 const REMOTE_DRAG_TIMEOUT_MS = 2500;
 /** Cada cuánto, como mucho, se guardan los cambios de paredes, luces e iluminación. */
 const SAVE_INTERVAL_MS = 150;
+/** Cuántas filas se borran por pedido: los ids viajan en la dirección, que tiene un largo máximo. */
+const DELETE_BATCH = 100;
 
 export type SceneRole = 'narrator' | 'player';
 export type SceneStatus = 'wip' | 'ready' | 'in_game' | 'archived';
@@ -111,6 +113,15 @@ interface LightRow {
   animation: MapLight['animation'];
 }
 
+interface FogRow {
+  id: string;
+  scene_id: string;
+  ts: number;
+  erasing: boolean;
+  /** La forma del trazo: su `type` y lo que ese tipo lleva. */
+  shape: Record<string, unknown>;
+}
+
 interface TokenRow {
   id: string;
   scene_id: string;
@@ -174,6 +185,14 @@ const lightFromRow = (row: LightRow): MapLight => ({
   animation: row.animation,
 });
 
+const fogFromRow = (row: FogRow): FogOperation =>
+  ({ ...row.shape, id: row.id, kind: 'fog', timestamp: row.ts, isErasing: row.erasing }) as unknown as FogOperation;
+
+const fogToRow = (operation: FogOperation, sceneId: string): FogRow => {
+  const { id, kind: _kind, timestamp, isErasing, ...shape } = operation;
+  return { id, scene_id: sceneId, ts: timestamp, erasing: isErasing, shape };
+};
+
 interface SyncedRows<T, R> {
   /** Lo guardado pasa a ser `rows`. Devuelve los elementos, para ponerlos en la escena. */
   load(rows: R[]): T[];
@@ -186,7 +205,7 @@ interface SyncedRows<T, R> {
 }
 
 /**
- * Mantiene una tabla de filas de la escena (paredes o luces) igual a lo que hay en la escena.
+ * Mantiene una tabla de filas de la escena (paredes, luces o trazos de niebla) igual a lo que hay en la escena.
  * Los elementos de la escena no se modifican: uno cambiado es un objeto nuevo, y por eso alcanza
  * con comparar referencias contra lo guardado.
  */
@@ -247,7 +266,13 @@ function syncedRows<T extends { id: string }, R extends { id: string }>(deps: {
       for (const item of changed) expectEcho(item.id, 1);
       const [upserted, deleted] = await Promise.all([
         changed.length ? deps.client.from(deps.table).upsert(changed.map(deps.toRow)) : { error: null },
-        removed.length ? deps.client.from(deps.table).delete().in('id', removed) : { error: null },
+        (async (): Promise<{ error: unknown }> => {
+          for (let from = 0; from < removed.length; from += DELETE_BATCH) {
+            const { error } = await deps.client.from(deps.table).delete().in('id', removed.slice(from, from + DELETE_BATCH));
+            if (error) return { error };
+          }
+          return { error: null };
+        })(),
       ]);
       if (upserted.error) for (const item of changed) expectEcho(item.id, -1);
       else for (const item of changed) saved.set(item.id, item);
@@ -271,16 +296,17 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
   const store = view.store;
 
-  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult] = await Promise.all([
+  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult] = await Promise.all([
     client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
     client.rpc('map_scene_role', { p_scene_id: sceneId }),
     client.from('map_tokens').select('*').eq('scene_id', sceneId),
     client.rpc('get_my_character_sheet_ids'),
     client.from('map_walls').select('*').eq('scene_id', sceneId),
     client.from('map_lights').select('*').eq('scene_id', sceneId),
+    client.from('map_fog').select('*').eq('scene_id', sceneId),
   ]);
   const failed = sceneResult.error ?? roleResult.error ?? tokensResult.error ?? sheetsResult.error
-    ?? wallsResult.error ?? lightsResult.error;
+    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error;
   if (failed) throw failed;
   const sceneRow = sceneResult.data as SceneRow | null;
   const role = roleResult.data as SceneRole | null;
@@ -320,12 +346,21 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     put: (light) => runUntracked(store, () => store.getState().putLight(light)),
     remove: (id) => runUntracked(store, () => store.getState().removeLight(id)),
   });
+  const fog = syncedRows<FogOperation, FogRow>({
+    client,
+    table: 'map_fog',
+    fromRow: fogFromRow,
+    toRow: (operation) => fogToRow(operation, sceneId),
+    current: () => store.getState().fog,
+    put: (operation) => runUntracked(store, () => store.getState().putFog(operation)),
+    remove: (id) => runUntracked(store, () => store.getState().removeFog(id)),
+  });
   /** La iluminación según lo guardado. */
   let savedLighting = lightingFromRow(sceneRow);
   /** Avisos que faltan llegar de la iluminación guardada desde acá. */
   let lightingEchoes = 0;
 
-  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[]): void => {
+  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[]): void => {
     saved.clear();
     for (const row of tokenRows) saved.set(row.id, { x: row.x, y: row.y });
     // Lo que llega de la escena guardada no es un paso de quien edita: no se deshace.
@@ -334,6 +369,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       tokens: tokenRows.map(tokenFromRow),
       walls: walls.load(wallRows),
       lights: lights.load(lightRows),
+      fog: fog.load(fogRows),
     }));
   };
   /** La iluminación guardada pasó a ser la de `row`. Lo que se cambió acá y falta guardar se queda. */
@@ -364,14 +400,15 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   /** Vuelve a leer la escena y lo que tiene: tras reconectar, o cuando el narrador avisa un cambio de estado. */
   const reload = async (): Promise<void> => {
-    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain] = await Promise.all([
+    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain, fogAgain] = await Promise.all([
       client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
       client.from('map_tokens').select('*').eq('scene_id', sceneId),
       client.from('map_walls').select('*').eq('scene_id', sceneId),
       client.from('map_lights').select('*').eq('scene_id', sceneId),
+      client.from('map_fog').select('*').eq('scene_id', sceneId),
     ]);
     if (closed) return;
-    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error) return;
+    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error || fogAgain.error) return;
     if (!sceneAgain.data) {
       options.onClosed?.();
       return;
@@ -382,6 +419,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       (tokensAgain.data as TokenRow[] | null) ?? [],
       (wallsAgain.data as WallRow[] | null) ?? [],
       (lightsAgain.data as LightRow[] | null) ?? [],
+      (fogAgain.data as FogRow[] | null) ?? [],
     );
   };
 
@@ -391,10 +429,11 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     (tokensResult.data as TokenRow[] | null) ?? [],
     (wallsResult.data as WallRow[] | null) ?? [],
     (lightsResult.data as LightRow[] | null) ?? [],
+    (fogResult.data as FogRow[] | null) ?? [],
   );
   await view.setBackground(scene.backgroundUrl);
 
-  // El narrador edita paredes, luces e iluminación en la escena; de ahí se guardan, de a tandas.
+  // El narrador edita paredes, luces, niebla e iluminación en la escena; de ahí se guardan, de a tandas.
   let saveTimer: number | undefined;
   let saving: Promise<void> | null = null;
   let saveAgain = false;
@@ -415,7 +454,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   const save = async (): Promise<void> => {
     saveTimer = undefined;
-    const errors = await Promise.all([walls.flush(), lights.flush(), saveLighting()]);
+    const errors = await Promise.all([walls.flush(), lights.flush(), fog.flush(), saveLighting()]);
     const error = errors.find(Boolean);
     if (error && !closed) options.onError?.('No se pudieron guardar los cambios del mapa.', error);
   };
@@ -435,7 +474,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     }, SAVE_INTERVAL_MS);
   };
   const stopSaving = role !== 'narrator' ? null : store.subscribe((state, previous) => {
-    if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting) scheduleSave();
+    if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting || state.fog !== previous.fog) scheduleSave();
   });
 
   // El canal privado comprueba el acceso con la sesión de quien entra.
@@ -493,6 +532,16 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_lights' }, ({ old }) => {
       const id = (old as { id?: string }).id;
       if (id) lights.applyRemoteDelete(id);
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_fog', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      fog.applyRemote(row as FogRow);
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_fog', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      fog.applyRemote(row as FogRow);
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_fog' }, ({ old }) => {
+      const id = (old as { id?: string }).id;
+      if (id) fog.applyRemoteDelete(id);
     })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_scenes', filter: `id=eq.${sceneId}` }, ({ new: row }) => {
       applySceneRow(row as SceneRow, true);

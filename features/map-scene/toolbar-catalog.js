@@ -6,7 +6,8 @@
 // conectada al motor (`ready`) y la pantalla (index.js) decide qué hace.
 //
 // Una barra es una lista de grupos. Un grupo es una elección entre varias (`pick` nombra qué
-// se elige, `choices` las opciones) o una fila de acciones sueltas (`actions`).
+// se elige, `choices` las opciones), una fila de acciones sueltas (`actions`) o un deslizador
+// (`slider` nombra el valor, entre `min` y `max`).
 (function initMapSceneToolbarCatalog(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
 
@@ -94,31 +95,32 @@
         id: "fog",
         icon: "cloud",
         label: "Herramienta de niebla",
+        ready: true,
         modes: {
           label: "Niebla",
           pick: "fogMode",
           choices: [
-            { value: "fog", icon: "cloud", label: "Niebla", tip: "Mantené Alt para borrar" },
-            { value: "eraser", icon: "eraser", label: "Borrador", tip: "Mantené Alt para añadir niebla en su lugar" },
+            { value: "fog", icon: "cloud", label: "Niebla", tip: "Mantené Alt para borrar", ready: true },
+            { value: "eraser", icon: "eraser", label: "Borrador", tip: "Mantené Alt para añadir niebla en su lugar", ready: true },
           ],
         },
         bar: [
           {
             pick: "fogShape",
             choices: [
-              { value: "brush", icon: "paintbrush", label: "Pincel" },
-              { value: "rectangle", icon: "square", label: "Rectángulo", tip: "Mantené Shift para un cuadrado" },
-              { value: "polygon", icon: "shapes", label: "Polígono", tip: "Hacé clic en las esquinas. Enter lo cierra" },
-              { value: "lasso", icon: "lasso", label: "Lazo" },
-              { value: "cells", icon: "grid", label: "Casillas", tip: "Arrastrá sobre las casillas de la cuadrícula" },
-              { value: "room", icon: "door-open", label: "Sala", tip: "Hacé clic dentro de los muros para rellenar la sala" },
+              { value: "brush", icon: "paintbrush", label: "Pincel", ready: true },
+              { value: "rectangle", icon: "square", label: "Rectángulo", tip: "Mantené Shift para un cuadrado", ready: true },
+              { value: "polygon", icon: "shapes", label: "Polígono", tip: "Hacé clic en las esquinas. Enter lo cierra", ready: true },
+              { value: "lasso", icon: "lasso", label: "Lazo", ready: true },
+              { value: "cells", icon: "grid", label: "Casillas", tip: "Arrastrá sobre las casillas de la cuadrícula", ready: true },
+              { value: "room", icon: "door-open", label: "Sala", tip: "Hacé clic dentro de los muros para rellenar la sala", ready: true },
             ],
           },
-          { actions: [BRUSH_SIZE] },
+          { slider: "fog.brushSize", icon: "circle", label: "Tamaño del pincel", min: 10, max: 200, ready: true },
           {
             actions: [
-              { id: "fog.coverAll", icon: "paint-bucket", label: "Cubrir todo", tip: "Oculta todo el mapa" },
-              { id: "fog.deleteAll", icon: "cloud-off", label: "Eliminar toda la niebla", tip: "Quita toda la niebla de este mapa" },
+              { id: "fog.coverAll", icon: "paint-bucket", label: "Cubrir todo", tip: "Oculta todo el mapa", ready: true },
+              { id: "fog.deleteAll", icon: "cloud-off", label: "Eliminar toda la niebla", tip: "Quita toda la niebla de este mapa", ready: true },
               { id: "fog.more", icon: "more-horizontal", label: "Más", tip: "Opacidad, ajustar, restringir, ocultar todas las salas" },
             ],
           },

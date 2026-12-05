@@ -4,6 +4,7 @@
 export { MapView, type MapViewOptions } from './engine/MapView';
 export type { SceneTool } from './engine/SceneTools';
 export type { RoomChoice } from './engine/RoomTool';
+export type { FogChoice } from './engine/FogTool';
 export type { AlignmentWay, GridAlignment, GridAlignmentState } from './engine/GridAlignment';
 export {
   openScene,
@@ -16,4 +17,4 @@ export {
   type SceneRole,
   type SceneStatus,
 } from './engine/sceneDb';
-export type { MapLight, MapToken, MapWall, SceneGrid, SceneLight, SceneState, SceneStore } from './engine/sceneStore';
+export type { FogOperation, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SceneState, SceneStore } from './engine/sceneStore';

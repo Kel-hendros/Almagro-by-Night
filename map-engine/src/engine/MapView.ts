@@ -13,6 +13,8 @@ import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { WallLayer } from './WallLayer';
 import { getHistoryStore } from '../atlas/stores/history';
+import { FogLayer } from './FogLayer';
+import type { FogChoice } from './FogTool';
 import type { RoomChoice } from './RoomTool';
 import { SceneTools, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
@@ -35,6 +37,8 @@ export interface MapViewOptions {
   playerView?(): boolean;
   /** Si quien mira puede editar paredes y luces. Sin esto, sí. */
   canEdit?(): boolean;
+  /** Un clic de la niebla por sala cayó donde los muros no cierran ninguna. */
+  onRoomOpen?(): void;
 }
 
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
@@ -52,6 +56,7 @@ export class MapView {
     private readonly tokens: TokenLayer,
     private readonly walls: WallLayer,
     private readonly lighting: Lighting,
+    private readonly fog: FogLayer,
     private readonly tools: SceneTools,
     store: SceneStore,
     container: HTMLElement,
@@ -143,10 +148,18 @@ export class MapView {
       seesFor: (token) => !playerView() || canMove(token),
       playerView,
     });
+    // La niebla tapa el mapa, sus tokens y sus luces.
+    const mapRect = (): { x: number; y: number; width: number; height: number } | null =>
+      map.worldRect && { x: 0, y: 0, width: map.worldRect.width, height: map.worldRect.height };
+    const fog = new FogLayer({ store, renderer: () => app.renderer, mapRect, playerView, requestRender: () => scheduler.requestRender() });
+    viewport.addChild(fog.view);
     // Las paredes son una ayuda del narrador: van por encima de la iluminación para que se lean a oscuras.
     const walls = new WallLayer(store, playerView);
     viewport.addChild(walls.container);
-    map.onChange(() => lighting.refresh());
+    map.onChange(() => {
+      lighting.refresh();
+      fog.refresh();
+    });
     const tools = new SceneTools({
       app,
       viewport,
@@ -156,12 +169,16 @@ export class MapView {
       setTokensInteractive: (on) => tokens.setInteractive(on),
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       onSelection: (wallIds, lightIds) => walls.setSelection(wallIds, lightIds),
+      fogLayer: fog,
+      playerView,
+      onRoomOpen: () => options.onRoomOpen?.(),
     });
+    viewport.addChild(tools.fog.view);
     // La roca oscurecida del modo salas va debajo de las paredes.
     viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(walls.container));
     map.onChange(() => tools.rooms.refresh());
 
-    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, tools, store, container);
+    const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, fog, tools, store, container);
     view.fit();
     return view;
   }
@@ -181,6 +198,7 @@ export class MapView {
     this.tokens.refreshPermissions();
     this.walls.refresh();
     this.lighting.refresh();
+    this.fog.refresh();
   }
 
   /** La herramienta que usa el puntero sobre el mapa. */
@@ -202,7 +220,30 @@ export class MapView {
     this.tools.setRoomChoice(choice);
   }
 
-  /** Deshace el último cambio de muros o luces hecho acá. */
+  /** Qué hace la herramienta de niebla (tapar o destapar), con qué forma y con qué tamaño de pincel. */
+  setFogChoice(choice: FogChoice): void {
+    this.tools.setFogChoice(choice);
+  }
+
+  /** Tapa todo el mapa con niebla. Devuelve si había mapa que tapar. */
+  coverAllFog(): boolean {
+    const rect = this.map.worldRect;
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return false;
+    this.store.getState().coverAllFog({ x: 0, y: 0, width: rect.width, height: rect.height });
+    return true;
+  }
+
+  /** Quita toda la niebla del mapa. */
+  clearFog(): void {
+    this.store.getState().clearFog();
+  }
+
+  /** Si el mapa tiene niebla. */
+  get hasFog(): boolean {
+    return Object.keys(this.store.getState().fog).length > 0;
+  }
+
+  /** Deshace el último cambio de muros, luces o niebla hecho acá. */
   undo(): void {
     getHistoryStore(this.store)?.getState().undo();
   }
@@ -306,6 +347,7 @@ export class MapView {
     this.endGridAlignment();
     this.tools.destroy();
     this.lighting.destroy();
+    this.fog.destroy();
     this.walls.destroy();
     this.tokens.destroy();
     this.grid.destroy();

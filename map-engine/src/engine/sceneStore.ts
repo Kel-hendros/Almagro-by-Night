@@ -1,6 +1,10 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { GridType } from '../atlas/grid/GridSystem';
 import { withHistory } from '../atlas/stores/history';
+import { isFogArea } from '../atlas/fog/fogAreas';
+import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
+
+export type { FogOperation, FogOperationInput };
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
@@ -70,7 +74,12 @@ export interface SceneState {
   walls: Record<string, MapWall>;
   lights: Record<string, MapLight>;
   lighting: SceneLight;
-  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lighting?: SceneLight }): void;
+  /**
+   * La niebla que pinta el narrador, como la guarda Atlas: trazos que tapan o destapan, en el orden
+   * de su `timestamp`. Lo tapado es lo que queda de aplicarlos uno tras otro.
+   */
+  fog: Record<string, FogOperation>;
+  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lighting?: SceneLight; fog?: FogOperation[] }): void;
   setGrid(grid: SceneGrid): void;
   setLighting(lighting: SceneLight): void;
   putWall(wall: MapWall): void;
@@ -79,6 +88,14 @@ export interface SceneState {
   editWalls(remove: readonly string[], add: readonly MapWall[]): void;
   putLight(light: MapLight): void;
   removeLight(id: string): void;
+  /** Suma trazos de niebla, después de todos los que hay. */
+  addFog(strokes: readonly FogOperationInput[]): void;
+  /** Tapa `rect` entero (el mapa). */
+  coverAllFog(rect: { x: number; y: number; width: number; height: number }): void;
+  /** Quita toda la niebla. */
+  clearFog(): void;
+  putFog(operation: FogOperation): void;
+  removeFog(id: string): void;
   putToken(token: MapToken): void;
   moveToken(id: string, x: number, y: number): void;
   removeToken(id: string): void;
@@ -100,7 +117,26 @@ function without<T>(items: Record<string, T>, id: string): Record<string, T> {
  * Lo que deshacer y rehacer recuerdan, entrada por entrada (`UndoDepths` de Atlas): los muros y las
  * luces. Un paso solo toca lo que él cambió, así lo que otro narrador hizo mientras tanto queda.
  */
-const UNDO_DEPTHS = { walls: 1, lights: 1 } as const;
+const UNDO_DEPTHS = { walls: 1, lights: 1, fog: 1 } as const;
+
+/** Un momento posterior al de todos los trazos de niebla, también los de un reloj adelantado (`timeAfterAll` de Atlas). */
+function timeAfterAll(fog: Record<string, FogOperation>): number {
+  let newest = -Infinity;
+  for (const { timestamp } of Object.values(fog)) {
+    if (Number.isFinite(timestamp) && timestamp > newest) newest = timestamp;
+  }
+  return Math.max(Date.now(), newest + 1);
+}
+
+function appended(fog: Record<string, FogOperation>, strokes: readonly FogOperationInput[]): Record<string, FogOperation> {
+  const start = timeAfterAll(fog);
+  const next = { ...fog };
+  strokes.forEach((stroke, index) => {
+    const id = crypto.randomUUID();
+    next[id] = { id, kind: 'fog', timestamp: start + index, ...stroke } as FogOperation;
+  });
+  return next;
+}
 
 /** El estado de una escena. Lo que se dibuja y lo que se sincroniza sale de acá. Lleva el historial de Atlas (`store.temporal`). */
 export function createSceneStore(grid: SceneGrid): SceneStore {
@@ -110,6 +146,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     walls: {},
     lights: {},
     lighting: { enabled: false, ambient: 0.1 },
+    fog: {},
     setGrid: (next) => set({ grid: next }),
     setLighting: (lighting) => set({ lighting }),
     replaceScene: (scene) => set((state) => ({
@@ -118,6 +155,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       walls: scene.walls ? byId(scene.walls) : state.walls,
       lights: scene.lights ? byId(scene.lights) : state.lights,
       lighting: scene.lighting ?? state.lighting,
+      fog: scene.fog ? byId(scene.fog) : state.fog,
     })),
     putWall: (wall) => set((state) => ({ walls: { ...state.walls, [wall.id]: wall } })),
     removeWall: (id) => set((state) => ({ walls: without(state.walls, id) })),
@@ -129,6 +167,21 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     }),
     putLight: (light) => set((state) => ({ lights: { ...state.lights, [light.id]: light } })),
     removeLight: (id) => set((state) => ({ lights: without(state.lights, id) })),
+    addFog: (strokes) => set((state) => (strokes.length ? { fog: appended(state.fog, strokes) } : state)),
+    coverAllFog: ({ x, y, width, height }) => set((state) => {
+      // Como en Atlas: lo destapado que estaba marcado como zona deja de estarlo, y un rectángulo tapa todo.
+      const fog: Record<string, FogOperation> = {};
+      for (const [id, operation] of Object.entries(state.fog)) {
+        if (isFogArea(operation)) {
+          const { area: _mark, ...plain } = operation;
+          fog[id] = plain;
+        } else fog[id] = operation;
+      }
+      return { fog: appended(fog, [{ type: 'rectangle', isErasing: false, x, y, width, height }]) };
+    }),
+    clearFog: () => set((state) => (Object.keys(state.fog).length ? { fog: {} } : state)),
+    putFog: (operation) => set((state) => ({ fog: { ...state.fog, [operation.id]: operation } })),
+    removeFog: (id) => set((state) => ({ fog: without(state.fog, id) })),
     putToken: (token) => set((state) => ({ tokens: { ...state.tokens, [token.id]: token } })),
     moveToken: (id, x, y) => set((state) => {
       const token = state.tokens[id];

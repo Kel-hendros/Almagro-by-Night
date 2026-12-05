@@ -183,7 +183,20 @@
 
     function group(spec) {
       const element = node("div", "map-scene__group");
-      if (spec.pick) {
+      if (spec.slider) {
+        const input = node("input", "map-scene__range");
+        input.type = "range";
+        input.min = String(spec.min);
+        input.max = String(spec.max);
+        input.value = String(host.value(spec.slider) ?? spec.min);
+        input.disabled = !spec.ready;
+        input.title = title(spec);
+        input.setAttribute("aria-label", spec.label);
+        // Solo avisa: la barra no se rearma mientras se arrastra.
+        input.addEventListener("input", () => host.change(spec.slider, Number(input.value)));
+        element.append(icon(spec.icon), input);
+        if (!spec.ready) element.dataset.pending = "";
+      } else if (spec.pick) {
         element.setAttribute("role", "radiogroup");
         for (const choice of spec.choices) {
           const option = button(choice, spec.text);
@@ -194,7 +207,7 @@
       } else {
         for (const action of spec.actions || []) {
           const option = button(action);
-          option.disabled = !action.ready;
+          option.disabled = !action.ready || host.enabled?.(action.id) === false;
           option.addEventListener("click", () => host.act(action.id));
           element.append(option);
         }
