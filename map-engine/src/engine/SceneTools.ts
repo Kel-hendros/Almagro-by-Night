@@ -1,15 +1,20 @@
 import { Graphics, type Application, type FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
+import { placeDoor } from '../atlas/pixi/lighting/wallEdits';
+import { wallEndNear, wallEndReach } from '../atlas/pixi/lighting/wallEnds';
+import { WallTool } from '../atlas/tools/WallTool';
+import type { WallInput, WallType } from '../atlas/types/wallTypes';
+import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { MapLight, MapWall, SceneStore } from './sceneStore';
+import { segmentsOf } from './wallSegments';
 
 /** Lo que hace el puntero sobre el mapa. */
 export type SceneTool = 'move' | 'wall' | 'door' | 'light' | 'erase';
 
-/** Distancia en píxeles de pantalla dentro de la cual el puntero se pega a un extremo de pared o toma una luz o una puerta. */
+/** Distancia en píxeles de pantalla dentro de la cual el puntero toma una luz, una pared o una puerta. */
 const GRAB_PX = 12;
-/** Una pared más corta que esto (píxeles de pantalla) es un clic, no un trazo. */
-const MIN_WALL_PX = 6;
 const PREVIEW_COLOR = 0xffffff;
+const DOOR_PREVIEW_COLOR = 0xd9a441;
 
 /** La luz que pone un clic: una antorcha. */
 const NEW_LIGHT: Omit<MapLight, 'id' | 'x' | 'y'> = { bright: 3, dim: 6, color: '#ff9a3c', intensity: 1, animation: 'torch' };
@@ -18,10 +23,8 @@ export interface SceneToolsDeps {
   app: Application;
   viewport: Viewport;
   store: SceneStore;
-  /** Dónde se dibuja el trazo de la pared mientras se arrastra. */
+  /** Dónde se dibuja lo que todavía no está puesto: el tramo de pared hasta el puntero, la puerta que un clic pondría. */
   preview: Graphics;
-  /** El cruce de grilla más cercano a un punto del mundo. */
-  snapToGrid(x: number, y: number): { x: number; y: number };
   /** Si quien mira puede editar la escena. */
   canEdit(): boolean;
   /** Los tokens se pueden tomar con el puntero (solo con la herramienta de mover). */
@@ -29,6 +32,7 @@ export interface SceneToolsDeps {
 }
 
 interface Point { x: number; y: number }
+interface SegmentEvent { p1: Point; p2: Point; type: WallType }
 
 function distanceToSegment(point: Point, wall: MapWall): number {
   const dx = wall.x2 - wall.x1;
@@ -38,17 +42,39 @@ function distanceToSegment(point: Point, wall: MapWall): number {
   return Math.hypot(point.x - (wall.x1 + dx * along), point.y - (wall.y1 + dy * along));
 }
 
+function toWall(piece: WallInput): MapWall {
+  return {
+    id: crypto.randomUUID(),
+    x1: piece.p1.x,
+    y1: piece.p1.y,
+    x2: piece.p2.x,
+    y2: piece.p2.y,
+    type: piece.type === 'solid' ? 'solid' : 'door',
+  };
+}
+
 /**
- * Las herramientas del narrador sobre el mapa: trazar paredes y puertas, poner y mover luces,
- * borrar, y abrir o cerrar una puerta con un clic. Todo lo que hacen queda en el estado de la escena.
+ * Las herramientas del narrador sobre el mapa, con el comportamiento del editor de Atlas
+ * (`pixi/lighting/WallEditor.ts`), del que usan la misma lógica (`WallTool`, `wallEnds`, `wallEdits`):
  *
- * Con una herramienta de edición el botón izquierdo dibuja y el mapa se desplaza con el derecho o
- * el del medio. Un punto de pared se pega al extremo de otra pared si está cerca; si no, al cruce
- * de grilla más cercano; con Alt queda donde está el puntero.
+ * - Pared: un clic pone una esquina y el siguiente la pared; con Mayús la cadena sigue de esquina
+ *   en esquina. Doble clic la termina y Escape la deja. Una esquina cae sobre el extremo de una
+ *   pared cercana; con Alt, donde está el puntero. No se ajusta a la grilla.
+ * - Puerta: la puerta, de una celda de ancho, sigue al puntero a lo largo de la pared sobre la que
+ *   está; un clic la pone y parte la pared a sus lados.
+ * - Luz: un clic la pone; arrastrada, se mueve.
+ * - Con la herramienta de mover, un clic sobre una puerta la abre o la cierra.
+ *
+ * Mientras se edita, el botón izquierdo es de la herramienta y el mapa se desplaza con el derecho o el del medio.
  */
 export class SceneTools {
   private current: SceneTool = 'move';
-  private wallStart: Point | null = null;
+  private readonly events = new EventEmitter();
+  private readonly wallTool = new WallTool(this.events);
+  /** La esquina desde la que sale el tramo que se está por poner. */
+  private anchor: Point | null = null;
+  /** Las paredes que puso la cadena en curso: Escape las quita. */
+  private chainWalls: string[] = [];
   private movingLight: string | null = null;
 
   constructor(private readonly deps: SceneToolsDeps) {
@@ -60,6 +86,24 @@ export class SceneTools {
     stage.on('pointerup', this.onUp);
     stage.on('pointerupoutside', this.onUp);
     stage.on('pointertap', this.onTap);
+    deps.app.canvas.addEventListener('dblclick', this.onDoubleClick);
+
+    this.events.on('wall-chain-start', (point: Point) => {
+      this.anchor = point;
+      this.chainWalls = [];
+    });
+    this.events.on('wall-segment-created', ({ p1, p2, type }: SegmentEvent) => {
+      const wall = toWall({ type, p1, p2 });
+      this.deps.store.getState().putWall(wall);
+      this.chainWalls.push(wall.id);
+      this.anchor = p2;
+    });
+    this.events.on('wall-chain-finish', () => this.endChain());
+    this.events.on('wall-drawing-cancelled', () => {
+      const state = this.deps.store.getState();
+      for (const id of this.chainWalls) state.removeWall(id);
+      this.endChain();
+    });
   }
 
   get tool(): SceneTool {
@@ -68,20 +112,23 @@ export class SceneTools {
 
   setTool(tool: SceneTool): void {
     if (tool !== 'move' && !this.deps.canEdit()) tool = 'move';
-    this.cancel();
+    // Lo que la cadena ya puso queda, como al dejar la herramienta en Atlas con paredes ya puestas.
+    this.wallTool.finishChain();
+    this.movingLight = null;
+    this.deps.preview.clear();
     this.current = tool;
     const editing = tool !== 'move';
-    // Mientras se edita, el botón izquierdo es de la herramienta.
     this.deps.viewport.drag({ mouseButtons: editing ? 'middle-right' : 'all' });
     this.deps.setTokensInteractive(!editing);
     this.deps.app.canvas.style.cursor = editing ? 'crosshair' : '';
   }
 
-  /** Deja a medio hacer lo que se estaba trazando o moviendo. */
-  cancel(): void {
-    this.wallStart = null;
+  /** Escape: deja la cadena que se está trazando, con lo que puso. Devuelve si había algo que dejar. */
+  cancel(): boolean {
     this.movingLight = null;
-    this.deps.preview.clear();
+    if (!this.wallTool.isCurrentlyDrawing()) return false;
+    this.wallTool.cancelDrawing();
+    return true;
   }
 
   destroy(): void {
@@ -91,6 +138,18 @@ export class SceneTools {
     stage.off('pointerup', this.onUp);
     stage.off('pointerupoutside', this.onUp);
     stage.off('pointertap', this.onTap);
+    this.deps.app.canvas.removeEventListener('dblclick', this.onDoubleClick);
+    this.events.removeAllListeners();
+  }
+
+  private endChain(): void {
+    this.anchor = null;
+    this.chainWalls = [];
+    this.deps.preview.clear();
+  }
+
+  private get zoom(): number {
+    return this.deps.viewport.scale.x;
   }
 
   private world(event: FederatedPointerEvent): Point {
@@ -98,38 +157,23 @@ export class SceneTools {
     return { x: point.x, y: point.y };
   }
 
-  /** Cuántas unidades de mundo son `pixels` de pantalla con el zoom de ahora. */
-  private reach(pixels: number): number {
-    return pixels / this.deps.viewport.scale.x;
-  }
-
-  private wallPoint(event: FederatedPointerEvent): Point {
+  /** La esquina que pone el puntero: el extremo de pared cercano, o donde está con Alt. */
+  private corner(event: FederatedPointerEvent): { at: Point; onEnd: boolean } {
     const point = this.world(event);
-    if (event.altKey) return point;
-    const grab = this.reach(GRAB_PX);
-    let nearest: Point | null = null;
-    let nearestDistance = grab;
-    for (const wall of Object.values(this.deps.store.getState().walls)) {
-      for (const end of [{ x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 }]) {
-        const distance = Math.hypot(end.x - point.x, end.y - point.y);
-        if (distance <= nearestDistance) {
-          nearest = end;
-          nearestDistance = distance;
-        }
-      }
-    }
-    return nearest ?? this.deps.snapToGrid(point.x, point.y);
+    if (event.altKey) return { at: point, onEnd: false };
+    const chain = this.wallTool.getCurrentChain();
+    const end = wallEndNear(point, segmentsOf(this.deps.store.getState().walls), this.zoom, { also: chain.slice(0, 1) });
+    return { at: end ?? point, onEnd: end !== null };
   }
 
   private lightAt(point: Point): MapLight | null {
-    const grab = this.reach(GRAB_PX);
+    const grab = GRAB_PX / this.zoom;
     return Object.values(this.deps.store.getState().lights).find((light) => Math.hypot(light.x - point.x, light.y - point.y) <= grab) ?? null;
   }
 
   private wallAt(point: Point, only?: MapWall['type']): MapWall | null {
-    const grab = this.reach(GRAB_PX);
     let nearest: MapWall | null = null;
-    let nearestDistance = grab;
+    let nearestDistance = GRAB_PX / this.zoom;
     for (const wall of Object.values(this.deps.store.getState().walls)) {
       if (only && wall.type !== only) continue;
       const distance = distanceToSegment(point, wall);
@@ -141,21 +185,47 @@ export class SceneTools {
     return nearest;
   }
 
+  /** La pared sobre la que está el puntero partida con una puerta de una celda de ancho en ese punto (`placeDoor` de Atlas). */
+  private doorAt(point: Point): { wall: MapWall; pieces: WallInput[] } | null {
+    const wall = this.wallAt(point, 'solid');
+    if (!wall) return null;
+    const state = this.deps.store.getState();
+    const segment = segmentsOf(state.walls)[wall.id];
+    return segment ? { wall, pieces: placeDoor(segment, point, state.grid.size, 'door') } : null;
+  }
+
+  private placeCorner(event: FederatedPointerEvent): void {
+    const { at } = this.corner(event);
+    const chain = this.wallTool.getCurrentChain();
+    const same = (other: Point | undefined): boolean => !!other && other.x === at.x && other.y === at.y;
+    if (same(chain[chain.length - 1])) return;
+    // Con Mayús la cadena sigue, salvo que este clic la cierre sobre su primera esquina.
+    this.wallTool.addVertex(at.x, at.y, event.shiftKey && !same(chain[0]));
+  }
+
   private readonly onDown = (event: FederatedPointerEvent): void => {
     if (event.button !== 0 || this.current === 'move') return;
-    if (this.current === 'wall' || this.current === 'door') {
-      this.wallStart = this.wallPoint(event);
+    const state = this.deps.store.getState();
+    const point = this.world(event);
+    if (this.current === 'wall') {
+      this.placeCorner(event);
+      this.drawPreview(event);
+      return;
+    }
+    if (this.current === 'door') {
+      const door = this.doorAt(point);
+      if (!door) return;
+      state.removeWall(door.wall.id);
+      for (const piece of door.pieces) state.putWall(toWall(piece));
+      this.deps.preview.clear();
       return;
     }
     if (this.current === 'light') {
-      const point = this.world(event);
       const light = this.lightAt(point) ?? { id: crypto.randomUUID(), ...NEW_LIGHT, x: point.x, y: point.y };
-      this.deps.store.getState().putLight(light);
+      state.putLight(light);
       this.movingLight = light.id;
       return;
     }
-    const point = this.world(event);
-    const state = this.deps.store.getState();
     const light = this.lightAt(point);
     if (light) {
       state.removeLight(light.id);
@@ -166,13 +236,8 @@ export class SceneTools {
   };
 
   private readonly onMove = (event: FederatedPointerEvent): void => {
-    if (this.wallStart) {
-      const end = this.wallPoint(event);
-      this.deps.preview
-        .clear()
-        .moveTo(this.wallStart.x, this.wallStart.y)
-        .lineTo(end.x, end.y)
-        .stroke({ width: this.reach(2), color: PREVIEW_COLOR, alpha: 0.9 });
+    if (this.current === 'wall' || this.current === 'door') {
+      this.drawPreview(event);
       return;
     }
     if (this.movingLight) {
@@ -183,22 +248,28 @@ export class SceneTools {
     }
   };
 
-  private readonly onUp = (event: FederatedPointerEvent): void => {
+  private drawPreview(event: FederatedPointerEvent): void {
+    const { preview } = this.deps;
+    preview.clear();
+    const line = 2 / this.zoom;
+    if (this.current === 'door') {
+      const door = this.doorAt(this.world(event))?.pieces.find((piece) => piece.type === 'door');
+      if (door) preview.moveTo(door.p1.x, door.p1.y).lineTo(door.p2.x, door.p2.y).stroke({ width: line * 3, color: DOOR_PREVIEW_COLOR, alpha: 0.9, cap: 'round' });
+      return;
+    }
+    const { at, onEnd } = this.corner(event);
+    if (this.anchor) preview.moveTo(this.anchor.x, this.anchor.y).lineTo(at.x, at.y).stroke({ width: line, color: PREVIEW_COLOR, alpha: 0.9 });
+    // El anillo avisa que la esquina va a caer sobre el extremo de una pared.
+    if (onEnd) preview.circle(at.x, at.y, wallEndReach(this.zoom) * 0.6).stroke({ width: line, color: PREVIEW_COLOR, alpha: 0.9 });
+  }
+
+  private readonly onUp = (): void => {
     this.movingLight = null;
-    const start = this.wallStart;
-    if (!start) return;
-    this.wallStart = null;
-    this.deps.preview.clear();
-    const end = this.wallPoint(event);
-    if (Math.hypot(end.x - start.x, end.y - start.y) < this.reach(MIN_WALL_PX)) return;
-    this.deps.store.getState().putWall({
-      id: crypto.randomUUID(),
-      x1: start.x,
-      y1: start.y,
-      x2: end.x,
-      y2: end.y,
-      type: this.current === 'door' ? 'door' : 'solid',
-    });
+  };
+
+  /** Un doble clic termina la cadena que se está trazando. */
+  private readonly onDoubleClick = (): void => {
+    if (this.current === 'wall') this.wallTool.finishChain();
   };
 
   /** Con la herramienta de mover, un clic del narrador sobre una puerta la abre o la cierra. */

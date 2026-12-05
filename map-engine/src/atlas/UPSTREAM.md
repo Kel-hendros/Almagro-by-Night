@@ -6,5 +6,5 @@ Los archivos están copiados sin modificar desde `src/app/` de Atlas, con las mi
 
 - Versión de Atlas: 0.22.1
 - Commit: a0eb5c246252c7202db86e04624f3453ff25f273 2026-12-03
-- Archivos: 261
+- Archivos: 268
 - Paquetes externos que usan: clipper2-ts, pixi-viewport, pixi.js, zustand/vanilla/shallow

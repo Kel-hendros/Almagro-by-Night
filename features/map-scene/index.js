@@ -9,8 +9,8 @@
   const TOOL_KEYS = { v: "move", w: "wall", d: "door", l: "light", e: "erase", escape: "move" };
   const TOOL_HINTS = {
     move: "Arrastrá un token para moverlo. Clic en una puerta para abrirla o cerrarla.",
-    wall: "Arrastrá para trazar una pared. Se pega a los cruces de la grilla y a otras paredes; con Alt, libre.",
-    door: "Arrastrá para trazar una puerta.",
+    wall: "Clic pone una esquina y el siguiente la pared; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Se pega a extremos de otras paredes; con Alt, libre.",
+    door: "Pasá el puntero por una pared y hacé clic: la puerta, de una celda, queda ahí y parte la pared.",
     light: "Clic para poner una luz. Arrastrá una luz para moverla.",
     erase: "Clic sobre una pared o una luz para borrarla.",
   };
@@ -85,7 +85,10 @@
   function onKey(event) {
     if (!current || !el("map-scene-toolbar")) return;
     if (event.metaKey || event.ctrlKey || event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
-    const tool = TOOL_KEYS[event.key.toLowerCase()];
+    const key = event.key.toLowerCase();
+    // Escape primero deja lo que se estaba trazando; sin nada a medio hacer, vuelve a mover.
+    if (key === "escape" && current.view.cancelTool()) return;
+    const tool = TOOL_KEYS[key];
     if (tool) chooseTool(tool);
   }
 

@@ -13,3 +13,7 @@ lighting/lightingConstants.ts
 vision/sight.ts
 pixi/utils/animationFrames.ts
 pixi/utils/shownView.ts
+# Edición de paredes y puertas
+tools/WallTool.ts
+pixi/lighting/wallEdits.ts
+pixi/lighting/wallEnds.ts

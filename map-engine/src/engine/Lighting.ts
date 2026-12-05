@@ -11,7 +11,8 @@ import { frameTime } from '../atlas/pixi/utils/animationFrames';
 import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
 import type { WallSegment } from '../atlas/types/wallTypes';
 import { computeSight, SightCache, type SightSource } from '../atlas/vision/sight';
-import type { MapLight, MapToken, MapWall, SceneState, SceneStore } from './sceneStore';
+import type { MapLight, MapToken, SceneState, SceneStore } from './sceneStore';
+import { toSegment } from './wallSegments';
 
 /** El parpadeo de las luces se mira en lo que se ve más la mitad de su tamaño hacia cada lado, como en Atlas. */
 const FLICKER_MARGIN = { share: 0.5 };
@@ -31,17 +32,6 @@ export interface LightingDeps {
   seesFor(token: MapToken): boolean;
   /** Quien mira ve el mapa como jugador: lo que sus tokens no ven queda oculto. */
   playerView(): boolean;
-}
-
-function toSegment(wall: MapWall): WallSegment {
-  return {
-    id: wall.id,
-    kind: 'wall',
-    type: wall.type,
-    p1: { x: wall.x1, y: wall.y1 },
-    p2: { x: wall.x2, y: wall.y2 },
-    ...(wall.type === 'door' && { closed: !wall.open }),
-  };
 }
 
 /** `#rrggbb` mezclado hacia el blanco y pasado a lineal, como hace Atlas con cada luz (`vision/lightSources.ts`). */

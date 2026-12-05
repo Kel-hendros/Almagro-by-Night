@@ -142,8 +142,6 @@ export class MapView {
       viewport,
       store,
       preview: walls.preview,
-      // `snapToGrid` de Atlas da la esquina de arriba a la izquierda de la celda; corrido media celda, el cruce más cercano.
-      snapToGrid: (x, y) => grid.snapToGrid(x + grid.gridSize / 2, y + grid.gridSize / 2),
       canEdit: options.canEdit ?? (() => true),
       setTokensInteractive: (on) => tokens.setInteractive(on),
     });
@@ -180,6 +178,11 @@ export class MapView {
 
   setTool(tool: SceneTool): void {
     this.tools.setTool(tool);
+  }
+
+  /** Escape: deja lo que la herramienta tenía a medio hacer. Devuelve si había algo. */
+  cancelTool(): boolean {
+    return this.tools.cancel();
   }
 
   /** Encuadra el mapa entero. */
