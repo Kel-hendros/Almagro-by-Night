@@ -1,6 +1,7 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
+import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
 import type { MapView } from './MapView';
 import type { FogOperation, MapLight, MapToken, MapWall, SceneGrid, SceneLight } from './sceneStore';
 
@@ -88,6 +89,10 @@ interface SceneRow {
   background_url: string | null;
   lighting_enabled: boolean;
   ambient: number;
+  /** El color de la luz ambiental (`#rrggbb`); null, blanca. */
+  ambient_color: string | null;
+  /** El clima (`SceneWeather` de Atlas); null, despejado. */
+  weather: unknown;
 }
 
 interface WallRow {
@@ -182,9 +187,19 @@ const tokenFromRow = (row: TokenRow): MapToken => ({
   characterSheetId: row.character_sheet_id,
 });
 
-const lightingFromRow = (row: SceneRow): SceneLight => ({ enabled: row.lighting_enabled, ambient: row.ambient });
+const lightingFromRow = (row: SceneRow): SceneLight => ({
+  enabled: row.lighting_enabled,
+  ambient: row.ambient,
+  ...(row.ambient_color && { ambientColor: row.ambient_color }),
+});
 
-const sameLighting = (a: SceneLight, b: SceneLight): boolean => a.enabled === b.enabled && a.ambient === b.ambient;
+const sameLighting = (a: SceneLight, b: SceneLight): boolean => a.enabled === b.enabled && a.ambient === b.ambient && a.ambientColor === b.ambientColor;
+
+/** El clima como lo guarda la escena: lo que no es un clima que Atlas conozca es ninguno (`readSceneWeather`). */
+const weatherFromRow = (row: SceneRow): SceneWeather | null => readSceneWeather(row.weather);
+
+const sameWeather = (a: SceneWeather | null, b: SceneWeather | null): boolean =>
+  a === b || (!!a && !!b && a.kind === b.kind && a.direction === b.direction && a.speed === b.speed && a.density === b.density);
 
 const wallFromRow = (row: WallRow): MapWall => ({
   id: row.id,
@@ -442,6 +457,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   let savedLighting = lightingFromRow(sceneRow);
   /** Avisos que faltan llegar de la iluminación guardada desde acá. */
   let lightingEchoes = 0;
+  /** El clima según lo guardado: viaja con la iluminación, en la misma fila y los mismos avisos. */
+  let savedWeather = weatherFromRow(sceneRow);
 
   const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[]): void => {
     saved.clear();
@@ -462,6 +479,11 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     const unsaved = !sameLighting(local, savedLighting);
     savedLighting = next;
     if (!unsaved && !sameLighting(local, next)) store.getState().setLighting(next);
+    const weather = weatherFromRow(row);
+    const localWeather = store.getState().weather;
+    const weatherUnsaved = !sameWeather(localWeather, savedWeather);
+    savedWeather = weather;
+    if (!weatherUnsaved && !sameWeather(localWeather, weather)) store.getState().setWeather(weather);
   };
   const endRemoteDrag = (id: string): void => {
     window.clearTimeout(remoteDragTimers.get(id));
@@ -528,6 +550,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
 
   store.getState().setGrid(gridFromRow(sceneRow));
   store.getState().setLighting(savedLighting);
+  store.getState().setWeather(savedWeather);
   store.getState().setExploredMask(savedExplored);
   loadRows(
     (tokensResult.data as TokenRow[] | null) ?? [],
@@ -542,18 +565,20 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   let saving: Promise<void> | null = null;
   let saveAgain = false;
   const saveLighting = async (): Promise<unknown> => {
-    const lighting = store.getState().lighting;
-    if (sameLighting(lighting, savedLighting)) return null;
+    const { lighting, weather } = store.getState();
+    if (sameLighting(lighting, savedLighting) && sameWeather(weather, savedWeather)) return null;
     lightingEchoes += 1;
     const { error } = await client.from('map_scenes')
-      .update({ lighting_enabled: lighting.enabled, ambient: lighting.ambient })
+      .update({ lighting_enabled: lighting.enabled, ambient: lighting.ambient, ambient_color: lighting.ambientColor ?? null, weather })
       .eq('id', sceneId);
     if (error) {
       lightingEchoes = Math.max(0, lightingEchoes - 1);
       store.getState().setLighting(savedLighting);
+      store.getState().setWeather(savedWeather);
       return error;
     }
     savedLighting = lighting;
+    savedWeather = weather;
     return null;
   };
   const saveExplored = async (): Promise<unknown> => {
@@ -590,7 +615,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     }, SAVE_INTERVAL_MS);
   };
   const stopSaving = role !== 'narrator' ? null : store.subscribe((state, previous) => {
-    if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting
+    if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting || state.weather !== previous.weather
       || state.fog !== previous.fog || state.exploredMask !== previous.exploredMask) scheduleSave();
   });
 
