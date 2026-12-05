@@ -15,8 +15,7 @@ import { getHistoryStore } from '../atlas/stores/history';
 import { FogLayer } from './FogLayer';
 import type { FogChoice } from './FogTool';
 import { createAtlasStore, type AtlasStore } from './atlasStore';
-import type { RoomChoice } from './RoomTool';
-import { SceneTools, type MemoryChoice, type SceneTool } from './SceneTools';
+import { SceneTools, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
 
@@ -40,6 +39,8 @@ export interface MapViewOptions {
   canEdit?(): boolean;
   /** Un clic de la niebla por sala cayó donde los muros no cierran ninguna. */
   onRoomOpen?(): void;
+  /** Un aviso para quien usa el mapa, de los que dan las herramientas de Atlas. */
+  onNotice?(message: string): void;
 }
 
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
@@ -171,7 +172,7 @@ export class MapView {
       playerView,
       requestRender: () => scheduler.requestRender(),
     });
-    const atlas = createAtlasStore(store);
+    const atlas = createAtlasStore(store, (message) => options.onNotice?.(message));
     const tools = new SceneTools({
       app,
       viewport,
@@ -191,7 +192,7 @@ export class MapView {
     viewport.addChild(tools.fog.view);
     // La roca oscurecida del modo salas va debajo de las paredes.
     viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(tools.editor.layer));
-    map.onChange(() => tools.rooms.refresh());
+    map.onChange(() => tools.refresh());
 
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, fog, tools, measuring, atlas, store, container);
     view.fit();

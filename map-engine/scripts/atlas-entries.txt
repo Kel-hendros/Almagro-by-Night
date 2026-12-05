@@ -71,6 +71,7 @@ pixi/measure/measurements.ts
 # Directores de Atlas traídos enteros (leen el estado por atlas-shims/storeFactory.ts)
 pixi/lighting/ExploredBrush.ts
 pixi/lighting/WallEditor.ts
+pixi/lighting/RoomEditor.ts
 pixi/lighting/LightInteraction.ts
 pixi/lighting/LightMarkers.ts
 pixi/lighting/LightRangeRings.ts

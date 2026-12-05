@@ -1,4 +1,4 @@
-import { Graphics, type Application, type Container, type FederatedPointerEvent } from 'pixi.js';
+import type { Application, Container, FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { DoorIcons } from '../atlas/pixi/lighting/DoorIcons';
@@ -7,25 +7,28 @@ import { followLightingTool } from '../atlas/pixi/lighting/followLightingTool';
 import { LightInteraction } from '../atlas/pixi/lighting/LightInteraction';
 import { LightMarkers } from '../atlas/pixi/lighting/LightMarkers';
 import { LightRangeRings } from '../atlas/pixi/lighting/LightRangeRings';
+import { RoomEditor } from '../atlas/pixi/lighting/RoomEditor';
 import { WallEditor } from '../atlas/pixi/lighting/WallEditor';
-import { placeDoor } from '../atlas/pixi/lighting/wallEdits';
-import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
+import type { RoomToolOptions } from '../atlas/stores/roomsSlice';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { AtlasStore } from './atlasStore';
 import type { FogLayer } from './FogLayer';
 import { FogTool, type FogChoice } from './FogTool';
-import { DEFAULT_ROOM_CHOICE, RoomTool, type RoomChoice } from './RoomTool';
 import type { SceneStore } from './sceneStore';
 
 /** Qué hace un trazo sobre lo explorado (revelar u olvidar), con qué forma y con qué pincel. */
 export type MemoryChoice = ExploredBrushOptions;
 
+/** Qué hace un trazo del modo salas y con qué forma (`RoomToolOptions` de Atlas, todavía sin el cubo). */
+export interface RoomChoice {
+  action: RoomToolOptions['action'];
+  shape: Exclude<RoomToolOptions['shape'], 'bucket'>;
+  /** Las esquinas caen en el cruce de cuadrícula más cercano. Mayús hace lo contrario mientras se aprieta. */
+  snap: boolean;
+}
+
 /** Lo que hace el puntero sobre el mapa. */
 export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'fog' | 'memory' | 'measure';
-
-/** Distancia en píxeles de pantalla dentro de la cual el modo salas toma una pared para ponerle una puerta. */
-const GRAB_PX = 12;
-const DOOR_PREVIEW_COLOR = 0xd9a441;
 
 export interface SceneToolsDeps {
   app: Application;
@@ -56,14 +59,6 @@ export interface SceneToolsDeps {
 
 interface Point { x: number; y: number }
 
-function distanceToSegment(point: Point, wall: WallSegment): number {
-  const dx = wall.p2.x - wall.p1.x;
-  const dy = wall.p2.y - wall.p1.y;
-  const lengthSquared = dx * dx + dy * dy;
-  const along = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - wall.p1.x) * dx + (point.y - wall.p1.y) * dy) / lengthSquared));
-  return Math.hypot(point.x - (wall.p1.x + dx * along), point.y - (wall.p1.y + dy * along));
-}
-
 /** El puntero cayó sobre un token. */
 function onToken(event: FederatedPointerEvent): boolean {
   for (let node: Container | null | undefined = event.target as Container | null; node; node = node.parent) {
@@ -82,8 +77,9 @@ function onToken(event: FederatedPointerEvent): boolean {
  * - Luces (`LightInteraction`, `LightMarkers`, `LightRangeRings`): su marca se toma con cualquier
  *   herramienta; un clic muestra sus anillos, que se arrastran para cambiarle el alcance.
  * - Puertas (`DoorIcons`): un clic en su ícono la abre o la cierra, con cualquier herramienta.
+ * - Salas (`RoomEditor`): excavar, rellenar y arrastrar puertas; los muros siguen a mano mientras no hay una forma en curso.
  * - Zonas exploradas (`ExploredBrush`).
- * - Salas (`RoomTool`) y niebla (`FogTool`), todavía con pegamento nuestro.
+ * - Niebla (`FogTool`), todavía con pegamento nuestro.
  *
  * Qué capa se ve sigue a Atlas (`LightingController.gmLayers`): los muros solo con la herramienta
  * de iluminación; los íconos de puerta con ella o con la iluminación prendida; un jugador, nada.
@@ -93,9 +89,6 @@ function onToken(event: FederatedPointerEvent): boolean {
 export class SceneTools {
   private current: SceneTool = 'move';
   private readonly events = new EventEmitter();
-  private roomChoice: RoomChoice = DEFAULT_ROOM_CHOICE;
-  /** La puerta que un clic del modo salas pondría. */
-  private readonly doorPreview = new Graphics();
   private readonly cleanups: Array<() => void> = [];
   /** Los muros: el editor de Atlas, con su dibujo. */
   readonly editor: WallEditor;
@@ -103,8 +96,8 @@ export class SceneTools {
   private readonly rangeRings: LightRangeRings;
   private readonly lights: LightInteraction;
   private readonly doors: DoorIcons;
-  /** El modo salas; va dentro del mapa, debajo de las paredes. */
-  readonly rooms: RoomTool;
+  /** El modo salas: el editor de Atlas. Su roca oscurecida va dentro del mapa, debajo de las paredes. */
+  readonly rooms: RoomEditor;
   /** La herramienta de niebla; sus marcas van dentro del mapa, encima de todo. */
   readonly fog: FogTool;
   /** El modo de zonas exploradas: el pincel de Atlas, tal cual. */
@@ -130,8 +123,7 @@ export class SceneTools {
     this.rangeRings = new LightRangeRings(viewport, store, atlas.measurement);
     this.editor = new WallEditor(viewport, store, this.events, (lightIds) => this.lightMarkers.setSelected(lightIds), atlas.lightPresets);
     this.doors = new DoorIcons(store, deps.app.canvas);
-    viewport.addChild(this.doors.view, this.doors.playerView, this.doorPreview);
-    this.doorPreview.eventMode = 'none';
+    viewport.addChild(this.doors.view, this.doors.playerView);
     this.lights = new LightInteraction({
       viewport,
       canvas: deps.app.canvas,
@@ -153,11 +145,15 @@ export class SceneTools {
       playerView: deps.playerView,
       onRoomOpen: deps.onRoomOpen,
     });
-    this.rooms = new RoomTool({
+    this.rooms = new RoomEditor({
       viewport,
-      store: deps.store,
+      store,
+      eventBus: this.events,
       bounds: deps.bounds,
-      editWalls: (remove, add) => store.getState().editWalls(remove, add),
+      onActiveChange: () => this.syncLayers(),
+      canvas: deps.app.canvas,
+      // El cubo vierte sobre la imagen del mapa; todavía no se la damos.
+      mapImage: () => null,
     });
     stage.eventMode = 'static';
     stage.hitArea = deps.app.screen;
@@ -189,9 +185,7 @@ export class SceneTools {
   setTool(tool: SceneTool): void {
     if (tool !== 'move' && !this.deps.canEdit()) tool = 'move';
     const { atlas } = this.deps;
-    this.doorPreview.clear();
     this.current = tool;
-    this.rooms.setActive(tool === 'room');
     this.fog.setActive(tool === 'fog');
     // Muros, luces, salas y zonas exploradas son, como en Atlas, modos de la herramienta de iluminación (`wall`).
     if (tool === 'wall') atlas.setLightingTool({ mode: 'draw' });
@@ -219,9 +213,8 @@ export class SceneTools {
 
   /** Qué hace el modo salas y con qué forma. */
   setRoomChoice(choice: RoomChoice): void {
-    this.roomChoice = choice;
-    this.rooms.setChoice(choice);
-    this.doorPreview.clear();
+    this.deps.atlas.setRoomTool({ action: choice.action, shape: choice.shape });
+    this.deps.atlas.setToolSwitch('roomSnap', choice.snap);
   }
 
   /** Qué hace la herramienta de niebla y con qué forma. */
@@ -237,7 +230,7 @@ export class SceneTools {
   /** Enter: cierra la forma que se está trazando punto a punto. Devuelve si había una. */
   confirm(): boolean {
     if (this.current === 'fog') return this.fog.closeShape();
-    return this.current === 'room' && this.rooms.closeShape();
+    return this.rooms.handleEnter();
   }
 
   /** Escape: deja lo que se tenía a medio hacer, o suelta lo seleccionado. Devuelve si había algo. */
@@ -246,8 +239,8 @@ export class SceneTools {
       this.lights.cancel();
       return true;
     }
-    if (this.rooms.cancel() || this.fog.cancel() || this.memory.handleEscape() || this.deps.cancelMeasuring()) return true;
-    if (this.editsWalls && this.editor.handleEscape()) return true;
+    if (this.rooms.handleEscape() || this.fog.cancel() || this.memory.handleEscape() || this.deps.cancelMeasuring()) return true;
+    if (this.editor.handleEscape()) return true;
     const { store } = this.deps.atlas;
     if (store.getState().lightPopover === null) return false;
     store.getState().closeLightPopover();
@@ -256,7 +249,7 @@ export class SceneTools {
 
   /** Suprimir: borra las paredes y las luces seleccionadas. Devuelve si había algo. */
   deleteSelection(): boolean {
-    if (!this.editsWalls || !this.editor.walls.hasSelection()) return false;
+    if (!this.editor.shown || !this.editor.walls.hasSelection()) return false;
     return this.editor.handleDelete();
   }
 
@@ -287,6 +280,11 @@ export class SceneTools {
     return this.current === 'wall' || this.current === 'light';
   }
 
+  /** El modo salas sin una forma en curso: los muros siguen a mano, como en el modo de muros. */
+  private get roomsAtRest(): boolean {
+    return this.rooms.active && !this.rooms.busy;
+  }
+
   /** Qué capas se ven, como en Atlas (`LightingController.gmLayers` y `afterLayerSync`). */
   private syncLayers(): void {
     const { activeTool, lighting } = this.deps.atlas.store.getState();
@@ -294,6 +292,7 @@ export class SceneTools {
     const tool = activeTool === 'wall';
     this.editor.layer.visible = narrator && tool;
     this.memory.view.visible = narrator && tool && this.memory.active;
+    this.rooms.view.visible = narrator && tool && this.rooms.active;
     this.doors.view.visible = narrator && (tool || lighting.enabled);
     this.doors.playerView.visible = false;
     this.lightMarkers.setSuppressed(!narrator);
@@ -301,11 +300,8 @@ export class SceneTools {
     if (!narrator) this.lights.cancel();
     this.editor.afterVisibilityChange();
     this.memory.afterVisibilityChange();
+    this.rooms.afterVisibilityChange();
     this.deps.requestRender();
-  }
-
-  private get zoom(): number {
-    return this.deps.viewport.scale.x;
   }
 
   private world(event: FederatedPointerEvent): Point {
@@ -318,28 +314,6 @@ export class SceneTools {
     const doorId = this.doors.hitTest(point.x, point.y);
     if (doorId) this.doors.toggle(doorId);
     return !!doorId;
-  }
-
-  /** La pared sólida sobre la que está el puntero partida con una puerta de una celda de ancho en ese punto (`placeDoor` de Atlas). */
-  private doorAt(point: Point): { wallId: string; pieces: WallInput[] } | null {
-    const { objects, grid } = this.deps.atlas.store.getState();
-    let nearest: WallSegment | null = null;
-    let nearestDistance = GRAB_PX / this.zoom;
-    for (const wall of Object.values(objects.walls)) {
-      if (wall.type !== 'solid') continue;
-      const distance = distanceToSegment(point, wall);
-      if (distance <= nearestDistance) {
-        nearest = wall;
-        nearestDistance = distance;
-      }
-    }
-    return nearest && grid ? { wallId: nearest.id, pieces: placeDoor(nearest, point, grid.size, 'door') } : null;
-  }
-
-  private drawDoorPreview(event: FederatedPointerEvent): void {
-    this.doorPreview.clear();
-    const door = this.doorAt(this.world(event))?.pieces.find((piece) => piece.type === 'door');
-    if (door) this.doorPreview.moveTo(door.p1.x, door.p1.y).lineTo(door.p2.x, door.p2.y).stroke({ width: 6 / this.zoom, color: DOOR_PREVIEW_COLOR, alpha: 0.9, cap: 'round' });
   }
 
   private readonly onDown = (event: FederatedPointerEvent): void => {
@@ -364,7 +338,13 @@ export class SceneTools {
     }
     if (this.current === 'room') {
       // En el modo salas el ícono de una puerta la sigue abriendo y cerrando: ahí es donde se ponen.
-      if (!this.rooms.busy && (lights.pointerDown(point, event) || this.doorClick(point))) return;
+      if (this.doorClick(point)) return;
+      // Un muro o su extremo se toma como en el modo de muros, salvo con una forma en curso o con Mayús (que ajusta a la cuadrícula).
+      if (this.roomsAtRest && editor.takesPress(point) && !event.shiftKey) {
+        editor.pointerDown(point, false, ctrl, event.altKey);
+        return;
+      }
+      if (this.roomsAtRest && !ctrl) editor.walls.clearSelection();
       this.rooms.pointerDown(point, event);
       return;
     }
@@ -391,10 +371,10 @@ export class SceneTools {
     }
     const { canvas } = this.deps.app;
     if (this.current === 'room') {
-      this.rooms.pointerMove(point, event);
-      // Sin puerta en curso, se muestra la que un clic pondría sobre la pared bajo el puntero.
-      if (this.roomChoice.action === 'door' && !this.rooms.busy) this.drawDoorPreview(event);
-      else this.doorPreview.clear();
+      if (this.editor.busy) this.editor.pointerMove(point, event.altKey);
+      else this.rooms.pointerMove(point, event);
+      canvas.style.cursor = this.editor.busy || (this.roomsAtRest && this.editor.takesPress(point)) ? this.editor.cursorAt(point) : 'crosshair';
+      this.deps.requestRender();
       return;
     }
     if (this.current === 'move') {
@@ -407,7 +387,7 @@ export class SceneTools {
     this.deps.requestRender();
   };
 
-  private readonly onUp = (event: FederatedPointerEvent): void => {
+  private readonly onUp = (): void => {
     if (this.current === 'measure') return;
     if (this.current === 'fog') {
       this.fog.pointerUp();
@@ -417,33 +397,29 @@ export class SceneTools {
       this.memory.pointerUp();
       return;
     }
-    if (this.editsWalls) {
+    if (this.current === 'room') this.rooms.pointerUp();
+    if (this.editsWalls || this.current === 'room') {
       this.editor.pointerUp();
       this.deps.requestRender();
-      return;
     }
-    if (this.current !== 'room' || this.rooms.pointerUp() !== 'door-click') return;
-    const door = this.doorAt(this.world(event));
-    if (!door) return;
-    this.deps.atlas.store.getState().editWalls([door.wallId], door.pieces);
-    this.doorPreview.clear();
   };
 
   /** Un doble clic termina la cadena que se está trazando. */
   private readonly onDoubleClick = (): void => {
     if (this.editsWalls) this.editor.doubleClick();
-    else if (this.current === 'room') this.rooms.closeShape();
+    else if (this.current === 'room') this.rooms.doubleClick();
     else if (this.current === 'fog') this.fog.closeShape();
   };
 
   private readonly onLeave = (): void => {
     this.fog.pointerLeft();
     this.memory.pointerLeft();
+    this.rooms.pointerLeft();
     this.lights.clearHover();
   };
 
   /** El puntero se perdió (otro dedo, el sistema): lo que se arrastraba vuelve a su lugar. */
   private readonly onCancel = (): void => {
-    if (this.editsWalls) this.editor.pointerCancel();
+    if (this.editsWalls || this.current === 'room') this.editor.pointerCancel();
   };
 }

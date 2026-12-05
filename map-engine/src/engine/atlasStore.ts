@@ -9,11 +9,13 @@ import { DEFAULT_LIGHTING_TOOL, type LightingToolOptions } from '../atlas/lighti
 import { unitScaleOf } from '../atlas/lighting/lightingUnits';
 import type { ViewAtlasState, ViewAtlasStore } from '../atlas/storeFactory';
 import type { HistoryState } from '../atlas/stores/history';
+import { DEFAULT_ROOM_TOOL, type RoomToolOptions } from '../atlas/stores/roomsSlice';
 import type { GridState } from '../atlas/types/gridTypes';
 import type { LightPresetDefinition } from '../atlas/types/lightPresetTypes';
 import type { LightInput, LightSource } from '../atlas/types/lightingTypes';
-import { DEFAULT_TOOL_SWITCHES } from '../atlas/types/toolSwitches';
+import { DEFAULT_TOOL_SWITCHES, type ToolSwitchId } from '../atlas/types/toolSwitches';
 import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
+import { setNoticeHost } from '../atlas/ui/notice';
 import type { MapLight, SceneGrid, SceneState, SceneStore } from './sceneStore';
 import { fromSegment, segmentsOf } from './wallSegments';
 
@@ -138,6 +140,10 @@ export interface AtlasStore {
   setActiveTool(tool: AtlasTool): void;
   /** El modo de la herramienta de iluminación y lo que eligió: en Atlas, `setLightingTool`. */
   setLightingTool(changes: Partial<LightingToolOptions>): void;
+  /** Qué hace el modo salas y con qué forma: en Atlas, `setRoomTool`. */
+  setRoomTool(changes: Partial<RoomToolOptions>): void;
+  /** Un interruptor de las herramientas (el ajuste que en el teclado es una tecla): en Atlas, `setToolSwitch`. */
+  setToolSwitch(id: ToolSwitchId, on: boolean): void;
   /** Qué hace el modo de zonas exploradas: en Atlas, `setExploredBrush`. */
   setExploredBrush(changes: Partial<ExploredBrushOptions>): void;
   /** Cómo se miden las distancias de la escena: en metros. */
@@ -147,7 +153,9 @@ export interface AtlasStore {
   destroy(): void;
 }
 
-export function createAtlasStore(scene: SceneStore): AtlasStore {
+/** `notice` muestra los avisos que dan las piezas de Atlas ("ahí los muros no cierran una sala"). */
+export function createAtlasStore(scene: SceneStore, notice: (message: string) => void): AtlasStore {
+  const unhost = setNoticeHost((message) => notice(message));
   const wallOf = (id: string): WallSegment | undefined => store.getState().objects.walls[id];
   const lightOf = (id: string): LightSource | undefined => store.getState().objects.lights[id];
 
@@ -158,6 +166,7 @@ export function createAtlasStore(scene: SceneStore): AtlasStore {
     mapPath: scene.getState().mapPath,
     activeTool: 'move',
     lightingTool: DEFAULT_LIGHTING_TOOL,
+    roomTool: DEFAULT_ROOM_TOOL,
     exploredBrush: DEFAULT_EXPLORED_BRUSH,
     toolSwitches: DEFAULT_TOOL_SWITCHES,
     lightPopover: null,
@@ -223,6 +232,10 @@ export function createAtlasStore(scene: SceneStore): AtlasStore {
       if (store.getState().activeTool !== activeTool) store.setState({ activeTool });
     },
     setLightingTool: (changes) => store.setState((state) => ({ lightingTool: { ...state.lightingTool, ...changes } })),
+    setRoomTool: (changes) => store.setState((state) => ({ roomTool: { ...state.roomTool, ...changes } })),
+    setToolSwitch: (id, on) => {
+      if (store.getState().toolSwitches[id] !== on) store.setState((state) => ({ toolSwitches: { ...state.toolSwitches, [id]: on } }));
+    },
     setExploredBrush: (changes) => store.setState((state) => ({ exploredBrush: { ...state.exploredBrush, ...changes } })),
     measurement,
     lightPresets: () => {
@@ -234,7 +247,10 @@ export function createAtlasStore(scene: SceneStore): AtlasStore {
       presets = { grid, list };
       return list;
     },
-    destroy: unsubscribe,
+    destroy: () => {
+      unsubscribe();
+      unhost();
+    },
   };
 }
 

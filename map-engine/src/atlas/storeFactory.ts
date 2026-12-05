@@ -11,6 +11,7 @@ import type {} from 'zustand/middleware';
 import type { Mutate, StoreApi } from 'zustand/vanilla';
 import type { AddedKind, ObjectChanges, ObjectInputs, PatchedKind } from './stores/sceneObjectKinds';
 import type { HistoryState } from './stores/history';
+import type { RoomsSlice } from './stores/roomsSlice';
 import type { ViewState } from './types/viewState';
 import type { WallInput } from './types/wallTypes';
 
@@ -21,7 +22,9 @@ type ShownState = Pick<
   | 'objects' | 'grid' | 'lighting' | 'mapPath'
   // De la pantalla: la herramienta en uso y lo que eligió en ella
   | 'activeTool' | 'lightingTool' | 'exploredBrush' | 'toolSwitches' | 'lightPopover'
->;
+>
+  // Del modo salas: qué hace y con qué forma, y los tamaños propios de la escena (sin ellos, los da la cuadrícula)
+  & Pick<RoomsSlice, 'roomTool' | 'roomSizes'>;
 
 /** Las acciones de Atlas que nuestro motor sabe hacer, con las firmas de Atlas (`SceneObjectsSlice`, `uiSlice`). */
 interface ShownActions {

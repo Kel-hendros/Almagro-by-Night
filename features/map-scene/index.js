@@ -384,6 +384,7 @@
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
       canEdit: () => opening.scene?.role === "narrator",
       onRoomOpen: () => setMessage(ROOM_OPEN_MESSAGE),
+      onNotice: (text) => setMessage(text),
     });
     try {
       opening.scene = await engine.openScene({
