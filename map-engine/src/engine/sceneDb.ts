@@ -1,5 +1,6 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GridType } from '../atlas/grid/GridSystem';
+import { runUntracked } from '../atlas/stores/history';
 import type { MapView } from './MapView';
 import type { MapLight, MapToken, MapWall, SceneGrid, SceneLight } from './sceneStore';
 
@@ -304,8 +305,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       id: wall.id, scene_id: sceneId, x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2, type: wall.type, is_open: !!wall.open,
     }),
     current: () => store.getState().walls,
-    put: (wall) => store.getState().putWall(wall),
-    remove: (id) => store.getState().removeWall(id),
+    put: (wall) => runUntracked(store, () => store.getState().putWall(wall)),
+    remove: (id) => runUntracked(store, () => store.getState().removeWall(id)),
   });
   const lights = syncedRows<MapLight, LightRow>({
     client,
@@ -316,8 +317,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       color: light.color, intensity: light.intensity, animation: light.animation,
     }),
     current: () => store.getState().lights,
-    put: (light) => store.getState().putLight(light),
-    remove: (id) => store.getState().removeLight(id),
+    put: (light) => runUntracked(store, () => store.getState().putLight(light)),
+    remove: (id) => runUntracked(store, () => store.getState().removeLight(id)),
   });
   /** La iluminación según lo guardado. */
   let savedLighting = lightingFromRow(sceneRow);
@@ -327,12 +328,13 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[]): void => {
     saved.clear();
     for (const row of tokenRows) saved.set(row.id, { x: row.x, y: row.y });
-    store.getState().replaceScene({
+    // Lo que llega de la escena guardada no es un paso de quien edita: no se deshace.
+    runUntracked(store, () => store.getState().replaceScene({
       grid: store.getState().grid,
       tokens: tokenRows.map(tokenFromRow),
       walls: walls.load(wallRows),
       lights: lights.load(lightRows),
-    });
+    }));
   };
   /** La iluminación guardada pasó a ser la de `row`. Lo que se cambió acá y falta guardar se queda. */
   const applyLighting = (row: SceneRow): void => {

@@ -12,6 +12,7 @@ import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { WallLayer } from './WallLayer';
+import { getHistoryStore } from '../atlas/stores/history';
 import type { RoomChoice } from './RoomTool';
 import { SceneTools, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
@@ -199,6 +200,26 @@ export class MapView {
   /** Qué hace el modo salas (excavar, rellenar, puerta), con qué forma y si se ajusta a la cuadrícula. */
   setRoomChoice(choice: RoomChoice): void {
     this.tools.setRoomChoice(choice);
+  }
+
+  /** Deshace el último cambio de muros o luces hecho acá. */
+  undo(): void {
+    getHistoryStore(this.store)?.getState().undo();
+  }
+
+  redo(): void {
+    getHistoryStore(this.store)?.getState().redo();
+  }
+
+  /** Cuántos pasos hay para deshacer y para rehacer. */
+  get history(): { undo: number; redo: number } {
+    const state = getHistoryStore(this.store)?.getState();
+    return { undo: state?.pastStates.length ?? 0, redo: state?.futureStates.length ?? 0 };
+  }
+
+  /** Avisa cuando cambia lo que se puede deshacer o rehacer. Devuelve cómo dejar de escuchar. */
+  onHistoryChange(listener: () => void): () => void {
+    return getHistoryStore(this.store)?.subscribe(listener) ?? (() => undefined);
   }
 
   /** Suprimir: borra las paredes y las luces seleccionadas. Devuelve si había algo. */

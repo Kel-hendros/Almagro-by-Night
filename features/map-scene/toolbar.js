@@ -42,6 +42,7 @@
    * @param host.state           lo elegido: `tool` y una entrada por cada `pick` del catálogo
    * @param host.choose(key, value)  se eligió una herramienta, un modo o una opción
    * @param host.act(id)         se apretó una acción suelta
+   * @param host.enabled(id)     si una acción suelta tiene algo que hacer ahora (opcional)
    * @param host.value(id)       el valor de una fila de menú (interruptor, deslizador, segmentos)
    * @param host.change(id, value)   cambió una fila de menú
    */
@@ -172,6 +173,7 @@
       const side = node("div", "map-scene__group");
       for (const action of catalog.side) {
         const element = button(action);
+        element.dataset.action = action.id;
         element.disabled = !action.ready;
         element.addEventListener("click", () => host.act(action.id));
         side.append(element);
@@ -224,6 +226,11 @@
     function refresh() {
       host.main.querySelectorAll("[data-tool]").forEach((element) => {
         element.setAttribute("aria-pressed", String(element.dataset.tool === host.state.tool));
+      });
+      // Una acción conectada puede no tener nada que hacer ahora (nada que deshacer).
+      host.main.querySelectorAll("[data-action]").forEach((element) => {
+        const action = catalog.side.find((candidate) => candidate.id === element.dataset.action);
+        element.disabled = !action?.ready || host.enabled?.(action.id) === false;
       });
       renderSub();
       refreshMenu();

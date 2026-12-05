@@ -139,6 +139,15 @@
 
   function menuAction(id) {
     if (id === "move.select") choose({ tool: "move" });
+    else if (id === "undo") current?.view.undo();
+    else if (id === "redo") current?.view.redo();
+  }
+
+  function actionEnabled(id) {
+    const history = current?.view.history;
+    if (id === "undo") return !!history?.undo;
+    if (id === "redo") return !!history?.redo;
+    return true;
   }
 
   function showBars(on) {
@@ -267,8 +276,15 @@
 
   function onKey(event) {
     if (!current || !el("map-scene-toolbar")) return;
-    if (event.metaKey || event.ctrlKey || event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
+    if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
     const key = event.key.toLowerCase();
+    if (event.metaKey || event.ctrlKey) {
+      if (alignment || current.scene?.role !== "narrator" || (key !== "z" && key !== "y")) return;
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) current.view.redo();
+      else current.view.undo();
+      return;
+    }
     if (alignment) {
       if (key === "escape") closeAlignment();
       return;
@@ -367,6 +383,9 @@
       if (current !== opening) return;
       if (state.lighting !== previous.lighting) toolbar?.refresh();
       if (state.grid !== previous.grid) showGrid();
+    });
+    opening.view.onHistoryChange(() => {
+      if (current === opening) toolbar?.refresh();
     });
     setMessage(opening.scene.role === "narrator" ? "Sos el narrador de esta escena." : "Podés mover tu personaje.");
   }
@@ -484,6 +503,7 @@
       state: picked,
       choose: (key, value) => choose({ [key]: value }),
       act: menuAction,
+      enabled: actionEnabled,
       value: menuValue,
       change: changeMenu,
     });

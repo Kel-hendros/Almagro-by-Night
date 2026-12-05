@@ -3,6 +3,7 @@ import type { Viewport } from 'pixi-viewport';
 import { GENERIC_LIGHT_PRESETS } from '../atlas/gameSystems/lightPresets/generic';
 import { placeDoor, splitWall } from '../atlas/pixi/lighting/wallEdits';
 import { endsAt, snapToWallEnd, wallEndNear, wallEndReach, type WallEnd } from '../atlas/pixi/lighting/wallEnds';
+import { beginHistoryTransaction, endHistoryTransaction } from '../atlas/stores/history';
 import { WallTool } from '../atlas/tools/WallTool';
 import type { WallInput, WallType } from '../atlas/types/wallTypes';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
@@ -164,10 +165,11 @@ export class SceneTools {
     if (tool !== 'move' && !this.deps.canEdit()) tool = 'move';
     // Lo que la cadena ya puso queda, como al dejar la herramienta en Atlas con paredes ya puestas.
     this.wallTool.finishChain();
-    this.movingLight = null;
+    this.releaseLight();
     this.deps.preview.clear();
     this.current = tool;
     this.rooms.setActive(tool === 'room');
+    if (this.drag?.moved) endHistoryTransaction(this.deps.store);
     this.drag = null;
     if (tool === 'move' || tool === 'room') this.clearSelection();
     const editing = tool !== 'move';
@@ -195,7 +197,7 @@ export class SceneTools {
 
   /** Escape: deja la cadena o la sala que se está trazando. Devuelve si había algo que dejar. */
   cancel(): boolean {
-    this.movingLight = null;
+    this.releaseLight();
     if (this.rooms.cancel()) return true;
     if (!this.wallTool.isCurrentlyDrawing() && this.hasSelection) {
       this.clearSelection();
@@ -304,6 +306,8 @@ export class SceneTools {
     if (!drag) return;
     const point = this.world(event);
     if (!drag.moved && Math.hypot(point.x - drag.pressedAt.x, point.y - drag.pressedAt.y) < DRAG_THRESHOLD_PX / this.zoom) return;
+    // Cada movimiento escribe la escena; la transacción los junta en un solo paso de deshacer.
+    if (!drag.moved) beginHistoryTransaction(this.deps.store);
     drag.moved = true;
     const state = this.deps.store.getState();
     // Nunca sobre el otro extremo de una pared que se mueve con ella: la dejaría sin largo.
@@ -318,6 +322,19 @@ export class SceneTools {
       else moved.push(next);
     }
     state.editWalls([], moved);
+  }
+
+  /** Toma una luz con el puntero: lo que se mueva hasta soltarla es un solo paso de deshacer. */
+  private holdLight(id: string): void {
+    this.releaseLight();
+    this.movingLight = id;
+    beginHistoryTransaction(this.deps.store);
+  }
+
+  private releaseLight(): void {
+    if (!this.movingLight) return;
+    this.movingLight = null;
+    endHistoryTransaction(this.deps.store);
   }
 
   private endChain(): void {
@@ -415,7 +432,7 @@ export class SceneTools {
     const light = this.vertexAt(point) ? null : this.lightAt(point);
     if (light) {
       if (add || !this.selectedLights.has(light.id)) this.select(this.selectedLights, light.id, add);
-      if (!add) this.movingLight = light.id;
+      if (!add) this.holdLight(light.id);
       return;
     }
     if ((!event.shiftKey || add) && this.pressWalls(point, add)) {
@@ -424,8 +441,9 @@ export class SceneTools {
     }
     if (this.current === 'light') {
       const placed = { id: crypto.randomUUID(), ...LIGHT_KINDS[this.lightKind]!, x: point.x, y: point.y };
+      // Ponerla y acomodarla arrastrando es un solo paso.
+      this.holdLight(placed.id);
       state.putLight(placed);
-      this.movingLight = placed.id;
       return;
     }
     this.placeCorner(event);
@@ -472,9 +490,10 @@ export class SceneTools {
   }
 
   private readonly onUp = (event: FederatedPointerEvent): void => {
-    this.movingLight = null;
+    this.releaseLight();
     const drag = this.drag;
     this.drag = null;
+    if (drag?.moved) endHistoryTransaction(this.deps.store);
     // Un clic sobre una unión, sin arrastrarla, empieza una pared desde ella.
     if (drag && !drag.moved && drag.plain && this.current === 'wall' && !this.wallTool.isCurrentlyDrawing()) {
       this.clearSelection();

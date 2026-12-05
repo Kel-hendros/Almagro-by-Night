@@ -37,3 +37,4 @@ pixi/areas/areaGeometry.ts
 pixi/utils/strokePreview.ts
 pixi/utils/fillWithHoles.ts
 pixi/fog/FogCursorPreview.ts
+stores/history.ts

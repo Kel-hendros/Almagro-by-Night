@@ -304,8 +304,8 @@
     ],
 
     side: [
-      { id: "undo", icon: "undo-2", label: "Deshacer" },
-      { id: "redo", icon: "redo-2", label: "Rehacer" },
+      { id: "undo", icon: "undo-2", label: "Deshacer", key: "Ctrl+Z", ready: true },
+      { id: "redo", icon: "redo-2", label: "Rehacer", key: "Ctrl+Mayús+Z", ready: true },
       { id: "help", icon: "help-circle", label: "Ayuda" },
     ],
   };

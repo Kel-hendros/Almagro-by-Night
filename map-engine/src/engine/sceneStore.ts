@@ -1,5 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { GridType } from '../atlas/grid/GridSystem';
+import { withHistory } from '../atlas/stores/history';
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
@@ -95,9 +96,15 @@ function without<T>(items: Record<string, T>, id: string): Record<string, T> {
   return rest;
 }
 
-/** El estado de una escena. Lo que se dibuja y lo que se sincroniza sale de acá. */
+/**
+ * Lo que deshacer y rehacer recuerdan, entrada por entrada (`UndoDepths` de Atlas): los muros y las
+ * luces. Un paso solo toca lo que él cambió, así lo que otro narrador hizo mientras tanto queda.
+ */
+const UNDO_DEPTHS = { walls: 1, lights: 1 } as const;
+
+/** El estado de una escena. Lo que se dibuja y lo que se sincroniza sale de acá. Lleva el historial de Atlas (`store.temporal`). */
 export function createSceneStore(grid: SceneGrid): SceneStore {
-  return createStore<SceneState>((set) => ({
+  return createStore<SceneState>()(withHistory(UNDO_DEPTHS)((set) => ({
     grid,
     tokens: {},
     walls: {},
@@ -133,5 +140,5 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       const { [id]: _removed, ...tokens } = state.tokens;
       return { tokens };
     }),
-  }));
+  })));
 }
