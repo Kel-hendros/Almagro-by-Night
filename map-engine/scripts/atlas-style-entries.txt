@@ -1,0 +1,13 @@
+# Las hojas de estilo de Atlas que usa la pantalla del mapa. Rutas relativas a la raíz de Atlas.
+# `scripts/lift_atlas.py` trae cada una y todo lo que nombra con @use, @forward o @import.
+
+# El panel de una luz
+src/app/pixi/lighting/light-popover.scss
+src/app/pixi/lighting/light-panel.scss
+
+# Los controles que usa
+src/app/packages/components/primitives/slider.css
+src/app/packages/components/primitives/select.scss
+src/app/packages/components/primitives/toggle.scss
+# (las muestras de color están acá)
+src/app/packages/components/primitives/dropdown-menu.scss

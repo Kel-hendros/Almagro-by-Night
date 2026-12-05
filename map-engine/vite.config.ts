@@ -1,9 +1,9 @@
 import { defineConfig } from 'vite';
 
 /**
- * `npm run dev` sirve la página de prueba (index.html). `npm run build` genera un único
- * archivo, dist/abn-map-engine.js, que la app carga con un <script> y usa por
- * `window.ABNMapEngine`.
+ * `npm run dev` sirve la página de prueba (index.html). `npm run build` genera
+ * dist/abn-map-engine.js, que la app carga con un <script> y usa por `window.ABNMapEngine`,
+ * y dist/abn-map-engine.css, con la apariencia de las piezas de Atlas que la app dibuja.
  */
 export default defineConfig({
   // node_modules es un enlace a node_modules.nosync (iCloud no lo sincroniza): las rutas
@@ -26,6 +26,8 @@ export default defineConfig({
       name: 'ABNMapEngine',
       formats: ['iife'],
       fileName: () => 'abn-map-engine.js',
+      // Las hojas de estilo de Atlas, compuestas en src/ui/atlas-ui.scss: la app la carga con un <link>.
+      cssFileName: 'abn-map-engine',
     },
   },
 });

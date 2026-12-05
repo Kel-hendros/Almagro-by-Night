@@ -1,0 +1,68 @@
+// El botón de Atlas (`.btn` y sus variantes).
+//
+// Copiado de `styles/main.scss` de Atlas VTT (AGPL-3.0), donde estas reglas están escritas dentro
+// de la hoja principal y no en un archivo aparte que se pueda traer entero. Si Atlas las cambia,
+// se copian de nuevo: van tal cual, solo las variantes que se usan.
+@use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-s;
+  white-space: nowrap;
+  height: $button-height-l;
+  padding: $spacing-s $spacing-l;
+  border-radius: $radius-m;
+  font-size: $font-ui-small;
+  font-weight: $font-weight-medium;
+  transition: color $transition-normal $transition-ease,
+              background-color $transition-normal $transition-ease;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
+  &:disabled {
+    pointer-events: none;
+    opacity: 0.5;
+  }
+
+  svg {
+    pointer-events: none;
+    width: $icon-s;
+    height: $icon-s;
+    flex-shrink: 0;
+  }
+}
+
+.btn--ghost {
+  background: transparent;
+  color: inherit;
+  border: none;
+  box-shadow: none;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--background-modifier-hover);
+      color: var(--text-normal);
+    }
+  }
+
+  &:active:not(:disabled) {
+    background: var(--background-modifier-active-hover, color-mix(in oklch, var(--background-modifier-hover), var(--text-normal) 10%));
+  }
+
+  &:disabled {
+    background: transparent;
+  }
+}
+
+.btn--sm {
+  height: var(--input-height);
+  padding: 0 $spacing-m;
+  border-radius: $radius-m;
+  font-size: $font-ui-small;
+}

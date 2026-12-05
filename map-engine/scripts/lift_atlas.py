@@ -16,6 +16,11 @@ se trae sin tocar y encuentra ahí lo nuestro.
 Paquetes: un archivo de atlas-modules/ (obsidian.ts) ocupa el lugar del paquete de ese nombre
 (vite.config.ts y tsconfig.json lo apuntan ahí). Tiene solo lo que el código traído nombra de
 ese paquete; lo que falte no compila. Sin ese archivo, llegar a importar "obsidian" es un error.
+
+Estilos: las entradas de scripts/atlas-style-entries.txt (rutas relativas a la raíz de Atlas) y
+todo lo que nombran con @use, @forward o @import. Los de src/app van a src/atlas/ con su ruta,
+como el código; los de la carpeta styles/ de Atlas van a styles/, al lado de src/, así las rutas
+relativas entre unos y otros siguen valiendo sin tocar nada. styles/ tampoco se edita a mano.
 """
 import filecmp
 import os, re, shutil, subprocess, sys
@@ -25,6 +30,8 @@ DEST = os.path.normpath(os.path.join(HERE, '..', 'src', 'atlas'))
 SHIMS = os.path.normpath(os.path.join(HERE, '..', 'atlas-shims'))
 MODULES = os.path.normpath(os.path.join(HERE, '..', 'atlas-modules'))
 IMPORT = re.compile(r"""(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]""")
+STYLES = os.path.normpath(os.path.join(HERE, '..', 'styles'))
+STYLE_USE = re.compile(r"""@(?:use|forward|import)\s+['"]([^'"]+)['"]""")
 DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 
 
@@ -38,6 +45,30 @@ def resolve(base, spec):
         if os.path.isfile(candidate):
             return candidate
     raise SystemExit(f'No se resuelve {spec!r} desde {base}')
+
+
+def resolve_style(base, spec):
+    folder, name = os.path.split(os.path.normpath(os.path.join(os.path.dirname(base), spec)))
+    for candidate in (name, name + '.scss', '_' + name + '.scss', name + '.css', os.path.join(name, '_index.scss')):
+        if os.path.isfile(os.path.join(folder, candidate)):
+            return os.path.join(folder, candidate)
+    raise SystemExit(f'No se resuelve el estilo {spec!r} desde {base}')
+
+
+def style_closure(entries):
+    """Las hojas de estilo de las entradas y todas las que nombran (menos los módulos propios de Sass)."""
+    seen, queue = set(), list(entries)
+    while queue:
+        path = queue.pop()
+        if path in seen:
+            continue
+        if not os.path.isfile(path):
+            raise SystemExit(f'Atlas no tiene el estilo {path}')
+        seen.add(path)
+        for spec in STYLE_USE.findall(open(path, encoding='utf-8').read()):
+            if not spec.startswith('sass:'):
+                queue.append(resolve_style(path, spec))
+    return seen
 
 
 def shims():
@@ -89,7 +120,19 @@ def main():
     # La carpeta se pone al día en el lugar, sin borrarla entera: el repo vive en iCloud, y borrar y
     # volver a crear cientos de archivos iguales le hace dejar copias "nombre 2.ts" al sincronizar.
     wanted = {os.path.join(DEST, os.path.relpath(path, app)): replaced.get(os.path.relpath(path, app), path) for path in files}
+    style_entries = [line.strip() for line in open(os.path.join(HERE, 'atlas-style-entries.txt')) if line.strip() and not line.startswith('#')]
+    styles = style_closure([os.path.join(atlas, entry) for entry in style_entries])
+    shared = os.path.join(atlas, 'styles')
+    wanted_shared = {}
+    for path in styles:
+        if os.path.commonpath([path, app]) == app:
+            wanted[os.path.join(DEST, os.path.relpath(path, app))] = path
+        elif os.path.commonpath([path, shared]) == shared:
+            wanted_shared[os.path.join(STYLES, os.path.relpath(path, shared))] = path
+        else:
+            raise SystemExit(f'El estilo {path} no está en src/app ni en styles de Atlas.')
     wanted[os.path.join(DEST, 'LICENSE')] = os.path.join(atlas, 'LICENSE')
+    wanted_shared[os.path.join(STYLES, 'LICENSE')] = os.path.join(atlas, 'LICENSE')
     upstream = os.path.join(DEST, 'UPSTREAM.md')
     for folder, _, names in os.walk(DEST, topdown=False):
         for name in names:
@@ -98,6 +141,11 @@ def main():
                 os.remove(old)
         if folder != DEST and not os.listdir(folder):
             os.rmdir(folder)
+    os.makedirs(STYLES, exist_ok=True)
+    for name in os.listdir(STYLES):
+        if os.path.join(STYLES, name) not in wanted_shared:
+            os.remove(os.path.join(STYLES, name))
+    wanted.update(wanted_shared)
     for target, path in sorted(wanted.items()):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         if not (os.path.isfile(target) and filecmp.cmp(path, target, shallow=False)):
@@ -112,6 +160,9 @@ def main():
                   'No se editan a mano: los trae `scripts/lift_atlas.py`.\n\n'
                   f'- Versión de Atlas: {version}\n- Commit: {commit}\n- Archivos: {len(files)}\n'
                   f'- Paquetes externos que usan: {", ".join(sorted(external))}\n')
+        out.write(f'\n## Estilos\n\n{len(styles)} hojas de estilo de Atlas, también sin modificar: las de `src/app/` están acá con su ruta, '
+                  'y las de la carpeta `styles/` de Atlas (sus medidas y sus mixins) en `map-engine/styles/`. '
+                  'Las compone `src/ui/atlas-ui.scss`, que es nuestro.\n')
         if used:
             out.write('\n## Reemplazos\n\n'
                       'Estos archivos no son de Atlas: ocupan el lugar del archivo de Atlas con esa ruta, que arrastra '
@@ -123,6 +174,7 @@ def main():
                       'nuestro archivo de `atlas-modules/`, que tiene solo lo que ese código nombra.\n\n'
                       + ''.join(f'- `{spec}`\n' for spec in ours))
     print(f'{len(files)} archivos copiados a {DEST} (Atlas {version}, {commit})')
+    print(f'{len(styles)} hojas de estilo')
     print('Paquetes externos:', ', '.join(sorted(external)))
 
 

@@ -2,7 +2,9 @@
 // intensidad, parpadeo y cuándo alumbra.
 //
 // Qué renglones hay, qué dice cada uno y qué cambia lo dice el motor (`LightPanel`, que lo arma con
-// la lógica del panel de luz de Atlas VTT). Acá solo se dibuja, y se pone al lado de la luz.
+// la lógica del panel de luz de Atlas VTT). Acá se dibuja con el marcado y las clases del panel de
+// Atlas (pixi/lighting/LightPopover.tsx, LightEmissionFields.tsx, lightPopoverFields.tsx), así se
+// ve con sus hojas de estilo, y se pone al lado de la luz.
 (function initMapSceneLightPanel(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
   const SVG = "http://www.w3.org/2000/svg";
@@ -11,67 +13,70 @@
 
   /** El panel que se muestra, y cómo poner al día cada uno de sus renglones. */
   let drawn = null;
+  let ids = 0;
 
   const root = () => document.getElementById("map-scene-light-panel");
+  const controls = () => ns.atlasControls;
   const fieldOf = (id) => drawn?.panel.fields.find((field) => field.id === id);
+  const element = (...args) => controls().element(...args);
 
-  function element(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  /** Un arrastre, o el selector de color abierto, es un solo paso de deshacer. */
+  const press = () => drawn?.panel.beginGesture();
+  const release = () => drawn?.panel.endGesture();
 
-  function lucide(name) {
-    const icon = document.createElement("i");
-    icon.dataset.lucide = name;
-    return icon;
-  }
-
-  /** Un arrastre, de apretar a soltar, es un solo paso de deshacer. */
-  function gestureOnPress(input) {
-    input.addEventListener("pointerdown", () => {
-      drawn?.panel.beginGesture();
-      const end = () => {
-        global.removeEventListener("pointerup", end);
-        global.removeEventListener("pointercancel", end);
-        drawn?.panel.endGesture();
-      };
-      global.addEventListener("pointerup", end);
-      global.addEventListener("pointercancel", end);
+  /** Un deslizador con su nombre y su valor al lado (`SliderField` de Atlas). `read()` da el del panel de ahora. */
+  function sliderField(read) {
+    const row = element("div", "atlas-light-panel__slider");
+    const head = element("div", "atlas-light-panel__slider-head");
+    const label = element("span");
+    label.id = `map-scene-light-${++ids}`;
+    const display = element("output");
+    display.setAttribute("aria-hidden", "true");
+    head.append(label, display);
+    const slider = controls().slider({
+      onPress: press,
+      onChange: (_, value) => read()?.set(value),
+      onCommit: () => {
+        release();
+        read()?.settled?.();
+      },
     });
+    row.append(head, slider.node);
+    return {
+      node: row,
+      update(next) {
+        label.textContent = next.label;
+        display.textContent = next.display;
+        slider.update({ values: [next.value], min: next.min, max: next.max, step: next.step, disabled: next.disabled, labels: [next.label] });
+      },
+    };
   }
 
-  function rangeInput(id) {
-    const input = element("input", "map-scene__light-slider");
-    input.type = "range";
-    gestureOnPress(input);
-    input.addEventListener("input", () => fieldOf(id)?.set(Number(input.value)));
-    input.addEventListener("change", () => fieldOf(id)?.settled?.());
-    return input;
-  }
-
-  function syncRange(input, field) {
-    input.min = String(field.min);
-    input.max = String(field.max);
-    input.step = String(field.step);
-    input.value = String(field.value);
-    input.disabled = !!field.disabled;
+  /** Un renglón con su nombre a la izquierda y un control a la derecha. */
+  function labelledRow(make) {
+    const row = element("div", "atlas-light-popover__flicker");
+    const label = element("span");
+    label.id = `map-scene-light-${++ids}`;
+    const control = make(label.id);
+    row.append(label, control.node);
+    return { row, label, control };
   }
 
   const builders = {
     kinds(field) {
-      const row = element("div", "map-scene__light-kinds");
+      const row = element("div", "atlas-light-popover__kinds");
       row.setAttribute("role", "group");
       row.setAttribute("aria-label", field.label);
       const buttons = field.kinds.map((kind, index) => {
-        const button = element("button", "map-scene__light-kind");
+        const button = element("button", "atlas-light-kind");
         button.type = "button";
         const glyph = document.createElementNS(SVG, "svg");
+        glyph.setAttribute("class", "atlas-light-glyph");
         glyph.setAttribute("viewBox", field.glyphBox);
         glyph.setAttribute("aria-hidden", "true");
         const path = document.createElementNS(SVG, "path");
         path.setAttribute("d", kind.glyph);
+        path.setAttribute("fill", "currentColor");
         glyph.append(path);
         button.append(glyph);
         button.addEventListener("click", () => fieldOf(field.id)?.kinds[index]?.pick());
@@ -80,8 +85,9 @@
       });
       return {
         node: row,
-        shape: `kinds:${field.kinds.map((kind) => kind.label).join(",")}`,
         update(next) {
+          row.style.setProperty("--atlas-light-badge", next.badge);
+          row.style.setProperty("--atlas-light-tint", next.tint);
           next.kinds.forEach((kind, index) => {
             buttons[index].title = kind.label;
             buttons[index].setAttribute("aria-label", kind.label);
@@ -92,20 +98,22 @@
     },
 
     colour(field) {
-      const row = element("div", "map-scene__light-colours");
-      row.setAttribute("role", "group");
-      row.setAttribute("aria-label", field.label);
+      const group = element("div", "atlas-dropdown-swatches");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", field.label);
+      const grid = element("div", "atlas-swatch-grid");
       const buttons = field.swatches.map((swatch) => {
-        const button = element("button", "map-scene__light-swatch");
+        const button = element("button", "atlas-swatch");
         button.type = "button";
         button.title = swatch.label;
         button.setAttribute("aria-label", swatch.label);
         button.style.setProperty("--map-scene-swatch", swatch.value);
         button.addEventListener("click", () => fieldOf(field.id)?.set(swatch.value));
-        row.append(button);
+        grid.append(button);
         return button;
       });
-      const custom = element("label", "map-scene__light-swatch map-scene__light-swatch--custom");
+      // La última celda abre el selector del sistema: un espectro hasta que se elige un color propio.
+      const custom = element("span", "atlas-swatch atlas-swatch--custom");
       custom.title = field.customLabel;
       const picker = element("input");
       picker.type = "color";
@@ -115,146 +123,167 @@
       const end = () => {
         if (!picking) return;
         picking = false;
-        drawn?.panel.endGesture();
+        release();
       };
       picker.addEventListener("input", () => {
         if (!picking) {
           picking = true;
-          drawn?.panel.beginGesture();
+          press();
         }
         fieldOf(field.id)?.set(picker.value);
       });
       picker.addEventListener("change", end);
       picker.addEventListener("blur", end);
       custom.append(picker);
-      row.append(custom);
+      grid.append(custom);
+      group.append(grid);
       return {
-        node: row,
-        shape: `colour:${field.swatches.length}`,
+        node: group,
         update(next) {
           const value = next.value.toLowerCase();
-          next.swatches.forEach((swatch, index) => buttons[index].setAttribute("aria-pressed", String(swatch.value === value)));
-          const isCustom = !next.swatches.some((swatch) => swatch.value === value);
-          custom.classList.toggle("map-scene__light-swatch--active", isCustom);
-          custom.style.setProperty("--map-scene-swatch", isCustom ? next.value : "transparent");
+          next.swatches.forEach((swatch, index) => {
+            const active = swatch.value.toLowerCase() === value;
+            const button = buttons[index];
+            button.setAttribute("aria-pressed", String(active));
+            if (button.classList.contains("atlas-swatch--active") === active) return;
+            button.classList.toggle("atlas-swatch--active", active);
+            button.replaceChildren(...(active ? [controls().icon("check", "atlas-swatch-check")] : []));
+          });
+          const isCustom = !next.swatches.some((swatch) => swatch.value.toLowerCase() === value);
+          custom.classList.toggle("atlas-swatch--active", isCustom);
+          if (isCustom) custom.style.setProperty("--map-scene-swatch", next.value);
+          else custom.style.removeProperty("--map-scene-swatch");
           if (/^#[0-9a-f]{6}$/.test(value) && picker.value !== value) picker.value = value;
         },
       };
     },
 
-    range(field) {
-      const row = element("div", "map-scene__light-field");
-      const head = element("label", "map-scene__light-head");
-      const label = element("span");
-      const text = element("input", "map-scene__light-number");
-      text.type = "text";
-      text.inputMode = "decimal";
-      text.autocomplete = "off";
-      const unit = element("span", "map-scene__light-unit");
-      head.append(label, text, unit);
-      const slider = rangeInput(field.id);
-      slider.setAttribute("aria-label", field.label);
-      // Vale al terminar de escribir: un número a medias no llega a la luz.
-      text.addEventListener("focus", () => text.select());
-      text.addEventListener("change", () => {
-        fieldOf(field.id)?.typed(text.value);
-        // También si el alcance queda como estaba: se muestra el alcance, no lo escrito.
-        const now = fieldOf(field.id);
-        if (now) text.value = now.text;
+    ranges(field) {
+      const row = element("div", "atlas-light-popover__field");
+      const inputs = element("div", "atlas-light-popover__ranges");
+      const typed = field.ranges.map((_, index) => {
+        const label = element("label", "atlas-light-popover__range");
+        const name = element("span");
+        const text = element("input");
+        text.type = "text";
+        text.inputMode = "decimal";
+        text.autocomplete = "off";
+        text.id = `map-scene-light-${++ids}`;
+        label.htmlFor = text.id;
+        // Vale al terminar de escribir (Enter, o salir del campo): un número a medias no llega a la luz.
+        const commit = () => {
+          fieldOf(field.id)?.ranges[index]?.typed(text.value);
+          // También si el alcance queda como estaba: se muestra el alcance, no lo escrito.
+          const now = fieldOf(field.id)?.ranges[index];
+          if (now) text.value = now.text;
+        };
+        text.addEventListener("focus", () => text.select());
+        text.addEventListener("blur", commit);
+        text.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          commit();
+        });
+        label.append(name, text);
+        inputs.append(label);
+        return { name, text };
       });
-      row.append(head, slider);
+      const unit = element("span", "atlas-light-popover__unit");
+      inputs.append(unit);
+      const slider = controls().slider({
+        onPress: press,
+        onChange: (index, value) => fieldOf(field.id)?.set(index, value),
+        onCommit: release,
+      });
+      row.append(inputs, slider.node);
       return {
         node: row,
-        shape: "range",
         update(next) {
-          label.textContent = next.label;
+          next.ranges.forEach((range, index) => {
+            typed[index].name.textContent = range.label;
+            if (document.activeElement !== typed[index].text) typed[index].text.value = range.text;
+          });
           unit.textContent = next.unit;
-          if (document.activeElement !== text) text.value = next.text;
-          syncRange(slider, next);
+          unit.classList.toggle("hidden", !next.unit);
+          slider.update({ values: next.values, min: next.min, max: next.max, step: next.step, labels: next.labels });
+        },
+      };
+    },
+
+    beam(field) {
+      const row = element("div", "atlas-light-popover__beam");
+      const sliders = field.sliders.map((_, index) => sliderField(() => fieldOf(field.id)?.sliders[index]));
+      row.append(...sliders.map((slider) => slider.node));
+      return {
+        node: row,
+        update(next) {
+          next.sliders.forEach((slider, index) => sliders[index].update(slider));
         },
       };
     },
 
     slider(field) {
-      const row = element("div", "map-scene__light-field");
-      const head = element("div", "map-scene__light-head");
-      const label = element("span");
-      const display = element("output", "map-scene__light-unit");
-      head.append(label, display);
-      const slider = rangeInput(field.id);
-      row.append(head, slider);
-      return {
-        node: row,
-        shape: "slider",
-        update(next) {
-          label.textContent = next.label;
-          display.textContent = next.display;
-          slider.setAttribute("aria-label", next.label);
-          syncRange(slider, next);
-        },
-      };
+      return sliderField(() => fieldOf(field.id));
     },
 
     select(field) {
-      const row = element("label", "map-scene__light-head");
-      const label = element("span");
-      const select = element("select", "map-scene__light-select");
-      select.addEventListener("change", () => fieldOf(field.id)?.set(select.value));
-      row.append(label, select);
-      let options = "";
+      const { row, label, control } = labelledRow((labelledBy) => controls().select({ labelledBy, onChange: (value) => fieldOf(field.id)?.set(value) }));
       return {
         node: row,
-        shape: "select",
         update(next) {
           label.textContent = next.label;
-          const wanted = next.options.map((option) => `${option.value}=${option.label}`).join("|");
-          if (wanted !== options) {
-            options = wanted;
-            select.replaceChildren(...next.options.map((option) => new Option(option.label, option.value)));
-          }
-          select.value = next.value;
+          control.update({ value: next.value, options: next.options });
         },
       };
     },
 
     toggle(field) {
-      const row = element("label", "map-scene__light-head");
-      const label = element("span");
-      const box = element("input");
-      box.type = "checkbox";
-      box.addEventListener("change", () => fieldOf(field.id)?.set(box.checked));
-      row.append(label, box);
+      const { row, label, control } = labelledRow((labelledBy) => controls().toggle({ labelledBy, onChange: (value) => fieldOf(field.id)?.set(value) }));
       return {
         node: row,
-        shape: "toggle",
         update(next) {
           label.textContent = next.label;
-          box.checked = next.value;
+          control.update(next.value);
         },
       };
     },
   };
 
   function actionsRow(panel) {
-    const row = element("div", "map-scene__light-actions");
+    const row = element("div", "atlas-light-popover__section atlas-light-popover__actions");
     panel.actions.forEach((action, index) => {
-      const button = element("button", "map-scene__menu-row");
+      const button = element("button", "btn btn--ghost btn--sm");
       button.type = "button";
-      button.classList.toggle("map-scene__menu-row--danger", action.destructive);
-      button.append(lucide(action.icon), element("span", "", action.label));
+      button.classList.toggle("atlas-light-popover__delete", action.destructive);
+      button.append(controls().icon(action.icon), element("span", "", action.label));
       button.addEventListener("click", () => drawn?.panel.actions[index]?.run());
       row.append(button);
     });
     return row;
   }
 
-  const shapeOf = (panel) => `${panel.lightId}/${panel.fields.map((field) => field.id).join(",")}/${panel.actions.map((action) => action.label).join(",")}`;
+  /** De qué está hecho el panel: mientras no cambie, se pone al día sin armarlo de nuevo. */
+  const shapeOf = (panel) =>
+    [panel.lightId, ...panel.fields.map((field) => `${field.id}:${field.type}:${field.section}:${(field.kinds || field.ranges || field.sliders || []).length}`), ...panel.actions.map((action) => action.label)].join("/");
 
   function build(panel, host) {
-    const fields = panel.fields.map((field) => ({ id: field.id, ...builders[field.type](field) }));
-    host.replaceChildren(...fields.map((field) => field.node), actionsRow(panel));
+    const fields = panel.fields.map((field) => ({ section: field.section, ...builders[field.type](field) }));
+    const nodes = [];
+    let section = null;
+    for (const field of fields) {
+      // Los renglones sueltos van arriba; los de una misma sección, juntos bajo una línea.
+      if (field.section === 0) {
+        nodes.push(field.node);
+        continue;
+      }
+      if (section?.number !== field.section) {
+        section = { number: field.section, node: element("div", "atlas-light-popover__section") };
+        nodes.push(section.node);
+      }
+      section.node.append(field.node);
+    }
+    host.replaceChildren(...nodes, actionsRow(panel));
     host.setAttribute("aria-label", panel.title);
-    global.lucide?.createIcons?.();
     return { fields, shape: shapeOf(panel) };
   }
 
@@ -280,6 +309,7 @@
       drawn = { panel, fields: built.fields, shape: built.shape };
       panel.fields.forEach((field, index) => drawn.fields[index].update(field));
       host.classList.remove("hidden");
+      controls().drawIcons();
       // El foco entra al panel al abrirse, así Tab llega a su primer control.
       if (opening) host.focus({ preventScroll: true });
     }

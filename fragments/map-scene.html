@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="map-engine/dist/abn-map-engine.css">
 <link rel="stylesheet" href="features/map-scene/map-scene.css">
 
 <div class="map-scene">
@@ -72,11 +73,15 @@
         <span id="map-scene-hint" class="map-scene__hint"></span>
     </div>
     <div id="map-scene-context-menu" class="map-scene__menu map-scene__menu--context hidden" role="menu"></div>
-    <!-- `atlas-light-popover`: por esa clase el motor sabe que un clic acá es en el panel y no lo cierra. -->
-    <section id="map-scene-light-panel" class="map-scene__menu map-scene__light-panel atlas-light-popover hidden" role="dialog" tabindex="-1"></section>
+    <!-- Lo que se dibuja con las hojas de estilo de Atlas (`atlas-vtt-plugin`) flota sobre toda la ventana. -->
+    <div class="map-scene__atlas-layer atlas-vtt-plugin">
+        <!-- `atlas-light-popover`: por esa clase el motor sabe que un clic acá es en el panel y no lo cierra. -->
+        <section id="map-scene-light-panel" class="atlas-light-popover hidden" role="dialog" tabindex="-1"></section>
+    </div>
 </div>
 
 <script src="features/map-scene/toolbar-catalog.js"></script>
+<script src="features/map-scene/atlas-controls.js"></script>
 <script src="features/map-scene/light-panel.js"></script>
 <script src="features/map-scene/toolbar.js"></script>
 <script src="features/map-scene/index.js"></script>

@@ -11,7 +11,7 @@ import { gameUnitsToWorld, unitScaleOf } from '../atlas/lighting/lightingUnits';
 import { asCustomLight, emissionOf, lightPresetChips, lightPresetOf } from '../atlas/lighting/lightPresetChoice';
 import { lightPresetName } from '../atlas/lighting/lightPresetNames';
 import { formatRange, maxLightRange, rangeSliderScale, type RangeField } from '../atlas/lighting/lightRanges';
-import { LIGHT_MARKER_RADIUS } from '../atlas/pixi/lighting/lightMarker';
+import { LIGHT_MARKER_RADIUS, lightMarkerLook, lightMarkerTheme } from '../atlas/pixi/lighting/lightMarker';
 import { placeLightPopover, type PopoverChoice } from '../atlas/pixi/lighting/lightPopoverPlacement';
 import { ringHandlePoints } from '../atlas/pixi/lighting/lightRingGeometry';
 import { mapMarkerScale } from '../atlas/pixi/utils/mapMarkerScale';
@@ -34,20 +34,47 @@ export interface LightPanelKind {
   pick(): void;
 }
 
+/** Un deslizador con su nombre y su valor dicho en palabras ("90°", "Todo"). */
+export interface LightPanelSlider {
+  id: string;
+  label: string;
+  display: string;
+  disabled: boolean;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  set(value: number): void;
+  /** Se soltó, o una tecla lo movió. */
+  settled?(): void;
+}
+
+/** Un alcance que se escribe: vale al terminar de escribir. */
+export interface LightPanelRange {
+  label: string;
+  text: string;
+  typed(text: string): void;
+}
+
 /**
  * Un renglón del panel de una luz. Cada uno dice qué muestra y cómo se cambia; `id` es el mismo
  * mientras el renglón sea el mismo, así quien lo dibuja puede ponerlo al día sin armarlo de nuevo.
+ * Los renglones seguidos con la misma `section` van juntos, separados de los demás por una línea;
+ * los de la sección 0 van arriba, sueltos.
  */
-export type LightPanelField =
-  /** Las luces predefinidas, y "A medida". */
-  | { id: string; type: 'kinds'; label: string; glyphBox: string; kinds: LightPanelKind[] }
+export type LightPanelField = { id: string; section: number } & (
+  /** Las luces predefinidas, y "A medida". La elegida es la marca de la luz en chico: `badge` de fondo y el dibujo de color `tint`. */
+  | { type: 'kinds'; label: string; glyphBox: string; badge: string; tint: string; kinds: LightPanelKind[] }
   /** El color: unos comunes, o cualquier otro. */
-  | { id: string; type: 'colour'; label: string; customLabel: string; value: string; swatches: readonly { value: string; label: string }[]; set(color: string): void }
-  /** Un alcance: se escribe (`typed`, al terminar de escribir) o se arrastra (`set`). */
-  | { id: string; type: 'range'; label: string; unit: string; text: string; value: number; min: number; max: number; step: number; typed(text: string): void; set(value: number): void }
-  | { id: string; type: 'slider'; label: string; display: string; disabled: boolean; value: number; min: number; max: number; step: number; set(value: number): void; settled?(): void }
-  | { id: string; type: 'select'; label: string; value: string; options: readonly { value: string; label: string }[]; set(value: string): void }
-  | { id: string; type: 'toggle'; label: string; value: boolean; set(value: boolean): void };
+  | { type: 'colour'; label: string; customLabel: string; value: string; swatches: readonly { value: string; label: string }[]; set(color: string): void }
+  /** Los alcances: se escriben, o se arrastran en un deslizador con una punta por alcance, que no se cruzan. */
+  | { type: 'ranges'; unit: string; ranges: LightPanelRange[]; values: number[]; labels: string[]; min: number; max: number; step: number; set(index: number, value: number): void }
+  /** El haz y su núcleo, mitad y mitad, y debajo hacia dónde apunta. */
+  | { type: 'beam'; sliders: LightPanelSlider[] }
+  | ({ type: 'slider' } & LightPanelSlider)
+  | { type: 'select'; label: string; value: string; options: readonly { value: string; label: string }[]; set(value: string): void }
+  | { type: 'toggle'; label: string; value: boolean; set(value: boolean): void }
+);
 
 export interface LightPanelAction {
   label: string;
@@ -195,33 +222,46 @@ export class LightPanelHost {
     const current = lightPresetOf(emission, presets);
     const { chips, more } = lightPresetChips(presets);
 
+    // La elegida es la marca de la luz en chico: el fondo de las marcas, con el dibujo del color de la luz.
+    const theme = lightMarkerTheme();
+    const look = lightMarkerLook({ id: '', kind: 'light', x: 0, y: 0, emission }, { hovered: false, selected: false, dragging: false }, theme);
+    const css = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
     const kinds: LightPanelField = {
       id: 'kinds',
+      section: 0,
       type: 'kinds',
       label: t('light.kind'),
       glyphBox: LIGHT_GLYPH_VIEW_BOX,
+      badge: css(theme.background),
+      tint: css(look.glyphTint),
       kinds: [
         ...[...chips, ...more].map((preset) => ({ label: lightPresetName(preset), glyph: LIGHT_GLYPH_PATHS[preset.kind], pressed: preset === current, pick: () => update(emissionOf(preset)) })),
         { label: t('light.custom'), glyph: LIGHT_GLYPH_PATHS.custom, pressed: current === null, pick: () => update(asCustomLight(emission)) },
       ],
     };
     const slider = rangeSliderScale(settings.unitDistance, emission.dim);
-    const range = (field: RangeField, label: string): LightPanelField => ({
-      id: field,
-      type: 'range',
+    const range = (field: RangeField, label: string): LightPanelRange => ({
       label,
-      unit,
       text: formatRange(emission[field]),
-      value: emission[field],
+      typed: (text) => update(editEmission(emission, field, text, maxRange)),
+    });
+    const ranges = (section: number, fields: readonly RangeField[], labels: string[], names: string[]): LightPanelField => ({
+      id: 'ranges',
+      section,
+      type: 'ranges',
+      unit,
+      ranges: fields.map((field, index) => range(field, labels[index]!)),
+      values: fields.map((field) => emission[field]),
+      labels: names,
       min: 0,
       max: Math.min(slider.max, maxRange),
       step: slider.step,
-      typed: (text) => update(editEmission(emission, field, text, maxRange)),
-      set: (value) => update(withEmissionValue(emission, field, value, maxRange)),
+      set: (index, value) => update(withEmissionValue(emission, fields[index]!, value, maxRange)),
     });
     const schedule = scheduleOf(light);
-    const shines: LightPanelField = {
+    const shines = (section: number): LightPanelField => ({
       id: 'shines',
+      section,
       type: 'select',
       label: t('light.shines'),
       value: schedule.value,
@@ -231,9 +271,9 @@ export class LightPanelHost {
         const stop = LIGHT_SCHEDULES.find((option) => option.value === value);
         if (stop) patch({ activeBelowAmbient: stop.level });
       },
-    };
+    });
     // Una fuente de oscuridad mágica tiene su tipo y un solo radio.
-    if (emission.darkness) return [kinds, range('dim', t('light.radius')), shines];
+    if (emission.darkness) return [kinds, ranges(1, ['dim'], [t('light.radius')], [t('light.darknessRadius')]), shines(1)];
 
     const surface = !!light.area;
     const beam = surface ? BEAM_SLIDER.max : coneAngle(emission.angle) ?? BEAM_SLIDER.max;
@@ -244,38 +284,44 @@ export class LightPanelHost {
     return [
       kinds,
       {
-        id: 'colour', type: 'colour', label: t('light.colourLabel'), customLabel: t('light.customColour'), value: emission.color, swatches: swatches(),
+        id: 'colour', section: 1, type: 'colour', label: t('light.colourLabel'), customLabel: t('light.customColour'), value: emission.color, swatches: swatches(),
         set: (color) => update({ ...emission, color }),
       },
-      range('bright', t('light.bright')),
-      range('dim', t('light.dim')),
+      ranges(2, ['bright', 'dim'], [t('light.bright'), t('light.dim')], [t('light.brightRange'), t('light.dimRange')]),
       {
-        id: 'beam', type: 'slider', label: t('light.beam'), value: beam, ...BEAM_SLIDER, display: surface ? '–' : narrow ? `${beam}°` : t('light.beamAll'), disabled: surface,
-        set: (value) => update(withBeam(emission, value)), settled,
+        id: 'beam',
+        section: 2,
+        type: 'beam',
+        sliders: [
+          {
+            id: 'beam', label: t('light.beam'), value: beam, ...BEAM_SLIDER, display: surface ? '–' : narrow ? `${beam}°` : t('light.beamAll'), disabled: surface,
+            set: (value) => update(withBeam(emission, value)), settled,
+          },
+          {
+            id: 'core', label: t('light.beamCore'), value: core, min: INNER_SLIDER.min, max: beam, step: INNER_SLIDER.step, display: narrow ? `${Math.round(core)}°` : '–', disabled: !narrow,
+            set: (value) => update(withInner(emission, value)), settled,
+          },
+          {
+            id: 'direction', label: t('light.direction'), value: direction, min: 0, max: 360 - DIRECTION_STEP, step: DIRECTION_STEP, display: narrow ? `${direction}°` : '–', disabled: !narrow,
+            set: (rotation) => patch({ rotation }), settled,
+          },
+        ],
       },
       {
-        id: 'core', type: 'slider', label: t('light.beamCore'), value: core, min: INNER_SLIDER.min, max: beam, step: INNER_SLIDER.step, display: narrow ? `${Math.round(core)}°` : '–', disabled: !narrow,
-        set: (value) => update(withInner(emission, value)), settled,
-      },
-      {
-        id: 'direction', type: 'slider', label: t('light.direction'), value: direction, min: 0, max: 360 - DIRECTION_STEP, step: DIRECTION_STEP, display: narrow ? `${direction}°` : '–', disabled: !narrow,
-        set: (rotation) => patch({ rotation }), settled,
-      },
-      {
-        id: 'intensity', type: 'slider', label: t('light.intensity'), value: emission.intensity, min: 0, max: 2, step: 0.05, display: `${Math.round(emission.intensity * 100)} %`, disabled: false,
+        id: 'intensity', section: 2, type: 'slider', label: t('light.intensity'), value: emission.intensity, min: 0, max: 2, step: 0.05, display: `${Math.round(emission.intensity * 100)} %`, disabled: false,
         set: (value) => update(editEmission(emission, 'intensity', String(value))),
       },
       {
-        id: 'softness', type: 'slider', label: t('light.softness'), value: emission.sourceRadius ?? 1, min: 0, max: 5, step: 0.25, display: surface ? '–' : String(emission.sourceRadius ?? 1), disabled: surface,
+        id: 'softness', section: 2, type: 'slider', label: t('light.softness'), value: emission.sourceRadius ?? 1, min: 0, max: 5, step: 0.25, display: surface ? '–' : String(emission.sourceRadius ?? 1), disabled: surface,
         set: (value) => update(editEmission(emission, 'sourceRadius', String(value))),
       },
       {
-        id: 'flicker', type: 'select', label: t('light.flicker'), value: emission.animation, options: flickers(),
+        id: 'flicker', section: 2, type: 'select', label: t('light.flicker'), value: emission.animation, options: flickers(),
         set: (animation) => update({ ...emission, animation: animation as LightAnimation }),
       },
-      shines,
+      shines(2),
       {
-        id: 'outshines', type: 'toggle', label: t('light.outshines'), value: (emission.priority ?? 0) > 0,
+        id: 'outshines', section: 2, type: 'toggle', label: t('light.outshines'), value: (emission.priority ?? 0) > 0,
         set: (on) => update(withPriority(emission, on ? 1 : 0)),
       },
     ];
