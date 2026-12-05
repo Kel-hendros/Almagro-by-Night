@@ -1,4 +1,9 @@
 import { Matrix, type Application, type Texture } from 'pixi.js';
+import type { ExploredEdit } from '../atlas/lighting/exploredEdits';
+import { ExploredMemory } from '../atlas/pixi/lighting/ExploredMemory';
+import { exploredShapes, type ExploredShapes } from '../atlas/vision/exploredShapes';
+import { LightReaches } from '../atlas/vision/lightReaches';
+import { pointInPolygon } from '../atlas/vision/visibility';
 import type { Viewport } from 'pixi-viewport';
 import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
 import { MIN_SOFTNESS, TINT_TO_WHITE, worldTexel } from '../atlas/lighting/lightingConstants';
@@ -10,7 +15,7 @@ import { requestRender } from '../atlas/pixi/RenderScheduler';
 import { frameTime } from '../atlas/pixi/utils/animationFrames';
 import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
 import type { WallSegment } from '../atlas/types/wallTypes';
-import { computeSight, SightCache, type SightSource } from '../atlas/vision/sight';
+import { computeSight, SightCache, type Sight, type SightSource } from '../atlas/vision/sight';
 import type { MapLight, MapToken, SceneState, SceneStore } from './sceneStore';
 import { toSegment } from './wallSegments';
 
@@ -18,6 +23,8 @@ import { toSegment } from './wallSegments';
 const FLICKER_MARGIN = { share: 0.5 };
 /** Radio de la llama de una luz, en celdas: de ahí sale lo blando del borde de sus sombras. */
 const FLAME_CELLS = 0.2;
+/** Mientras se arrastra un token, lo que ve se graba en la memoria como mucho cada tanto (ms), como en Atlas. */
+const EXPLORED_STAMP_MS = 100;
 
 export interface LightingDeps {
   app: Application;
@@ -32,6 +39,24 @@ export interface LightingDeps {
   seesFor(token: MapToken): boolean;
   /** Quien mira ve el mapa como jugador: lo que sus tokens no ven queda oculto. */
   playerView(): boolean;
+  /** La textura de lo explorado cambió (o dejó de haber). */
+  onExploredTexture(texture: Texture | null, bounds: { width: number; height: number } | null): void;
+  /** Los tokens que quien mira no ve ahora: están en lo que no ve o en lo que solo recuerda. */
+  onHidden(ids: ReadonlySet<string>): void;
+}
+
+/** Si `point` está en lo que los tokens ven ahora mismo (`shapes`: lo que se grabaría en la memoria). */
+function seenNow(point: { x: number; y: number }, shapes: ExploredShapes): boolean {
+  if (shapes.clip && !shapes.clip.some((polygon) => pointInPolygon(point, polygon))) return false;
+  return shapes.polygons.some((polygon) => pointInPolygon(point, polygon));
+}
+
+/** Los tokens donde están ahora: uno que se arrastra, por donde va. */
+function placedTokens(tokens: SceneState['tokens'], held: ReadonlyMap<string, { x: number; y: number }>): MapToken[] {
+  return Object.values(tokens).map((token) => {
+    const at = held.get(token.id);
+    return at ? { ...token, ...at } : token;
+  });
 }
 
 /** `#rrggbb` mezclado hacia el blanco y pasado a lineal, como hace Atlas con cada luz (`vision/lightSources.ts`). */
@@ -64,10 +89,17 @@ function toEngineLight(light: MapLight, cellSize: number): EngineLight {
  * Acá solo se arma lo que el motor pide (paredes, luces y qué ve cada token) a partir del estado
  * de la escena, y se le avisa de la cámara en cada cuadro. El motor dibuja su capa encima del
  * mapa y los tokens: ilumina lo que hay debajo y, para un jugador, tapa lo que sus tokens no ven.
+ *
+ * Lo que los tokens ven se va grabando en la memoria de lo explorado (`ExploredMemory` de Atlas):
+ * lo ya visto queda a la vista, apagado, aunque ningún token lo vea ahora. Los tokens ajenos que
+ * están en lo que solo se recuerda no se le muestran a un jugador.
  */
 export class Lighting {
   private readonly engine: LightingEngine;
   private readonly sightCache = new SightCache();
+  private readonly reaches = new LightReaches();
+  private readonly memory: ExploredMemory;
+  private hidden: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
   /** Tokens que se están arrastrando: ven desde donde van, no desde donde están guardados. */
   private readonly held = new Map<string, { x: number; y: number }>();
@@ -77,6 +109,18 @@ export class Lighting {
 
   constructor(private readonly deps: LightingDeps) {
     this.engine = new LightingEngine(deps.app.renderer);
+    this.memory = new ExploredMemory({
+      renderer: deps.app.renderer,
+      store: deps.store,
+      onTexture: (texture) => {
+        if (texture) this.engine.setExplored(texture);
+        deps.onExploredTexture(texture, deps.bounds());
+      },
+      onTravel: () => undefined,
+      onChange: () => requestRender(deps.app),
+      guard: (work) => work(),
+      stampEveryMs: EXPLORED_STAMP_MS,
+    });
     const { layer } = this.engine;
     layer.onRender = (): void => this.onLayerRender();
     deps.viewport.addChild(layer);
@@ -101,9 +145,30 @@ export class Lighting {
     this.dirty = true;
   }
 
+  /** Edita la memoria a mano: un trazo que revela u olvida, o el mapa entero. Devuelve si cambió algo. */
+  editExplored(edit: ExploredEdit): boolean {
+    return this.deps.store.getState().lighting.enabled && this.memory.edit(edit);
+  }
+
+  /** Olvida todo lo explorado. */
+  resetExplored(): void {
+    if (this.deps.store.getState().lighting.enabled) this.memory.reset();
+  }
+
+  /** Toma una memoria guardada en otra pantalla: la reemplaza (`replace`) o se suma a lo visto acá. */
+  takeExplored(mask: string | null, replace: boolean): void {
+    this.memory.take(mask, replace);
+  }
+
+  /** La escena se cierra: lo explorado que esperaba su turno para guardarse sale ahora. */
+  flushExplored(): void {
+    this.memory.beforeMapUnload();
+  }
+
   destroy(): void {
     this.unsubscribe();
     this.deps.app.ticker.remove(this.tick);
+    this.memory.destroy();
     this.engine.destroy();
   }
 
@@ -113,6 +178,8 @@ export class Lighting {
       this.update();
       requestRender(this.deps.app);
     }
+    // Lo que un arrastre vio y esperaba su turno entra en la memoria.
+    if (this.memory.stampDue(this.held.size > 0 ? performance.now() : undefined)) requestRender(this.deps.app);
     if (!this.engine.layer.visible || !this.engine.busy()) return;
     const camera = cameraBox(this.deps.viewport);
     const view = camera ? grownBox(camera, FLICKER_MARGIN) : undefined;
@@ -124,6 +191,7 @@ export class Lighting {
     const bounds = this.deps.bounds();
     if (!state.lighting.enabled || !bounds || this.engine.failed) {
       this.engine.setEnabled(false);
+      this.hide(new Set());
       return;
     }
     this.engine.setEnabled(true);
@@ -149,6 +217,11 @@ export class Lighting {
     // Un jugador sin token que vea no ve nada mientras la escena tenga alguno; sin ninguno, se ve todo.
     const sight = computeSight(sources, walls, this.sightCache, playerView ? visionTokens.length > 0 : sources.length > 0);
 
+    this.memory.sync(bounds, state.exploredMask);
+    const explored = exploredShapes(sight, { ambient: state.lighting.ambient }, this.reaches.sync(this.lights.list, walls));
+    if (explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
+    this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored) : new Set());
+
     this.engine.update({
       bounds,
       albedo: this.deps.albedo(),
@@ -158,9 +231,20 @@ export class Lighting {
       sightRadius: cellSize * 0.5,
       cellSize,
       ambient: state.lighting.ambient,
-      // Todavía no se guarda lo ya explorado: lo que no se ve ahora, no se muestra.
-      exploredMemory: false,
+      exploredMemory: true,
     });
+  }
+
+  /** Los tokens que un jugador no ve ahora: los ajenos fuera de lo que ven los suyos. */
+  private unseen(tokens: readonly MapToken[], sight: Sight, explored: ExploredShapes | null): Set<string> {
+    if (sight.all) return new Set();
+    return new Set(tokens.filter((token) => !this.deps.seesFor(token) && !(explored && seenNow(token, explored))).map((token) => token.id));
+  }
+
+  private hide(ids: ReadonlySet<string>): void {
+    if (ids.size === this.hidden.size && [...ids].every((id) => this.hidden.has(id))) return;
+    this.hidden = ids;
+    this.deps.onHidden(ids);
   }
 
   /** El motor necesita la cámara del cuadro que se está por dibujar. */

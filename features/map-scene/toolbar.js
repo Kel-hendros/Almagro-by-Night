@@ -68,7 +68,7 @@
       }
       if (row.item) {
         line.type = "button";
-        line.disabled = !row.ready;
+        line.disabled = !row.ready || host.enabled?.(id) === false;
         line.append(icon(row.icon), node("span", "", row.label));
         line.addEventListener("click", () => {
           closeMenu();

@@ -11,8 +11,6 @@
 (function initMapSceneToolbarCatalog(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
 
-  const BRUSH_SIZE = { id: "brushSize", icon: "circle", label: "Tamaño del pincel" };
-
   // Lo que tiene todo dibujo, primero en la barra de cada modo; después, lo propio del modo.
   const DRAW_TOOLS = {
     color: { icon: "palette", label: "Color" },
@@ -40,19 +38,19 @@
     {
       pick: "memoryAction",
       choices: [
-        { value: "reveal", icon: "eye", label: "Revelar", tip: "Marcar una zona como explorada para los jugadores" },
-        { value: "forget", icon: "eraser", label: "Olvidar", tip: "Hacer que los jugadores olviden una zona" },
+        { value: "reveal", icon: "eye", label: "Revelar", tip: "Marcar una zona como explorada para los jugadores", ready: true },
+        { value: "forget", icon: "eraser", label: "Olvidar", tip: "Hacer que los jugadores olviden una zona", ready: true },
       ],
     },
     {
       pick: "memoryShape",
       choices: [
-        { value: "brush", icon: "paintbrush", label: "Pincel" },
-        { value: "lasso", icon: "lasso", label: "Lazo" },
-        { value: "rectangle", icon: "square", label: "Rectángulo" },
+        { value: "brush", icon: "paintbrush", label: "Pincel", ready: true },
+        { value: "lasso", icon: "lasso", label: "Lazo", ready: true },
+        { value: "rectangle", icon: "square", label: "Rectángulo", ready: true },
       ],
     },
-    { actions: [BRUSH_SIZE] },
+    { slider: "memory.brushSize", icon: "circle", label: "Tamaño del pincel", min: 10, max: 200, ready: true },
   ];
 
   ns.toolbarCatalog = {
@@ -219,7 +217,7 @@
             ],
           },
           { sep: true },
-          { item: "lighting.revealAll", icon: "footprints", label: "Marcar todo como explorado" },
+          { item: "lighting.revealAll", icon: "footprints", label: "Marcar todo como explorado", ready: true },
           { item: "lighting.settings", icon: "settings", label: "Ajustes de iluminación…" },
           { sep: true },
           { toggle: "lighting.dynamic", label: "Iluminación dinámica", ready: true },
@@ -233,7 +231,7 @@
             { value: "place-light", icon: "lightbulb", label: "Colocar luces", key: "L", ready: true },
             { value: "light-zone", icon: "sun-moon", label: "Zonas de luz" },
             { value: "level-surface", icon: "arrow-down-to-dot", label: "Aberturas", tip: "Agregá primero una planta a la escena" },
-            { value: "explored-memory", icon: "footprints", label: "Zonas exploradas" },
+            { value: "explored-memory", icon: "footprints", label: "Zonas exploradas", tip: "Lo que los jugadores ya vieron del mapa. Necesita la iluminación dinámica", ready: true },
           ],
           switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar", tip: "Las esquinas de las salas caen en la cuadrícula. Mayús hace lo contrario", ready: true }],
         },

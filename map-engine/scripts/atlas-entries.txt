@@ -53,3 +53,9 @@ fog/fogCells.ts
 fog/fogRooms.ts
 fog/fogRoomCover.ts
 fog/fogConstrain.ts
+
+# Zonas exploradas: la memoria de lo que vieron los tokens y su edición a mano
+pixi/lighting/ExploredMemory.ts
+pixi/lighting/ExploredOverlay.ts
+vision/lightReaches.ts
+vision/exploredShapes.ts

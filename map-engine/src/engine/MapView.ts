@@ -15,6 +15,7 @@ import { WallLayer } from './WallLayer';
 import { getHistoryStore } from '../atlas/stores/history';
 import { FogLayer } from './FogLayer';
 import type { FogChoice } from './FogTool';
+import type { MemoryChoice } from './MemoryTool';
 import type { RoomChoice } from './RoomTool';
 import { SceneTools, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
@@ -147,6 +148,8 @@ export class MapView {
       grid: () => grid,
       seesFor: (token) => !playerView() || canMove(token),
       playerView,
+      onExploredTexture: (texture, bounds) => tools.memory.setTexture(texture, bounds),
+      onHidden: (ids) => tokens.setHidden(ids),
     });
     // La niebla tapa el mapa, sus tokens y sus luces.
     const mapRect = (): { x: number; y: number; width: number; height: number } | null =>
@@ -172,6 +175,7 @@ export class MapView {
       fogLayer: fog,
       playerView,
       onRoomOpen: () => options.onRoomOpen?.(),
+      editExplored: (edit) => lighting.editExplored(edit),
     });
     viewport.addChild(tools.fog.view);
     // La roca oscurecida del modo salas va debajo de las paredes.
@@ -223,6 +227,31 @@ export class MapView {
   /** Qué hace la herramienta de niebla (tapar o destapar), con qué forma y con qué tamaño de pincel. */
   setFogChoice(choice: FogChoice): void {
     this.tools.setFogChoice(choice);
+  }
+
+  /** Qué hace el modo de zonas exploradas (revelar u olvidar), con qué forma y con qué tamaño de pincel. */
+  setMemoryChoice(choice: MemoryChoice): void {
+    this.tools.setMemoryChoice(choice);
+  }
+
+  /** Marca todo el mapa como explorado. Devuelve si cambió algo (hace falta la iluminación prendida). */
+  revealAllExplored(): boolean {
+    return this.lighting.editExplored({ mode: 'reveal', area: 'everything' });
+  }
+
+  /** Hace olvidar todo lo explorado. */
+  resetExplored(): void {
+    this.lighting.resetExplored();
+  }
+
+  /** Toma lo explorado que se guardó desde otra pantalla: lo reemplaza (`replace`) o lo suma a lo visto acá. */
+  takeExplored(mask: string | null, replace: boolean): void {
+    this.lighting.takeExplored(mask, replace);
+  }
+
+  /** Antes de cerrar la escena: lo explorado que todavía no pasó al estado pasa ahora, para que se guarde. */
+  flushExplored(): void {
+    this.lighting.flushExplored();
   }
 
   /** Tapa todo el mapa con niebla. Devuelve si había mapa que tapar. */

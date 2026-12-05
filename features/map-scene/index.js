@@ -27,6 +27,9 @@
     fogRoom: " Clic dentro de una sala cerrada por muros.",
     fogCells: " Arrastrá sobre las casillas.",
     fogSquare: " Con Mayús, un cuadrado.",
+    reveal: "Pintá para marcar esa parte del mapa como ya explorada: los jugadores la ven apagada, como algo que recuerdan.",
+    forget: "Pintá para que los jugadores olviden esa parte del mapa: vuelve a quedar sin explorar.",
+    memoryNeeded: "Las zonas exploradas necesitan la iluminación dinámica: prendela en el menú de Iluminación.",
   };
   const ROOM_OPEN_MESSAGE = "Ahí los muros no cierran ninguna sala.";
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
@@ -41,6 +44,8 @@
   let roomSnap = false;
   /** El radio del pincel de niebla, en píxeles del mapa (el de Atlas al empezar). */
   let fogBrush = 50;
+  /** El radio del pincel de zonas exploradas, en píxeles del mapa (el de Atlas al empezar). */
+  let memoryBrush = 50;
   let toolbar = null;
   /** El narrador mira el mapa como lo ven los jugadores. */
   let playerPreview = false;
@@ -94,6 +99,8 @@
     if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
     if (picked.lightingMode === "rooms") return picked.roomAction === "door" || picked.roomShape !== "bucket" ? "room" : null;
     if (picked.lightingMode === "place-light") return LIGHT_KINDS.includes(picked.lightKind) ? "light" : null;
+    // Como en Atlas: lo explorado se edita a mano solo en una escena iluminada.
+    if (picked.lightingMode === "explored-memory") return lighting()?.enabled ? "memory" : null;
     return null;
   }
 
@@ -104,6 +111,7 @@
     if (LIGHT_KINDS.includes(picked.lightKind)) current.view.setLightKind(picked.lightKind);
     if (tool === "room") current.view.setRoomChoice({ action: picked.roomAction, shape: picked.roomShape, snap: roomSnap });
     if (tool === "fog") current.view.setFogChoice(fogChoice());
+    if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
     current.view.setTool(tool || "move");
     toolbar?.refresh();
     let hint = PENDING_HINT;
@@ -111,12 +119,18 @@
     else if (tool === "fog") {
       const extra = { polygon: TOOL_HINTS.points, room: TOOL_HINTS.fogRoom, cells: TOOL_HINTS.fogCells, rectangle: TOOL_HINTS.fogSquare };
       hint = TOOL_HINTS[picked.fogMode] + (extra[picked.fogShape] || "");
-    } else if (tool) hint = TOOL_HINTS[tool];
+    } else if (tool === "memory") hint = TOOL_HINTS[picked.memoryAction];
+    else if (tool) hint = TOOL_HINTS[tool];
+    else if (picked.tool === "lighting" && picked.lightingMode === "explored-memory") hint = TOOL_HINTS.memoryNeeded;
     el("map-scene-hint").textContent = current.scene?.role === "narrator" ? hint : "";
   }
 
   function fogChoice() {
     return { erase: picked.fogMode === "eraser", shape: picked.fogShape, brushSize: fogBrush };
+  }
+
+  function memoryChoice() {
+    return { mode: picked.memoryAction, shape: picked.memoryShape, brushSize: memoryBrush };
   }
 
   function choose(changes) {
@@ -138,6 +152,7 @@
   function menuValue(id) {
     if (id === "lighting.snap") return roomSnap;
     if (id === "fog.brushSize") return fogBrush;
+    if (id === "memory.brushSize") return memoryBrush;
     const light = lighting();
     if (!light) return null;
     if (id === "lighting.dynamic") return light.enabled;
@@ -153,6 +168,9 @@
     } else if (id === "fog.brushSize") {
       fogBrush = value;
       current?.view.setFogChoice(fogChoice());
+    } else if (id === "memory.brushSize") {
+      memoryBrush = value;
+      current?.view.setMemoryChoice(memoryChoice());
     } else if (id === "lighting.dynamic") changeLighting({ enabled: value });
     else if (id === "lighting.ambient") changeLighting({ ambient: value / 100 });
     else if (id === "lighting.timeOfDay") changeLighting({ ambient: TIMES_OF_DAY[value] });
@@ -162,6 +180,7 @@
     if (id === "move.select") choose({ tool: "move" });
     else if (id === "fog.coverAll") current?.view.coverAllFog();
     else if (id === "fog.deleteAll") current?.view.clearFog();
+    else if (id === "lighting.revealAll") current?.view.revealAllExplored();
     else if (id === "undo") current?.view.undo();
     else if (id === "redo") current?.view.redo();
   }
@@ -171,6 +190,7 @@
     if (id === "undo") return !!history?.undo;
     if (id === "redo") return !!history?.redo;
     if (id === "fog.deleteAll") return !!current?.view.hasFog;
+    if (id === "lighting.revealAll") return !!lighting()?.enabled;
     return true;
   }
 
@@ -406,7 +426,9 @@
     // Otro narrador puede cambiar la iluminación o la grilla desde su pantalla.
     opening.view.store.subscribe((state, previous) => {
       if (current !== opening) return;
-      if (state.lighting !== previous.lighting) toolbar?.refresh();
+      // Prender o apagar la iluminación cambia si las zonas exploradas se pueden editar.
+      if (state.lighting.enabled !== previous.lighting.enabled) applyTool();
+      else if (state.lighting !== previous.lighting) toolbar?.refresh();
       // "Eliminar toda la niebla" solo tiene qué hacer si hay niebla.
       if ((Object.keys(state.fog).length > 0) !== (Object.keys(previous.fog).length > 0)) toolbar?.refresh();
       if (state.grid !== previous.grid) showGrid();

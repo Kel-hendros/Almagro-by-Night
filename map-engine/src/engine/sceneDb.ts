@@ -122,6 +122,11 @@ interface FogRow {
   shape: Record<string, unknown>;
 }
 
+interface ExploredRow {
+  /** La imagen de lo explorado, hecha una dirección `data:`; null cuando no hay nada. */
+  mask: string | null;
+}
+
 interface TokenRow {
   id: string;
   scene_id: string;
@@ -296,7 +301,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
   const store = view.store;
 
-  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult] = await Promise.all([
+  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, exploredResult] = await Promise.all([
     client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
     client.rpc('map_scene_role', { p_scene_id: sceneId }),
     client.from('map_tokens').select('*').eq('scene_id', sceneId),
@@ -304,9 +309,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client.from('map_walls').select('*').eq('scene_id', sceneId),
     client.from('map_lights').select('*').eq('scene_id', sceneId),
     client.from('map_fog').select('*').eq('scene_id', sceneId),
+    client.from('map_explored').select('mask').eq('scene_id', sceneId).maybeSingle(),
   ]);
   const failed = sceneResult.error ?? roleResult.error ?? tokensResult.error ?? sheetsResult.error
-    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error;
+    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? exploredResult.error;
   if (failed) throw failed;
   const sceneRow = sceneResult.data as SceneRow | null;
   const role = roleResult.data as SceneRole | null;
@@ -355,6 +361,14 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     put: (operation) => runUntracked(store, () => store.getState().putFog(operation)),
     remove: (id) => runUntracked(store, () => store.getState().removeFog(id)),
   });
+  /**
+   * Lo explorado según lo guardado. Como en Atlas, la memoria de la escena la lleva la pantalla
+   * del narrador: de ahí se guarda, y las de los jugadores toman la suya.
+   */
+  let savedExplored = (exploredResult.data as ExploredRow | null)?.mask ?? null;
+  /** Cuántas ediciones a mano llevaba lo explorado cuando se guardó: si cambió, puede haber menos que antes. */
+  let savedExploredEdits = store.getState().exploredEdits;
+  let exploredFetch = 0;
   /** La iluminación según lo guardado. */
   let savedLighting = lightingFromRow(sceneRow);
   /** Avisos que faltan llegar de la iluminación guardada desde acá. */
@@ -413,6 +427,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       options.onClosed?.();
       return;
     }
+    // Lo que el narrador guardó de lo explorado mientras no había conexión.
+    void takeExplored(false);
     lightingEchoes = 0;
     applySceneRow(sceneAgain.data as SceneRow);
     loadRows(
@@ -423,8 +439,27 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     );
   };
 
+  /**
+   * Lo explorado se guardó desde otra pantalla: se vuelve a leer y se toma. Con `replace` pasa a
+   * ser lo explorado acá (el narrador olvidó algo a mano); si no, se suma a lo que se vio acá. La
+   * pantalla de un narrador lleva su propia memoria de lo que ven los tokens: solo toma los reemplazos.
+   */
+  async function takeExplored(replace: boolean): Promise<void> {
+    if (role === 'narrator' && !replace) return;
+    const fetch = ++exploredFetch;
+    const { data, error } = await client.from('map_explored').select('mask').eq('scene_id', sceneId).maybeSingle();
+    if (closed || error || fetch !== exploredFetch) return;
+    const mask = (data as ExploredRow | null)?.mask ?? null;
+    if (role === 'narrator') {
+      savedExplored = mask;
+      savedExploredEdits = store.getState().exploredEdits;
+    }
+    view.takeExplored(mask, replace);
+  }
+
   store.getState().setGrid(gridFromRow(sceneRow));
   store.getState().setLighting(savedLighting);
+  store.getState().setExploredMask(savedExplored);
   loadRows(
     (tokensResult.data as TokenRow[] | null) ?? [],
     (wallsResult.data as WallRow[] | null) ?? [],
@@ -452,9 +487,21 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     savedLighting = lighting;
     return null;
   };
+  const saveExplored = async (): Promise<unknown> => {
+    const { exploredMask: mask, exploredEdits: edits } = store.getState();
+    if (mask === savedExplored) return null;
+    const { error } = await client.from('map_explored').upsert({ scene_id: sceneId, mask, updated_at: new Date().toISOString() });
+    if (error) return error;
+    const replace = edits !== savedExploredEdits;
+    savedExplored = mask;
+    savedExploredEdits = edits;
+    // La imagen no viaja por los avisos de las tablas: cada pantalla la vuelve a leer.
+    send('explored', { replace });
+    return null;
+  };
   const save = async (): Promise<void> => {
     saveTimer = undefined;
-    const errors = await Promise.all([walls.flush(), lights.flush(), fog.flush(), saveLighting()]);
+    const errors = await Promise.all([walls.flush(), lights.flush(), fog.flush(), saveLighting(), saveExplored()]);
     const error = errors.find(Boolean);
     if (error && !closed) options.onError?.('No se pudieron guardar los cambios del mapa.', error);
   };
@@ -474,7 +521,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     }, SAVE_INTERVAL_MS);
   };
   const stopSaving = role !== 'narrator' ? null : store.subscribe((state, previous) => {
-    if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting || state.fog !== previous.fog) scheduleSave();
+    if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting
+      || state.fog !== previous.fog || state.exploredMask !== previous.exploredMask) scheduleSave();
   });
 
   // El canal privado comprueba el acceso con la sesión de quien entra.
@@ -495,6 +543,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     })
     // Un jugador no recibe el aviso de una escena que deja de poder ver: el narrador lo dice por acá.
     .on('broadcast', { event: 'scene-status' }, () => { void reload(); })
+    .on('broadcast', { event: 'explored' }, ({ payload }) => { void takeExplored(!!(payload as { replace?: boolean }).replace); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_tokens', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
       const token = tokenFromRow(row as TokenRow);
       saved.set(token.id, { x: token.x, y: token.y });
@@ -627,6 +676,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     },
     async close() {
       // Lo último que se editó puede estar esperando su tanda.
+      if (role === 'narrator') view.flushExplored();
       stopSaving?.();
       if (saveTimer !== undefined) {
         window.clearTimeout(saveTimer);

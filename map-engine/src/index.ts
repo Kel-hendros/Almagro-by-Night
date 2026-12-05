@@ -5,6 +5,7 @@ export { MapView, type MapViewOptions } from './engine/MapView';
 export type { SceneTool } from './engine/SceneTools';
 export type { RoomChoice } from './engine/RoomTool';
 export type { FogChoice } from './engine/FogTool';
+export type { MemoryChoice } from './engine/MemoryTool';
 export type { AlignmentWay, GridAlignment, GridAlignmentState } from './engine/GridAlignment';
 export {
   openScene,

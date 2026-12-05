@@ -89,6 +89,7 @@ export class TokenLayer {
   private readonly portraitLoads = new Set<string>();
   private readonly initialsArts = new Map<string, Texture>();
   private destroyed = false;
+  private hidden: ReadonlySet<string> = new Set();
 
   constructor(private readonly deps: TokenLayerDeps) {
     this.factory = new SpriteFactory(deps.grid);
@@ -125,6 +126,13 @@ export class TokenLayer {
     this.container.eventMode = on ? 'passive' : 'none';
   }
 
+  /** Los tokens de `ids` no se muestran: quien mira no los ve. */
+  setHidden(ids: ReadonlySet<string>): void {
+    this.hidden = ids;
+    for (const [id, view] of this.views) view.root.visible = !ids.has(id);
+    this.deps.requestRender();
+  }
+
   /** Vuelve a leer `canMove` para cada token. */
   refreshPermissions(): void {
     for (const view of this.views.values()) view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';
@@ -155,7 +163,9 @@ export class TokenLayer {
     for (const token of Object.values(tokens)) {
       const view = this.views.get(token.id);
       if (!view) {
-        this.views.set(token.id, this.createView(token, gridSize));
+        const created = this.createView(token, gridSize);
+        created.root.visible = !this.hidden.has(token.id);
+        this.views.set(token.id, created);
         continue;
       }
       const sameLook = view.drawn.name === token.name && view.drawn.size === token.size

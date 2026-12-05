@@ -79,6 +79,18 @@ export interface SceneState {
    * de su `timestamp`. Lo tapado es lo que queda de aplicarlos uno tras otro.
    */
   fog: Record<string, FogOperation>;
+  /**
+   * Lo que los tokens ya vieron (las zonas exploradas), como lo guarda Atlas: la imagen de la
+   * memoria (`ExploredMemory`) hecha una dirección `data:`. Null mientras no se exploró nada.
+   */
+  exploredMask: string | null;
+  /** Cuántas ediciones a mano lleva la memoria: deshacer y rehacer mueven esta cuenta y la memoria la sigue. */
+  exploredEdits: number;
+  /** Lo que la memoria de Atlas lee además: acá hay un solo mapa y nunca está cargando. */
+  mapPath: string | null;
+  isMapLoading: boolean;
+  setExploredMask(mask: string | null, level?: string | null): void;
+  setExploredEdits(count: number): void;
   replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lighting?: SceneLight; fog?: FogOperation[] }): void;
   setGrid(grid: SceneGrid): void;
   setLighting(lighting: SceneLight): void;
@@ -117,7 +129,7 @@ function without<T>(items: Record<string, T>, id: string): Record<string, T> {
  * Lo que deshacer y rehacer recuerdan, entrada por entrada (`UndoDepths` de Atlas): los muros y las
  * luces. Un paso solo toca lo que él cambió, así lo que otro narrador hizo mientras tanto queda.
  */
-const UNDO_DEPTHS = { walls: 1, lights: 1, fog: 1 } as const;
+const UNDO_DEPTHS = { walls: 1, lights: 1, fog: 1, exploredEdits: 0 } as const;
 
 /** Un momento posterior al de todos los trazos de niebla, también los de un reloj adelantado (`timeAfterAll` de Atlas). */
 function timeAfterAll(fog: Record<string, FogOperation>): number {
@@ -147,6 +159,12 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     lights: {},
     lighting: { enabled: false, ambient: 0.1 },
     fog: {},
+    exploredMask: null,
+    exploredEdits: 0,
+    mapPath: 'scene',
+    isMapLoading: false,
+    setExploredMask: (exploredMask) => set((state) => (state.exploredMask === exploredMask ? state : { exploredMask })),
+    setExploredEdits: (exploredEdits) => set({ exploredEdits }),
     setGrid: (next) => set({ grid: next }),
     setLighting: (lighting) => set({ lighting }),
     replaceScene: (scene) => set((state) => ({
