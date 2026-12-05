@@ -142,7 +142,8 @@ export class MapView {
       viewport,
       store,
       preview: walls.preview,
-      snapToGrid: (x, y) => grid.snapToGrid(x, y),
+      // `snapToGrid` de Atlas da la esquina de arriba a la izquierda de la celda; corrido media celda, el cruce más cercano.
+      snapToGrid: (x, y) => grid.snapToGrid(x + grid.gridSize / 2, y + grid.gridSize / 2),
       canEdit: options.canEdit ?? (() => true),
       setTokensInteractive: (on) => tokens.setInteractive(on),
     });
