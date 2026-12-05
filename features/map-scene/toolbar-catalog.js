@@ -234,7 +234,7 @@
             { value: "level-surface", icon: "arrow-down-to-dot", label: "Aberturas", tip: "Agregá primero una planta a la escena" },
             { value: "explored-memory", icon: "footprints", label: "Zonas exploradas", tip: "Lo que los jugadores ya vieron del mapa. Necesita la iluminación dinámica", ready: true },
           ],
-          switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar", tip: "Las esquinas de las salas caen en la cuadrícula. Mayús hace lo contrario", ready: true }],
+          switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar", tip: "En salas, las esquinas caen en la cuadrícula (Mayús hace lo contrario). En muros, se pegan al extremo de un muro cercano (Alt hace lo contrario)", ready: true }],
         },
         bars: {
           rooms: [

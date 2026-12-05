@@ -19,7 +19,8 @@ import type { LightInput, LightSource } from '../atlas/types/lightingTypes';
 import { DEFAULT_TOOL_SWITCHES, type ToolSwitchId } from '../atlas/types/toolSwitches';
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
-import { setContextMenuHost, type ContextMenuEntry } from '../atlas/react/root/ContextMenuContext';
+import { t, type MessageKey } from '../atlas/i18n';
+import { setContextMenuHost, type ContextMenuItem } from '../atlas/react/root/ContextMenuContext';
 import { setNoticeHost } from '../atlas/ui/notice';
 import { timeAfterAll, type MapLight, type SceneGrid, type SceneState, type SceneStore } from './sceneStore';
 import { fromSegment, segmentsOf } from './wallSegments';
@@ -164,7 +165,18 @@ export interface AtlasStore {
 }
 
 /** Una entrada de un menú de Atlas: su texto, su ícono (de Lucide), si borra algo y qué hace. */
-export type MapMenuEntry = ContextMenuEntry;
+export type MapMenuEntry = ContextMenuItem;
+
+/**
+ * Las entradas de los menús de Atlas que cambian algo que la escena todavía no guarda: se sacan
+ * del menú hasta que lo guarde, para no ofrecer lo que se perdería al recargar. Son: el sentido
+ * de un muro, qué bloquea y si es bajo; trabar una puerta y la puerta secreta; y apagar o
+ * configurar una luz.
+ */
+const NOT_KEPT: readonly MessageKey[] = [
+  'wall.direction', 'wall.blocks', 'wall.limited', 'wall.lockDoor', 'wall.unlockDoor', 'wall.placeSecretDoor',
+  'light.configure', 'light.turnOn', 'light.turnOff',
+];
 
 /** Quien usa el motor muestra lo que las piezas de Atlas no dibujan ellas mismas. */
 export interface AtlasHost {
@@ -182,7 +194,11 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     return Object.keys(scene.getState().fog).filter((id) => !before[id]);
   };
   const unhost = setNoticeHost((message) => host.notice(message));
-  const unhostMenus = setContextMenuHost((entries, position, options) => host.menu(entries, position, () => options?.onClose?.()));
+  const unhostMenus = setContextMenuHost((entries, position, options) => {
+    const notKept = new Set(NOT_KEPT.map((key) => t(key)));
+    const kept = entries.filter((entry): entry is MapMenuEntry => entry.type === 'item' && !notKept.has(entry.label));
+    return kept.length > 0 && host.menu(kept, position, () => options?.onClose?.());
+  });
   const wallOf = (id: string): WallSegment | undefined => store.getState().objects.walls[id];
   const lightOf = (id: string): LightSource | undefined => store.getState().objects.lights[id];
 
@@ -266,6 +282,8 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       state.putFog(plain);
       return true;
     },
+    // La escena todavía no guarda puertas trabadas; el menú no lo ofrece (`NOT_KEPT`).
+    setDoorLocked: () => undefined,
     openLightPopover: (lightId) => {
       if (get().lightPopover !== lightId) set({ lightPopover: lightId });
     },

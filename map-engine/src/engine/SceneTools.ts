@@ -3,6 +3,7 @@ import type { Viewport } from 'pixi-viewport';
 import type { FogShape } from '../atlas/fog/fogToolChoices';
 import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { FogOfWarRenderer } from '../atlas/pixi/fog/FogOfWarRenderer';
+import { showDoorMenu, showWallMenu, wallMenuAt, type LightingMenuContext } from '../atlas/pixi/lighting/lightingMenus';
 import { watchClick } from '../atlas/pixi/utils/clickRelease';
 import { isCtrlClick, isSecondaryPress } from '../atlas/pixi/utils/pointerButtons';
 import { DoorIcons } from '../atlas/pixi/lighting/DoorIcons';
@@ -237,6 +238,11 @@ export class SceneTools {
     if (this.deps.atlas.lightPresets().some((preset) => preset.id === kind)) this.deps.atlas.setLightingTool({ lightPreset: kind });
   }
 
+  /** El imán fuera del modo salas: las esquinas de los muros caen en el extremo de un muro cercano (Alt hace lo contrario). */
+  setLightingSnap(on: boolean): void {
+    this.deps.atlas.setToolSwitch('lightingSnap', on);
+  }
+
   /** Qué hace el modo salas y con qué forma. */
   setRoomChoice(choice: RoomChoice): void {
     this.deps.atlas.setRoomTool({ action: choice.action, shape: choice.shape });
@@ -351,23 +357,50 @@ export class SceneTools {
   private stopMenu: (() => void) | null = null;
 
   /**
-   * El clic derecho, como en Atlas (`MAP_POINTER_ROWS` y `viewportPointer`): sobre la niebla, o
-   * sobre lo destapado que se recuerda, abre su menú con la herramienta de mover y con la de
-   * niebla, solo en la vista del narrador. Arrastrar con ese botón mueve el mapa, así que el menú
-   * espera a que se suelte en el lugar; un Ctrl+clic de Mac no arrastra, y lo abre ya.
+   * El clic derecho, como en Atlas (`MAP_POINTER_ROWS` y `viewportPointer`), solo en la vista del narrador:
+   *
+   * - Con la herramienta de iluminación es siempre el del menú de muros: sobre un muro o su
+   *   extremo, sobre una luz, o en cualquier lado con muros seleccionados (ahí se pone una puerta
+   *   en un muro ya hecho). No con una forma de sala en curso ni con las zonas exploradas.
+   * - Con las otras: sobre el ícono de una puerta, su menú; sobre la niebla o lo destapado que se
+   *   recuerda, el de la niebla, con la herramienta de mover y con la de niebla.
+   *
+   * Arrastrar con ese botón mueve el mapa, así que el menú espera a que se suelte en el lugar; un
+   * Ctrl+clic de Mac no arrastra, y lo abre ya.
    */
   private readonly onMenuPress = (event: FederatedPointerEvent): void => {
     if (!isSecondaryPress(event)) return;
     this.stopMenu?.();
     this.stopMenu = null;
-    if ((this.current !== 'move' && this.current !== 'fog') || this.deps.playerView() || !this.deps.canEdit()) return;
+    if (this.deps.playerView() || !this.deps.canEdit()) return;
     const at = this.world(event);
-    const menu = this.fog.menuPointer();
-    if (!menu.menuAt(at.x, at.y)) return;
-    const open = (up: FederatedPointerEvent): void => menu.openMenu(at.x, at.y, up.clientX, up.clientY);
+    const open = this.menuAt(at);
+    if (!open) return;
     if (isCtrlClick(event)) open(event);
     else this.stopMenu = watchClick(this.deps.viewport, event, open);
   };
+
+  /** El menú que abre un clic derecho en el punto, o ninguno. */
+  private menuAt(at: Point): ((up: FederatedPointerEvent) => void) | null {
+    const { store } = this.deps.atlas;
+    if (store.getState().activeTool === 'wall') {
+      const shown = this.editor.shown && (this.editsWalls || this.roomsAtRest);
+      const context: LightingMenuContext = {
+        store,
+        walls: this.editor.walls,
+        doors: this.editor.doors,
+        wallRenderer: this.editor.renderer,
+        lightAt: (x, y) => this.lightMarkers.hitTest(x, y),
+      };
+      if (!shown || !wallMenuAt(context, at.x, at.y)) return null;
+      return (up) => showWallMenu(context, at.x, at.y, up.clientX, up.clientY);
+    }
+    const doorId = this.doors.gmHitTest(at.x, at.y);
+    if (doorId) return (up) => showDoorMenu(store, doorId, up.clientX, up.clientY);
+    const fog = this.fog.menuPointer();
+    if ((this.current !== 'move' && this.current !== 'fog') || !fog.menuAt(at.x, at.y)) return null;
+    return (up) => fog.openMenu(at.x, at.y, up.clientX, up.clientY);
+  }
 
   private readonly onDown = (event: FederatedPointerEvent): void => {
     // La regla y la niebla escuchan el puntero ellas mismas, como en Atlas.

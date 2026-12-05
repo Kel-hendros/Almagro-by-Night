@@ -229,7 +229,12 @@ export class MapView {
     this.tools.setLightKind(kind);
   }
 
-  /** Qué hace el modo salas (excavar, rellenar, puerta), con qué forma y si se ajusta a la cuadrícula. */
+  /** El imán de la herramienta de iluminación fuera del modo salas: las esquinas de los muros caen en el extremo de un muro cercano (Alt hace lo contrario). */
+  setLightingSnap(on: boolean): void {
+    this.tools.setLightingSnap(on);
+  }
+
+  /** Qué hace el modo salas y con qué forma; `snap` es su imán: las esquinas caen en la cuadrícula (Mayús hace lo contrario). */
   setRoomChoice(choice: RoomChoice): void {
     this.tools.setRoomChoice(choice);
   }

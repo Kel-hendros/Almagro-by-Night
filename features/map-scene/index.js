@@ -43,6 +43,8 @@
   const picked = {};
   /** "Ajustar" del modo salas: las esquinas caen en la cuadrícula. */
   let roomSnap = false;
+  // El imán fuera del modo salas (muros): prendido de entrada, como en Atlas.
+  let lightingSnap = true;
   /** El radio del pincel de niebla, en píxeles del mapa (el de Atlas al empezar). */
   let fogBrush = 50;
   /** El radio del pincel de zonas exploradas, en píxeles del mapa (el de Atlas al empezar). */
@@ -163,6 +165,7 @@
     const tool = engineTool();
     if (LIGHT_KINDS.includes(picked.lightKind)) current.view.setLightKind(picked.lightKind);
     if (tool === "room") current.view.setRoomChoice({ action: picked.roomAction, shape: picked.roomShape, snap: roomSnap });
+    current.view.setLightingSnap(lightingSnap);
     if (tool === "fog") current.view.setFogChoice(fogChoice());
     if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
     if (tool === "measure") current.view.setMeasureMode(picked.measureMode);
@@ -205,7 +208,7 @@
 
   /** El valor de una fila de los menús de la barra. */
   function menuValue(id) {
-    if (id === "lighting.snap") return roomSnap;
+    if (id === "lighting.snap") return picked.lightingMode === "rooms" ? roomSnap : lightingSnap;
     if (id === "fog.brushSize") return fogBrush;
     if (id === "memory.brushSize") return memoryBrush;
     const light = lighting();
@@ -218,7 +221,9 @@
 
   function changeMenu(id, value) {
     if (id === "lighting.snap") {
-      roomSnap = !!value;
+      // Como en Atlas, el imán es otro en el modo salas (la cuadrícula) que en los demás (los extremos de los muros).
+      if (picked.lightingMode === "rooms") roomSnap = !!value;
+      else lightingSnap = !!value;
       applyTool();
     } else if (id === "fog.brushSize") {
       fogBrush = value;

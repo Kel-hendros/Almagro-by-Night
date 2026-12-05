@@ -6,16 +6,29 @@
 //
 // Se edita en `map-engine/atlas-shims/`; `scripts/lift_atlas.py` lo copia a `src/atlas/`.
 
-/** Una entrada de un menú de Atlas: lo que usan las piezas que se traen (de `AtlasContextMenu`). */
-export interface ContextMenuEntry {
+/** Algo que se elige en un menú de Atlas. */
+export interface ContextMenuItem {
   type: 'item';
   label: string;
   /** El nombre de un ícono de Lucide. */
   icon?: string;
   /** Borra algo: se muestra distinta. */
   destructive?: boolean;
+  /** Es la opción que está en uso. */
+  checked?: boolean;
   onClick: () => void;
 }
+
+/** Un grupo de opciones bajo un nombre. */
+export interface ContextMenuSubmenu {
+  type: 'submenu';
+  label: string;
+  icon?: string;
+  children: ContextMenuEntry[];
+}
+
+/** Una entrada de un menú de Atlas: lo que usan las piezas que se traen (de `AtlasContextMenu`). */
+export type ContextMenuEntry = ContextMenuItem | ContextMenuSubmenu;
 
 export interface GlobalContextMenuOptions {
   /** Se llama cuando el menú se cierra, como sea que se cierre. */

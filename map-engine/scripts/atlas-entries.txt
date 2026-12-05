@@ -80,6 +80,7 @@ pixi/lighting/followLightingTool.ts
 lighting/lightPresetChoice.ts
 pixi/fog/FogOfWarRenderer.ts
 pixi/utils/clickRelease.ts
+pixi/lighting/lightingMenus.ts
 
 # Los textos de Atlas en castellano (los avisos y menús de sus piezas)
 i18n/locales/es/index.ts

@@ -42,6 +42,7 @@ interface ShownActions {
   removeObjects(ids: readonly string[]): void;
   editWalls(remove: readonly string[], add: readonly WallInput[]): string[];
   toggleDoor(id: string): void;
+  setDoorLocked(id: string, locked: boolean): void;
   openLightPopover(lightId: string): void;
   closeLightPopover(): void;
 }
