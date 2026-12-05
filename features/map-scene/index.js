@@ -6,15 +6,31 @@
   const ENGINE_SRC = "map-engine/dist/abn-map-engine.js";
   const TOKEN_COLORS = [0x8e2b3a, 0x2f5d8a, 0x6b4a8c, 0x4d6b3c, 0x9a6a1f, 0x3c7a78, 0x7a3c5f];
 
-  const TOOL_KEYS = { v: "move", w: "wall", d: "door", l: "light", e: "erase", escape: "move" };
+  // Lo que elige cada tecla en la barra.
+  const TOOL_KEYS = {
+    v: { tool: "move" },
+    w: { tool: "lighting", lightingMode: "draw", wallDraw: "point" },
+    d: { tool: "lighting", lightingMode: "rooms", roomAction: "door" },
+    l: { tool: "lighting", lightingMode: "place-light" },
+    e: { tool: "lighting", lightingMode: "erase" },
+    escape: { tool: "move" },
+  };
   const TOOL_HINTS = {
     move: "Arrastrá un token para moverlo. Clic en una puerta para abrirla o cerrarla.",
-    wall: "Clic pone una esquina y el siguiente la pared; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Se pega a extremos de otras paredes; con Alt, libre.",
-    door: "Pasá el puntero por una pared y hacé clic: la puerta, de una celda, queda ahí y parte la pared.",
-    light: "Clic para poner una luz. Arrastrá una luz para moverla.",
-    erase: "Clic sobre una pared o una luz para borrarla.",
+    wall: "Clic pone una esquina y el siguiente el muro; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Se pega a extremos de otros muros; con Alt, libre.",
+    door: "Pasá el puntero por un muro y hacé clic: la puerta, de una casilla, queda ahí y parte el muro.",
+    light: "Clic para poner la luz elegida. Arrastrá una luz para moverla.",
+    erase: "Clic sobre un muro o una luz para borrarlo.",
   };
+  const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
+  /** Los tipos de luz que el motor ya sabe poner. */
+  const LIGHT_KINDS = ["candle", "torch", "lantern", "magical"];
+  // La luz ambiental de cada hora del día, como en Atlas (lighting/timesOfDay.ts).
+  const TIMES_OF_DAY = { day: 1, dusk: 0.5, night: 0.15, dark: 0 };
 
+  /** Lo elegido en la barra: la herramienta y, de cada una, su modo y sus opciones. */
+  const picked = {};
+  let toolbar = null;
   /** El narrador mira el mapa como lo ven los jugadores. */
   let playerPreview = false;
   let keysBound = false;
@@ -56,26 +72,74 @@
     el("map-scene-empty").classList.remove("hidden");
     el("map-scene-canvas").classList.add("hidden");
     el("map-scene-status").classList.add("hidden");
-    el("map-scene-toolbar").classList.add("hidden");
+    showBars(false);
   }
 
-  function showTool(tool) {
-    document.querySelectorAll("[data-map-tool]").forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.mapTool === tool));
-    });
-    el("map-scene-hint").textContent = TOOL_HINTS[tool] || "";
+  /** La herramienta del motor que corresponde a lo elegido en la barra; null si esa función todavía no está conectada. */
+  function engineTool() {
+    if (picked.tool === "move") return "move";
+    if (picked.tool !== "lighting") return null;
+    if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
+    if (picked.lightingMode === "rooms") return picked.roomAction === "door" ? "door" : null;
+    if (picked.lightingMode === "place-light") return LIGHT_KINDS.includes(picked.lightKind) ? "light" : null;
+    if (picked.lightingMode === "erase") return "erase";
+    return null;
   }
 
-  function chooseTool(tool) {
+  /** Pasa al motor lo elegido en la barra y la muestra. */
+  function applyTool() {
+    if (!current) return;
+    const tool = engineTool();
+    if (LIGHT_KINDS.includes(picked.lightKind)) current.view.setLightKind(picked.lightKind);
+    current.view.setTool(tool || "move");
+    toolbar?.refresh();
+    el("map-scene-hint").textContent = current.scene?.role === "narrator" ? (tool ? TOOL_HINTS[tool] : PENDING_HINT) : "";
+  }
+
+  function choose(changes) {
     if (!current?.scene || current.scene.role !== "narrator") return;
-    current.view.setTool(tool);
-    showTool(current.view.tool);
+    Object.assign(picked, changes);
+    applyTool();
   }
 
-  function showLighting() {
-    const { lighting } = current.view.store.getState();
-    el("map-scene-lighting").checked = lighting.enabled;
-    el("map-scene-ambient").value = String(lighting.ambient);
+  function resetTools() {
+    Object.assign(picked, ns.toolbarCatalog.defaults);
+    applyTool();
+  }
+
+  function lighting() {
+    return current?.view.store.getState().lighting;
+  }
+
+  /** El valor de una fila de los menús de la barra. */
+  function menuValue(id) {
+    const light = lighting();
+    if (!light) return null;
+    if (id === "lighting.dynamic") return light.enabled;
+    if (id === "lighting.ambient") return Math.round(light.ambient * 100);
+    if (id === "lighting.timeOfDay") return Object.keys(TIMES_OF_DAY).find((time) => TIMES_OF_DAY[time] === light.ambient) ?? null;
+    return null;
+  }
+
+  function changeMenu(id, value) {
+    if (id === "lighting.dynamic") changeLighting({ enabled: value });
+    else if (id === "lighting.ambient") changeLighting({ ambient: value / 100 });
+    else if (id === "lighting.timeOfDay") changeLighting({ ambient: TIMES_OF_DAY[value] });
+  }
+
+  function menuAction(id) {
+    if (id === "move.select") choose({ tool: "move" });
+  }
+
+  function showBars(on) {
+    el("map-scene-toolbar").classList.toggle("hidden", !on);
+    if (on) toolbar?.refresh();
+    else el("map-scene-subbar").classList.add("hidden");
+  }
+
+  function closeSceneMenu() {
+    el("map-scene-scene-menu")?.classList.add("hidden");
+    el("map-scene-scene-button")?.setAttribute("aria-expanded", "false");
   }
 
   function showGrid() {
@@ -118,8 +182,9 @@
       setMessage("Primero subí una imagen de fondo: la grilla se alinea sobre ella.");
       return;
     }
-    showTool("move");
-    el("map-scene-toolbar").classList.add("hidden");
+    closeSceneMenu();
+    choose({ tool: "move" });
+    showBars(false);
     el("map-scene-align").classList.remove("hidden");
     alignment = current.view.startGridAlignment(showAlignment);
   }
@@ -130,8 +195,8 @@
     current?.view.endGridAlignment();
     el("map-scene-align")?.classList.add("hidden");
     if (current?.scene?.role === "narrator") {
-      el("map-scene-toolbar").classList.remove("hidden");
-      showTool(current.view.tool);
+      showBars(true);
+      applyTool();
     }
     return true;
   }
@@ -200,8 +265,7 @@
     }
     // Escape primero deja lo que se estaba trazando; sin nada a medio hacer, vuelve a mover.
     if (key === "escape" && current.view.cancelTool()) return;
-    const tool = TOOL_KEYS[key];
-    if (tool) chooseTool(tool);
+    if (TOOL_KEYS[key]) choose(TOOL_KEYS[key]);
   }
 
   function sceneIdFromHash() {
@@ -278,17 +342,15 @@
     const status = el("map-scene-status");
     status.value = opening.scene.scene.status;
     status.classList.toggle("hidden", opening.scene.role !== "narrator");
-    el("map-scene-toolbar").classList.toggle("hidden", opening.scene.role !== "narrator");
     playerPreview = false;
     el("map-scene-player-view").setAttribute("aria-pressed", "false");
-    showTool("move");
-    if (opening.scene.role !== "narrator") el("map-scene-hint").textContent = "";
-    showLighting();
+    resetTools();
+    showBars(opening.scene.role === "narrator");
     showGrid();
     // Otro narrador puede cambiar la iluminación o la grilla desde su pantalla.
     opening.view.store.subscribe((state, previous) => {
       if (current !== opening) return;
-      if (state.lighting !== previous.lighting) showLighting();
+      if (state.lighting !== previous.lighting) toolbar?.refresh();
       if (state.grid !== previous.grid) showGrid();
     });
     setMessage(opening.scene.role === "narrator" ? "Sos el narrador de esta escena." : "Podés mover tu personaje.");
@@ -399,17 +461,30 @@
       void addNpc(name);
     });
     el("map-scene-add-characters").addEventListener("click", () => void addChronicleCharacters(chronicleId));
-    document.querySelectorAll("[data-map-tool]").forEach((button) => {
-      button.addEventListener("click", () => chooseTool(button.dataset.mapTool));
+    toolbar?.destroy();
+    Object.assign(picked, ns.toolbarCatalog.defaults);
+    toolbar = ns.createToolbar({
+      main: el("map-scene-tools"),
+      sub: el("map-scene-subbar"),
+      state: picked,
+      choose: (key, value) => choose({ [key]: value }),
+      act: menuAction,
+      value: menuValue,
+      change: changeMenu,
     });
-    el("map-scene-lighting").addEventListener("change", (event) => changeLighting({ enabled: event.target.checked }));
-    el("map-scene-ambient").addEventListener("input", (event) => changeLighting({ ambient: Number(event.target.value) }));
+    el("map-scene-scene-button").addEventListener("click", (event) => {
+      const open = el("map-scene-scene-menu").classList.toggle("hidden") === false;
+      event.currentTarget.setAttribute("aria-expanded", String(open));
+    });
     el("map-scene-align-button").addEventListener("click", openAlignment);
     el("map-scene-align-find").addEventListener("click", () => alignment?.find());
     el("map-scene-align-measure").addEventListener("click", () => alignment?.measure());
     el("map-scene-align-apply").addEventListener("click", () => void applyAlignment());
     el("map-scene-align-cancel").addEventListener("click", closeAlignment);
-    el("map-scene-background-button").addEventListener("click", () => el("map-scene-background-file").click());
+    el("map-scene-background-button").addEventListener("click", () => {
+      closeSceneMenu();
+      el("map-scene-background-file").click();
+    });
     el("map-scene-background-file").addEventListener("change", (event) => {
       const file = event.target.files?.[0];
       event.target.value = "";
@@ -427,6 +502,9 @@
     if (!keysBound) {
       keysBound = true;
       document.addEventListener("keydown", onKey);
+      document.addEventListener("click", (event) => {
+        if (!event.target.closest?.("#map-scene-scene-menu, #map-scene-scene-button")) closeSceneMenu();
+      });
     }
   }
 
@@ -479,6 +557,8 @@
 
   ns.destroy = async function destroy() {
     generation++;
+    toolbar?.destroy();
+    toolbar = null;
     await closeCurrent();
   };
 })(window);

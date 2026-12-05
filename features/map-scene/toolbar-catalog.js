@@ -1,0 +1,315 @@
+// La barra de herramientas del mapa: qué botones tiene, en qué orden y con qué sub botones.
+//
+// Es la organización de la barra de Atlas VTT (toolbar/toolbarCatalog.ts y
+// packages/components/toolbar/*ToolChoices.ts), con sus nombres en español
+// (i18n/locales/es). Acá no hay comportamiento: cada botón dice si su función ya está
+// conectada al motor (`ready`) y la pantalla (index.js) decide qué hace.
+//
+// Una barra es una lista de grupos. Un grupo es una elección entre varias (`pick` nombra qué
+// se elige, `choices` las opciones) o una fila de acciones sueltas (`actions`).
+(function initMapSceneToolbarCatalog(global) {
+  const ns = (global.ABNMapScene = global.ABNMapScene || {});
+
+  const BRUSH_SIZE = { id: "brushSize", icon: "circle", label: "Tamaño del pincel" };
+
+  // Lo que tiene todo dibujo, primero en la barra de cada modo; después, lo propio del modo.
+  const DRAW_TOOLS = {
+    color: { icon: "palette", label: "Color" },
+    size: { icon: "circle", label: "Tamaño" },
+    players: { icon: "eye", label: "Los jugadores lo ven" },
+    layer: { icon: "layers", label: "Bajo los tokens", tip: "Dibujado en el suelo: bajo la cuadrícula y los tokens" },
+    seeThrough: { icon: "waves", label: "Translúcido" },
+    dash: { icon: "minus", label: "Línea" },
+    ends: { icon: "navigation", label: "Extremos" },
+    curved: { icon: "spline", label: "Curva" },
+    fill: { icon: "paint-bucket", label: "Relleno" },
+    font: { icon: "type", label: "Fuente" },
+    look: { icon: "sliders-horizontal", label: "Aspecto" },
+    icon: { icon: "stamp", label: "Símbolo" },
+    cellsLayer: { icon: "layers", label: "Bajo los tokens" },
+    cellsFill: { icon: "grid", label: "Rellenar" },
+    cellsUnfill: { icon: "eraser", label: "Vaciar", tip: "Vacía casillas de cualquier color" },
+    eraseWhole: { icon: "shapes", label: "Dibujos enteros", tip: "Quita cada dibujo que toca" },
+    clear: { icon: "trash-2", label: "Borrar" },
+  };
+  const COMMON_DRAW = ["color", "size", "players", "layer"];
+  const drawBar = (...groups) => groups.map((ids) => ({ actions: ids.map((id) => ({ id: `draw.${id}`, ...DRAW_TOOLS[id] })) }));
+
+  const MEMORY_BAR = [
+    {
+      pick: "memoryAction",
+      choices: [
+        { value: "reveal", icon: "eye", label: "Revelar", tip: "Marcar una zona como explorada para los jugadores" },
+        { value: "forget", icon: "eraser", label: "Olvidar", tip: "Hacer que los jugadores olviden una zona" },
+      ],
+    },
+    {
+      pick: "memoryShape",
+      choices: [
+        { value: "brush", icon: "paintbrush", label: "Pincel" },
+        { value: "lasso", icon: "lasso", label: "Lazo" },
+        { value: "rectangle", icon: "square", label: "Rectángulo" },
+      ],
+    },
+    { actions: [BRUSH_SIZE] },
+  ];
+
+  ns.toolbarCatalog = {
+    /** Lo elegido al abrir una escena. */
+    defaults: {
+      tool: "move",
+      fogMode: "fog",
+      fogShape: "brush",
+      drawMode: "pen",
+      measureMode: "ruler",
+      lightingMode: "draw",
+      wallDraw: "point",
+      roomAction: "carve",
+      roomShape: "rectangle",
+      lightKind: "torch",
+      memoryAction: "reveal",
+      memoryShape: "brush",
+    },
+
+    tools: [
+      {
+        id: "move",
+        icon: "mouse-pointer-2",
+        label: "Mover/seleccionar",
+        key: "V",
+        ready: true,
+        menuLabel: "Opciones de la herramienta de mover",
+        menu: [
+          { item: "move.select", icon: "mouse-pointer-2", label: "Mover/seleccionar", ready: true },
+          { item: "move.laser", icon: "pointer", label: "Puntero láser" },
+          { sep: true },
+          { toggle: "move.lasso", label: "Selección con lazo" },
+          { toggle: "move.selectMore", label: "Seleccionar más" },
+          { toggle: "move.snap", label: "Ajustar" },
+          { sep: true },
+          { item: "move.selectAll", icon: "box-select", label: "Seleccionar todo" },
+        ],
+      },
+      {
+        id: "fog",
+        icon: "cloud",
+        label: "Herramienta de niebla",
+        modes: {
+          label: "Niebla",
+          pick: "fogMode",
+          choices: [
+            { value: "fog", icon: "cloud", label: "Niebla", tip: "Mantené Alt para borrar" },
+            { value: "eraser", icon: "eraser", label: "Borrador", tip: "Mantené Alt para añadir niebla en su lugar" },
+          ],
+        },
+        bar: [
+          {
+            pick: "fogShape",
+            choices: [
+              { value: "brush", icon: "paintbrush", label: "Pincel" },
+              { value: "rectangle", icon: "square", label: "Rectángulo", tip: "Mantené Shift para un cuadrado" },
+              { value: "polygon", icon: "shapes", label: "Polígono", tip: "Hacé clic en las esquinas. Enter lo cierra" },
+              { value: "lasso", icon: "lasso", label: "Lazo" },
+              { value: "cells", icon: "grid", label: "Casillas", tip: "Arrastrá sobre las casillas de la cuadrícula" },
+              { value: "room", icon: "door-open", label: "Sala", tip: "Hacé clic dentro de los muros para rellenar la sala" },
+            ],
+          },
+          { actions: [BRUSH_SIZE] },
+          {
+            actions: [
+              { id: "fog.coverAll", icon: "paint-bucket", label: "Cubrir todo", tip: "Oculta todo el mapa" },
+              { id: "fog.deleteAll", icon: "cloud-off", label: "Eliminar toda la niebla", tip: "Quita toda la niebla de este mapa" },
+              { id: "fog.more", icon: "more-horizontal", label: "Más", tip: "Opacidad, ajustar, restringir, ocultar todas las salas" },
+            ],
+          },
+        ],
+      },
+      {
+        id: "draw",
+        icon: "pencil",
+        label: "Dibujar",
+        modes: {
+          label: "Modos de dibujo",
+          pick: "drawMode",
+          choices: [
+            { value: "pen", icon: "pencil", label: "Lápiz" },
+            { value: "line", icon: "minus", label: "Línea", tip: "Arrastrá para una línea, o haz clic punto a punto" },
+            { value: "rectangle", icon: "square", label: "Rectángulo" },
+            { value: "ellipse", icon: "circle", label: "Elipse" },
+            { value: "text", icon: "type", label: "Texto", tip: "Hacé clic y escribe, o arrastrá para fijar un ancho" },
+            { value: "stamp", icon: "stamp", label: "Sello" },
+            { value: "cells", icon: "paint-bucket", label: "Casillas", tip: "Arrastrá para colorear las casillas de la cuadrícula" },
+            { value: "eraser", icon: "eraser", label: "Borrador" },
+          ],
+        },
+        bars: {
+          pen: drawBar(COMMON_DRAW, ["seeThrough"]),
+          line: drawBar(COMMON_DRAW, ["dash", "ends", "curved", "fill", "seeThrough"]),
+          rectangle: drawBar(COMMON_DRAW, ["dash", "fill"]),
+          ellipse: drawBar(COMMON_DRAW, ["dash", "fill"]),
+          text: drawBar(COMMON_DRAW, ["font", "look"]),
+          stamp: drawBar(COMMON_DRAW, ["icon"]),
+          cells: drawBar(["color", "players", "cellsLayer"], ["cellsFill", "cellsUnfill"]),
+          eraser: drawBar(["size"], ["eraseWhole"], ["clear"]),
+        },
+      },
+      {
+        id: "measure",
+        icon: "ruler",
+        label: "Regla",
+        menuLabel: "Opciones de la herramienta de medición",
+        menu: [{ item: "measure.rules", icon: "settings", label: "Reglas de medición…" }],
+        modes: {
+          label: "Modos de medición",
+          pick: "measureMode",
+          choices: [
+            { value: "ruler", icon: "ruler", label: "Regla" },
+            { value: "circle", icon: "circle", label: "Círculo" },
+            { value: "cone", icon: "triangle", label: "Cono" },
+            { value: "square", icon: "square", label: "Cuadrado" },
+            { value: "line", icon: "minus", label: "Línea" },
+            { value: "ranges", icon: "target", label: "Alcances" },
+          ],
+        },
+        bar: [
+          {
+            actions: [
+              { id: "measure.keep", icon: "pin", label: "Conservar", tip: "Las mediciones se quedan en el mapa" },
+              { id: "measure.players", icon: "eye", label: "Visible para jugadores" },
+              { id: "measure.clear", icon: "trash-2", label: "Borrar", tip: "Quita lo que se conserva en este mapa" },
+              { id: "measure.look", icon: "palette", label: "Aspecto" },
+            ],
+          },
+        ],
+      },
+      {
+        id: "lighting",
+        icon: "lightbulb",
+        label: "Iluminación",
+        ready: true,
+        menuLabel: "Opciones de iluminación",
+        menu: [
+          { heading: "Hora del día" },
+          {
+            segmented: "lighting.timeOfDay",
+            ready: true,
+            options: [
+              { value: "day", label: "Día" },
+              { value: "dusk", label: "Anochecer" },
+              { value: "night", label: "Noche" },
+              { value: "dark", label: "Oscuridad total" },
+            ],
+          },
+          { slider: "lighting.ambient", label: "Luz ambiental", min: 0, max: 100, unit: "%", ready: true },
+          { item: "lighting.ambientColour", icon: "palette", label: "Color ambiental" },
+          { sep: true },
+          { heading: "Clima" },
+          {
+            segmented: "lighting.weather",
+            options: [
+              { value: "none", label: "Despejado" },
+              { value: "snow", label: "Nieve" },
+              { value: "rain", label: "Lluvia" },
+              { value: "embers", label: "Brasas" },
+              { value: "sand", label: "Tormenta de arena" },
+              { value: "clouds", label: "Nubes" },
+              { value: "mist", label: "Niebla" },
+            ],
+          },
+          { sep: true },
+          { item: "lighting.revealAll", icon: "footprints", label: "Marcar todo como explorado" },
+          { item: "lighting.settings", icon: "settings", label: "Ajustes de iluminación…" },
+          { sep: true },
+          { toggle: "lighting.dynamic", label: "Iluminación dinámica", ready: true },
+        ],
+        modes: {
+          label: "Modos de iluminación",
+          pick: "lightingMode",
+          choices: [
+            { value: "rooms", icon: "home", label: "Dibujar salas", ready: true },
+            { value: "draw", icon: "minus", label: "Dibujar muros", key: "W", ready: true },
+            { value: "place-light", icon: "lightbulb", label: "Colocar luces", key: "L", ready: true },
+            { value: "light-zone", icon: "sun-moon", label: "Zonas de luz" },
+            { value: "level-surface", icon: "arrow-down-to-dot", label: "Aberturas", tip: "Agregá primero una planta a la escena" },
+            { value: "explored-memory", icon: "footprints", label: "Zonas exploradas" },
+            // No está en Atlas, que borra seleccionando y con Suprimir: queda hasta tener la selección.
+            { value: "erase", icon: "eraser", label: "Borrar un muro o una luz", key: "E", ready: true },
+          ],
+          switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar" }],
+        },
+        bars: {
+          rooms: [
+            {
+              pick: "roomAction",
+              choices: [
+                { value: "carve", icon: "hammer", label: "Excavar" },
+                { value: "fill", icon: "paint-bucket", label: "Rellenar" },
+                { value: "door", icon: "door-open", label: "Puerta", key: "D", ready: true },
+              ],
+            },
+            {
+              pick: "roomShape",
+              choices: [
+                { value: "rectangle", icon: "square", label: "Rectángulo" },
+                { value: "polygon", icon: "pen-tool", label: "Puntos" },
+                { value: "lasso", icon: "lasso", label: "Lazo" },
+                { value: "brush", icon: "paintbrush", label: "Pincel" },
+                { value: "bucket", icon: "wand-2", label: "Cubo", tip: "Hacé clic o arrastrá dentro de una sala para excavar su suelo hasta los muros dibujados" },
+              ],
+            },
+            { actions: [{ id: "rooms.more", icon: "more-horizontal", label: "Más", tip: "Tamaño del pincel, radio del cubo, sensibilidad de bordes, estabilización" }] },
+          ],
+          draw: [
+            {
+              pick: "wallDraw",
+              choices: [
+                { value: "point", icon: "mouse-pointer-2", label: "Punto a punto", ready: true },
+                { value: "freeform", icon: "pencil", label: "A mano alzada" },
+              ],
+            },
+          ],
+          "place-light": [
+            {
+              pick: "lightKind",
+              text: true,
+              choices: [
+                { value: "candle", icon: "flame", label: "Vela", ready: true },
+                { value: "torch", icon: "flame", label: "Antorcha", ready: true },
+                { value: "lantern", icon: "lamp", label: "Linterna", ready: true },
+                { value: "magical", icon: "sparkles", label: "Luz mágica", ready: true },
+                { value: "darkness", icon: "moon", label: "Oscuridad" },
+                { value: "custom", icon: "lightbulb", label: "Personalizada" },
+              ],
+            },
+          ],
+          "light-zone": [],
+          "level-surface": [],
+          "explored-memory": MEMORY_BAR,
+          erase: [],
+        },
+      },
+      {
+        id: "pin",
+        icon: "map-pin",
+        label: "Herramienta de chincheta de nota",
+        menuLabel: "Opciones de chincheta",
+        menu: [
+          { item: "pin.note", icon: "map-pin", label: "Herramienta de chincheta de nota" },
+          { item: "pin.stairs", icon: "milestone", label: "Escaleras" },
+          { sep: true },
+          { toggle: "pin.snap", label: "Ajustar" },
+        ],
+      },
+      { id: "dice", icon: "dices", label: "Bandeja de dados" },
+      { id: "loot", icon: "table-2", label: "Tablas aleatorias" },
+      { id: "assets", icon: "folder-open", label: "Gestor de recursos" },
+      { id: "palette", icon: "command", label: "Paleta de comandos" },
+    ],
+
+    side: [
+      { id: "undo", icon: "undo-2", label: "Deshacer" },
+      { id: "redo", icon: "redo-2", label: "Rehacer" },
+      { id: "help", icon: "help-circle", label: "Ayuda" },
+    ],
+  };
+})(window);

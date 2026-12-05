@@ -185,6 +185,11 @@ export class MapView {
     this.tools.setTool(tool);
   }
 
+  /** El tipo de luz (`candle`, `torch`, `lantern`, `magical`) que pone la herramienta de luz. */
+  setLightKind(kind: string): void {
+    this.tools.setLightKind(kind);
+  }
+
   /** Escape: deja lo que la herramienta tenía a medio hacer. Devuelve si había algo. */
   cancelTool(): boolean {
     return this.tools.cancel();

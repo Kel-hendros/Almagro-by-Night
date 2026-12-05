@@ -114,3 +114,214 @@
 .map-scene__hint:empty {
     display: none;
 }
+
+/* --- Barra de herramientas (organización de Atlas VTT) --- */
+
+.map-scene__tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.map-scene__group--end {
+    margin-left: auto;
+}
+
+/* Flota sobre el mapa, como en Atlas: que aparezca o cambie no corre el lienzo. */
+.map-scene__toolbar--sub {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2;
+    gap: 12px;
+    max-width: calc(100% - 16px);
+    border: 1px solid var(--theme-border-divider);
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 30%);
+}
+
+.map-scene__divider {
+    align-self: stretch;
+    width: 1px;
+    background: var(--theme-border-divider);
+}
+
+/* Un botón con su menú: el menú se abre pegado debajo. */
+.map-scene__anchor {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.map-scene__more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 30px;
+    padding: 0;
+    color: var(--theme-text-tertiary);
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.map-scene__more:hover,
+.map-scene__more[aria-expanded="true"] {
+    color: var(--theme-text-primary);
+    background: var(--theme-bg-elevated);
+}
+
+.map-scene__more .lucide {
+    width: 12px;
+    height: 12px;
+}
+
+/* Una función que la barra muestra pero el mapa todavía no hace. */
+.map-scene [data-pending] {
+    opacity: 0.45;
+}
+
+.map-scene [data-pending][aria-pressed="true"] {
+    opacity: 0.8;
+}
+
+.map-scene__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    color: var(--theme-text-secondary);
+    background: color-mix(in srgb, var(--theme-bg-elevated) 86%, transparent);
+    border: 1px solid var(--theme-text-tertiary);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.map-scene__chip .lucide {
+    width: 14px;
+    height: 14px;
+}
+
+.map-scene__chip:hover {
+    color: var(--theme-text-primary);
+    border-color: var(--theme-text-secondary);
+}
+
+.map-scene__chip[aria-pressed="true"] {
+    color: var(--theme-accent);
+    border-color: var(--theme-accent);
+}
+
+.map-scene__menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 260px;
+    padding: 6px;
+    background: var(--theme-bg-surface);
+    border: 1px solid var(--theme-border-primary);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+}
+
+.map-scene__menu--end {
+    left: auto;
+    right: 0;
+}
+
+.map-scene__menu-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    color: var(--theme-text-primary);
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: left;
+}
+
+.map-scene__menu-row > span:first-of-type {
+    flex: 1;
+}
+
+button.map-scene__menu-row {
+    cursor: pointer;
+}
+
+button.map-scene__menu-row:hover:not(:disabled) {
+    background: var(--theme-bg-elevated);
+}
+
+button.map-scene__menu-row:disabled {
+    cursor: not-allowed;
+}
+
+.map-scene__menu-row .lucide {
+    width: 14px;
+    height: 14px;
+}
+
+.map-scene__menu-row input[type="checkbox"] {
+    accent-color: var(--theme-accent);
+}
+
+.map-scene__menu-value {
+    min-width: 40px;
+    color: var(--theme-text-secondary);
+    text-align: right;
+}
+
+.map-scene__menu-heading {
+    padding: 4px 8px 0;
+    color: var(--theme-text-secondary);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.map-scene__menu-sep {
+    width: 100%;
+    margin: 4px 0;
+    border: 0;
+    border-top: 1px solid var(--theme-border-divider);
+}
+
+.map-scene__segmented {
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.map-scene__segment {
+    padding: 4px 8px;
+    color: var(--theme-text-secondary);
+    background: var(--theme-bg-elevated);
+    border: 1px solid var(--theme-border-primary);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.map-scene__segment:disabled {
+    cursor: not-allowed;
+}
+
+.map-scene__segment[aria-pressed="true"] {
+    color: var(--theme-accent);
+    border-color: var(--theme-accent);
+}

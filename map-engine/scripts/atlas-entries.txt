@@ -27,3 +27,4 @@ pixi/gridAlignment/GridScanLayer.ts
 pixi/spectralEngine/SpectralEngineClient.ts
 pixi/spectralEngine/detectionWorker.ts
 pixi/spectralEngine/windowedDetection.ts
+gameSystems/lightPresets/generic.ts

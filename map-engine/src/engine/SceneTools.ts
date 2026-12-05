@@ -1,5 +1,6 @@
 import { Graphics, type Application, type FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
+import { GENERIC_LIGHT_PRESETS } from '../atlas/gameSystems/lightPresets/generic';
 import { placeDoor } from '../atlas/pixi/lighting/wallEdits';
 import { wallEndNear, wallEndReach } from '../atlas/pixi/lighting/wallEnds';
 import { WallTool } from '../atlas/tools/WallTool';
@@ -16,8 +17,19 @@ const GRAB_PX = 12;
 const PREVIEW_COLOR = 0xffffff;
 const DOOR_PREVIEW_COLOR = 0xd9a441;
 
-/** La luz que pone un clic: una antorcha. */
-const NEW_LIGHT: Omit<MapLight, 'id' | 'x' | 'y'> = { bright: 3, dim: 6, color: '#ff9a3c', intensity: 1, animation: 'torch' };
+/** Lo que una luz nueva toma del tipo elegido. */
+export type LightLook = Omit<MapLight, 'id' | 'x' | 'y'>;
+
+/**
+ * Los tipos de luz que se pueden poner: los genéricos de Atlas (vela, antorcha, linterna, luz
+ * mágica), con sus radios en celdas. La oscuridad mágica queda afuera hasta que una luz pueda guardarla.
+ */
+export const LIGHT_KINDS: Readonly<Record<string, LightLook>> = Object.fromEntries(
+  GENERIC_LIGHT_PRESETS.filter((preset) => !preset.darkness).map((preset) => [
+    preset.id,
+    { bright: preset.bright, dim: preset.dim, color: preset.color, intensity: preset.intensity ?? 1, animation: preset.animation },
+  ]),
+);
 
 export interface SceneToolsDeps {
   app: Application;
@@ -76,6 +88,8 @@ export class SceneTools {
   /** Las paredes que puso la cadena en curso: Escape las quita. */
   private chainWalls: string[] = [];
   private movingLight: string | null = null;
+  /** El tipo de luz que pone un clic. */
+  private lightKind = 'torch';
 
   constructor(private readonly deps: SceneToolsDeps) {
     const { stage } = deps.app;
@@ -121,6 +135,11 @@ export class SceneTools {
     this.deps.viewport.drag({ mouseButtons: editing ? 'middle-right' : 'all' });
     this.deps.setTokensInteractive(!editing);
     this.deps.app.canvas.style.cursor = editing ? 'crosshair' : '';
+  }
+
+  /** Elige el tipo de las luces que se pongan de acá en más; uno que no existe no cambia nada. */
+  setLightKind(kind: string): void {
+    if (LIGHT_KINDS[kind]) this.lightKind = kind;
   }
 
   /** Escape: deja la cadena que se está trazando, con lo que puso. Devuelve si había algo que dejar. */
@@ -221,7 +240,7 @@ export class SceneTools {
       return;
     }
     if (this.current === 'light') {
-      const light = this.lightAt(point) ?? { id: crypto.randomUUID(), ...NEW_LIGHT, x: point.x, y: point.y };
+      const light = this.lightAt(point) ?? { id: crypto.randomUUID(), ...LIGHT_KINDS[this.lightKind]!, x: point.x, y: point.y };
       state.putLight(light);
       this.movingLight = light.id;
       return;

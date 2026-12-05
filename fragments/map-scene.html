@@ -28,46 +28,34 @@
     </header>
 
     <div id="map-scene-toolbar" class="map-scene__toolbar hidden" role="toolbar" aria-label="Herramientas del mapa">
-        <div class="map-scene__group">
-            <button type="button" class="btn-icon btn-icon--md" data-map-tool="move" aria-pressed="true" title="Mover tokens y abrir puertas (V)"><i data-lucide="mouse-pointer-2"></i></button>
-            <button type="button" class="btn-icon btn-icon--md" data-map-tool="wall" aria-pressed="false" title="Pared: clic en cada esquina (W)"><i data-lucide="minus"></i></button>
-            <button type="button" class="btn-icon btn-icon--md" data-map-tool="door" aria-pressed="false" title="Puerta: clic sobre una pared (D)"><i data-lucide="door-open"></i></button>
-            <button type="button" class="btn-icon btn-icon--md" data-map-tool="light" aria-pressed="false" title="Luz: clic para ponerla, arrastrá para moverla (L)"><i data-lucide="lightbulb"></i></button>
-            <button type="button" class="btn-icon btn-icon--md" data-map-tool="erase" aria-pressed="false" title="Borrar una pared o una luz (E)"><i data-lucide="eraser"></i></button>
-        </div>
-        <div class="map-scene__group">
-            <label class="map-scene__check">
-                <input id="map-scene-lighting" type="checkbox">
-                Iluminación
-            </label>
-            <label class="map-scene__check">
-                Luz ambiente
-                <input id="map-scene-ambient" class="map-scene__range" type="range" min="0" max="1" step="0.01" value="0.1">
-            </label>
-        </div>
-        <div class="map-scene__group">
-            <button id="map-scene-background-button" type="button" class="btn btn--secondary">Imagen de fondo</button>
-            <button id="map-scene-align-button" type="button" class="btn btn--secondary">Alinear grilla</button>
-            <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
-            <label class="map-scene__check">
-                Celda (px)
-                <input id="map-scene-grid-size" class="map-scene__input map-scene__input--number" type="number" min="10" max="500" step="any">
-            </label>
-            <label class="map-scene__check">
-                Corrimiento X
-                <input id="map-scene-grid-offset-x" class="map-scene__input map-scene__input--number" type="number" step="any">
-            </label>
-            <label class="map-scene__check">
-                Y
-                <input id="map-scene-grid-offset-y" class="map-scene__input map-scene__input--number" type="number" step="any">
-            </label>
-        </div>
-        <div class="map-scene__group">
-            <button id="map-scene-player-view" type="button" class="btn-icon btn-icon--md" aria-pressed="false" title="Ver como los jugadores"><i data-lucide="eye"></i></button>
+        <div id="map-scene-tools" class="map-scene__tools"></div>
+        <div class="map-scene__group map-scene__group--end">
+            <button id="map-scene-player-view" type="button" class="btn-icon btn-icon--md" aria-pressed="false" title="Vista de jugadores" aria-label="Vista de jugadores"><i data-lucide="eye"></i></button>
+            <div class="map-scene__anchor">
+                <button id="map-scene-scene-button" type="button" class="btn-icon btn-icon--md" aria-haspopup="true" aria-expanded="false" title="Mapa y cuadrícula" aria-label="Mapa y cuadrícula"><i data-lucide="image"></i></button>
+                <div id="map-scene-scene-menu" class="map-scene__menu map-scene__menu--end hidden">
+                    <button id="map-scene-background-button" type="button" class="map-scene__menu-row"><i data-lucide="image"></i><span>Imagen de fondo</span></button>
+                    <button id="map-scene-align-button" type="button" class="map-scene__menu-row"><i data-lucide="grid"></i><span>Alinear cuadrícula</span></button>
+                    <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
+                    <hr class="map-scene__menu-sep">
+                    <label class="map-scene__menu-row">
+                        <span>Casilla (px)</span>
+                        <input id="map-scene-grid-size" class="map-scene__input map-scene__input--number" type="number" min="10" max="500" step="any">
+                    </label>
+                    <label class="map-scene__menu-row">
+                        <span>Corrimiento X</span>
+                        <input id="map-scene-grid-offset-x" class="map-scene__input map-scene__input--number" type="number" step="any">
+                    </label>
+                    <label class="map-scene__menu-row">
+                        <span>Corrimiento Y</span>
+                        <input id="map-scene-grid-offset-y" class="map-scene__input map-scene__input--number" type="number" step="any">
+                    </label>
+                </div>
+            </div>
         </div>
     </div>
 
-    <div id="map-scene-align" class="map-scene__toolbar hidden" role="group" aria-label="Alinear grilla">
+    <div id="map-scene-align" class="map-scene__toolbar hidden" role="group" aria-label="Alinear cuadrícula">
         <div class="map-scene__group">
             <button id="map-scene-align-find" type="button" class="btn btn--secondary">Buscar grilla</button>
             <button id="map-scene-align-measure" type="button" class="btn btn--secondary" aria-pressed="false">Medir a mano</button>
@@ -80,10 +68,13 @@
 
     <div id="map-scene-empty" class="map-scene__empty hidden"></div>
     <div id="map-scene-canvas" class="map-scene__canvas">
+        <div id="map-scene-subbar" class="map-scene__toolbar map-scene__toolbar--sub hidden" role="toolbar" aria-label="Opciones de la herramienta"></div>
         <span id="map-scene-hint" class="map-scene__hint"></span>
     </div>
 </div>
 
+<script src="features/map-scene/toolbar-catalog.js"></script>
+<script src="features/map-scene/toolbar.js"></script>
 <script src="features/map-scene/index.js"></script>
 <script>
     if (window.ABNMapScene) window.ABNMapScene.init();
