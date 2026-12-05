@@ -171,6 +171,10 @@
     showTool("move");
     if (opening.scene.role !== "narrator") el("map-scene-hint").textContent = "";
     showLighting();
+    // Otro narrador puede cambiar la iluminación desde su pantalla.
+    opening.view.store.subscribe((state, previous) => {
+      if (current === opening && state.lighting !== previous.lighting) showLighting();
+    });
     setMessage(opening.scene.role === "narrator" ? "Sos el narrador de esta escena." : "Podés mover tu personaje.");
   }
 

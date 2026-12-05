@@ -1,12 +1,14 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GridType } from '../atlas/grid/GridSystem';
 import type { MapView } from './MapView';
-import type { MapToken, SceneGrid } from './sceneStore';
+import type { MapLight, MapToken, MapWall, SceneGrid, SceneLight } from './sceneStore';
 
 /** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
 const DRAG_SEND_INTERVAL_MS = 33;
 /** Sin noticias de un arrastre ajeno por este tiempo, el token vuelve a su lugar guardado. */
 const REMOTE_DRAG_TIMEOUT_MS = 2500;
+/** Cada cuánto, como mucho, se guardan los cambios de paredes, luces e iluminación. */
+const SAVE_INTERVAL_MS = 150;
 
 export type SceneRole = 'narrator' | 'player';
 export type SceneStatus = 'wip' | 'ready' | 'in_game' | 'archived';
@@ -81,6 +83,31 @@ interface SceneRow {
   grid_offset_x: number;
   grid_offset_y: number;
   background_url: string | null;
+  lighting_enabled: boolean;
+  ambient: number;
+}
+
+interface WallRow {
+  id: string;
+  scene_id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  type: MapWall['type'];
+  is_open: boolean;
+}
+
+interface LightRow {
+  id: string;
+  scene_id: string;
+  x: number;
+  y: number;
+  bright: number;
+  dim: number;
+  color: string;
+  intensity: number;
+  animation: MapLight['animation'];
 }
 
 interface TokenRow {
@@ -121,6 +148,116 @@ const tokenFromRow = (row: TokenRow): MapToken => ({
   characterSheetId: row.character_sheet_id,
 });
 
+const lightingFromRow = (row: SceneRow): SceneLight => ({ enabled: row.lighting_enabled, ambient: row.ambient });
+
+const sameLighting = (a: SceneLight, b: SceneLight): boolean => a.enabled === b.enabled && a.ambient === b.ambient;
+
+const wallFromRow = (row: WallRow): MapWall => ({
+  id: row.id,
+  x1: row.x1,
+  y1: row.y1,
+  x2: row.x2,
+  y2: row.y2,
+  type: row.type,
+  ...(row.type === 'door' ? { open: row.is_open } : {}),
+});
+
+const lightFromRow = (row: LightRow): MapLight => ({
+  id: row.id,
+  x: row.x,
+  y: row.y,
+  bright: row.bright,
+  dim: row.dim,
+  color: row.color,
+  intensity: row.intensity,
+  animation: row.animation,
+});
+
+interface SyncedRows<T, R> {
+  /** Lo guardado pasa a ser `rows`. Devuelve los elementos, para ponerlos en la escena. */
+  load(rows: R[]): T[];
+  /** Otro guardó esta fila. */
+  applyRemote(row: R): void;
+  /** Otro borró la fila `id`. */
+  applyRemoteDelete(id: string): void;
+  /** Guarda lo que cambió acá. Si falla, la escena vuelve a lo guardado y devuelve el error. */
+  flush(): Promise<unknown>;
+}
+
+/**
+ * Mantiene una tabla de filas de la escena (paredes o luces) igual a lo que hay en la escena.
+ * Los elementos de la escena no se modifican: uno cambiado es un objeto nuevo, y por eso alcanza
+ * con comparar referencias contra lo guardado.
+ */
+function syncedRows<T extends { id: string }, R extends { id: string }>(deps: {
+  client: SupabaseClient;
+  table: string;
+  fromRow(row: R): T;
+  toRow(item: T): object;
+  current(): Record<string, T>;
+  put(item: T): void;
+  remove(id: string): void;
+}): SyncedRows<T, R> {
+  const saved = new Map<string, T>();
+  /** Avisos que faltan llegar de filas guardadas desde acá: repiten lo que ya se ve, a veces con atraso. */
+  const echoes = new Map<string, number>();
+  const expectEcho = (id: string, change: 1 | -1): void => {
+    const left = (echoes.get(id) ?? 0) + change;
+    if (left > 0) echoes.set(id, left);
+    else echoes.delete(id);
+  };
+  const revert = (): void => {
+    const now = deps.current();
+    for (const id of Object.keys(now)) {
+      if (!saved.has(id)) deps.remove(id);
+    }
+    for (const [id, item] of saved) {
+      if (now[id] !== item) deps.put(item);
+    }
+  };
+
+  return {
+    load(rows) {
+      saved.clear();
+      echoes.clear();
+      const items = rows.map(deps.fromRow);
+      for (const item of items) saved.set(item.id, item);
+      return items;
+    },
+    applyRemote(row) {
+      if (echoes.has(row.id)) {
+        expectEcho(row.id, -1);
+        return;
+      }
+      const item = deps.fromRow(row);
+      saved.set(item.id, item);
+      deps.put(item);
+    },
+    applyRemoteDelete(id) {
+      if (!saved.has(id)) return;
+      saved.delete(id);
+      deps.remove(id);
+    },
+    async flush() {
+      const now = deps.current();
+      const changed = Object.values(now).filter((item) => saved.get(item.id) !== item);
+      const removed = [...saved.keys()].filter((id) => !(id in now));
+      if (!changed.length && !removed.length) return null;
+      for (const item of changed) expectEcho(item.id, 1);
+      const [upserted, deleted] = await Promise.all([
+        changed.length ? deps.client.from(deps.table).upsert(changed.map(deps.toRow)) : { error: null },
+        removed.length ? deps.client.from(deps.table).delete().in('id', removed) : { error: null },
+      ]);
+      if (upserted.error) for (const item of changed) expectEcho(item.id, -1);
+      else for (const item of changed) saved.set(item.id, item);
+      if (!deleted.error) for (const id of removed) saved.delete(id);
+      const error = upserted.error ?? deleted.error;
+      if (error) revert();
+      return error;
+    },
+  };
+}
+
 /**
  * Abre una escena guardada: la carga en `view`, la mantiene al día con lo que otros cambian y
  * guarda lo que se cambia acá.
@@ -133,13 +270,16 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
   const store = view.store;
 
-  const [sceneResult, roleResult, tokensResult, sheetsResult] = await Promise.all([
+  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult] = await Promise.all([
     client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
     client.rpc('map_scene_role', { p_scene_id: sceneId }),
     client.from('map_tokens').select('*').eq('scene_id', sceneId),
     client.rpc('get_my_character_sheet_ids'),
+    client.from('map_walls').select('*').eq('scene_id', sceneId),
+    client.from('map_lights').select('*').eq('scene_id', sceneId),
   ]);
-  const failed = sceneResult.error ?? roleResult.error ?? tokensResult.error ?? sheetsResult.error;
+  const failed = sceneResult.error ?? roleResult.error ?? tokensResult.error ?? sheetsResult.error
+    ?? wallsResult.error ?? lightsResult.error;
   if (failed) throw failed;
   const sceneRow = sceneResult.data as SceneRow | null;
   const role = roleResult.data as SceneRole | null;
@@ -156,17 +296,58 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   let subscribedBefore = false;
   let closed = false;
 
-  const loadTokens = (rows: TokenRow[]): void => {
+  const walls = syncedRows<MapWall, WallRow>({
+    client,
+    table: 'map_walls',
+    fromRow: wallFromRow,
+    toRow: (wall) => ({
+      id: wall.id, scene_id: sceneId, x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2, type: wall.type, is_open: !!wall.open,
+    }),
+    current: () => store.getState().walls,
+    put: (wall) => store.getState().putWall(wall),
+    remove: (id) => store.getState().removeWall(id),
+  });
+  const lights = syncedRows<MapLight, LightRow>({
+    client,
+    table: 'map_lights',
+    fromRow: lightFromRow,
+    toRow: (light) => ({
+      id: light.id, scene_id: sceneId, x: light.x, y: light.y, bright: light.bright, dim: light.dim,
+      color: light.color, intensity: light.intensity, animation: light.animation,
+    }),
+    current: () => store.getState().lights,
+    put: (light) => store.getState().putLight(light),
+    remove: (id) => store.getState().removeLight(id),
+  });
+  /** La iluminación según lo guardado. */
+  let savedLighting = lightingFromRow(sceneRow);
+  /** Avisos que faltan llegar de la iluminación guardada desde acá. */
+  let lightingEchoes = 0;
+
+  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[]): void => {
     saved.clear();
-    for (const row of rows) saved.set(row.id, { x: row.x, y: row.y });
-    store.getState().replaceScene({ grid: store.getState().grid, tokens: rows.map(tokenFromRow) });
+    for (const row of tokenRows) saved.set(row.id, { x: row.x, y: row.y });
+    store.getState().replaceScene({
+      grid: store.getState().grid,
+      tokens: tokenRows.map(tokenFromRow),
+      walls: walls.load(wallRows),
+      lights: lights.load(lightRows),
+    });
+  };
+  /** La iluminación guardada pasó a ser la de `row`. Lo que se cambió acá y falta guardar se queda. */
+  const applyLighting = (row: SceneRow): void => {
+    const next = lightingFromRow(row);
+    const local = store.getState().lighting;
+    const unsaved = !sameLighting(local, savedLighting);
+    savedLighting = next;
+    if (!unsaved && !sameLighting(local, next)) store.getState().setLighting(next);
   };
   const endRemoteDrag = (id: string): void => {
     window.clearTimeout(remoteDragTimers.get(id));
     remoteDragTimers.delete(id);
     view.endRemoteDrag(id);
   };
-  const applySceneRow = (row: SceneRow): void => {
+  const applySceneRow = (row: SceneRow, echo = false): void => {
     const previous = scene;
     scene = sceneFromRow(row);
     const grid = gridFromRow(row);
@@ -175,27 +356,85 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       store.getState().setGrid(grid);
     }
     if (scene.backgroundUrl !== previous.backgroundUrl) void view.setBackground(scene.backgroundUrl);
+    if (echo && lightingEchoes > 0) lightingEchoes -= 1;
+    else applyLighting(row);
     options.onSceneChange?.(scene);
   };
-  /** Vuelve a leer la escena y sus tokens: tras reconectar, o cuando el narrador avisa un cambio de estado. */
+  /** Vuelve a leer la escena y lo que tiene: tras reconectar, o cuando el narrador avisa un cambio de estado. */
   const reload = async (): Promise<void> => {
-    const [sceneAgain, tokensAgain] = await Promise.all([
+    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain] = await Promise.all([
       client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
       client.from('map_tokens').select('*').eq('scene_id', sceneId),
+      client.from('map_walls').select('*').eq('scene_id', sceneId),
+      client.from('map_lights').select('*').eq('scene_id', sceneId),
     ]);
     if (closed) return;
-    if (sceneAgain.error || tokensAgain.error) return;
+    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error) return;
     if (!sceneAgain.data) {
       options.onClosed?.();
       return;
     }
+    lightingEchoes = 0;
     applySceneRow(sceneAgain.data as SceneRow);
-    loadTokens((tokensAgain.data as TokenRow[] | null) ?? []);
+    loadRows(
+      (tokensAgain.data as TokenRow[] | null) ?? [],
+      (wallsAgain.data as WallRow[] | null) ?? [],
+      (lightsAgain.data as LightRow[] | null) ?? [],
+    );
   };
 
   store.getState().setGrid(gridFromRow(sceneRow));
-  loadTokens((tokensResult.data as TokenRow[] | null) ?? []);
+  store.getState().setLighting(savedLighting);
+  loadRows(
+    (tokensResult.data as TokenRow[] | null) ?? [],
+    (wallsResult.data as WallRow[] | null) ?? [],
+    (lightsResult.data as LightRow[] | null) ?? [],
+  );
   await view.setBackground(scene.backgroundUrl);
+
+  // El narrador edita paredes, luces e iluminación en la escena; de ahí se guardan, de a tandas.
+  let saveTimer: number | undefined;
+  let saving: Promise<void> | null = null;
+  let saveAgain = false;
+  const saveLighting = async (): Promise<unknown> => {
+    const lighting = store.getState().lighting;
+    if (sameLighting(lighting, savedLighting)) return null;
+    lightingEchoes += 1;
+    const { error } = await client.from('map_scenes')
+      .update({ lighting_enabled: lighting.enabled, ambient: lighting.ambient })
+      .eq('id', sceneId);
+    if (error) {
+      lightingEchoes = Math.max(0, lightingEchoes - 1);
+      store.getState().setLighting(savedLighting);
+      return error;
+    }
+    savedLighting = lighting;
+    return null;
+  };
+  const save = async (): Promise<void> => {
+    saveTimer = undefined;
+    const errors = await Promise.all([walls.flush(), lights.flush(), saveLighting()]);
+    const error = errors.find(Boolean);
+    if (error && !closed) options.onError?.('No se pudieron guardar los cambios del mapa.', error);
+  };
+  const scheduleSave = (): void => {
+    if (saving) {
+      saveAgain = true;
+      return;
+    }
+    if (saveTimer !== undefined) return;
+    saveTimer = window.setTimeout(() => {
+      saving = save().finally(() => {
+        saving = null;
+        if (!saveAgain || closed) return;
+        saveAgain = false;
+        scheduleSave();
+      });
+    }, SAVE_INTERVAL_MS);
+  };
+  const stopSaving = role !== 'narrator' ? null : store.subscribe((state, previous) => {
+    if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting) scheduleSave();
+  });
 
   // El canal privado comprueba el acceso con la sesión de quien entra.
   await client.realtime.setAuth();
@@ -233,8 +472,28 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       saved.delete(id);
       store.getState().removeToken(id);
     })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_walls', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      walls.applyRemote(row as WallRow);
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_walls', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      walls.applyRemote(row as WallRow);
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_walls' }, ({ old }) => {
+      const id = (old as { id?: string }).id;
+      if (id) walls.applyRemoteDelete(id);
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_lights', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      lights.applyRemote(row as LightRow);
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_lights', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      lights.applyRemote(row as LightRow);
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_lights' }, ({ old }) => {
+      const id = (old as { id?: string }).id;
+      if (id) lights.applyRemoteDelete(id);
+    })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_scenes', filter: `id=eq.${sceneId}` }, ({ new: row }) => {
-      applySceneRow(row as SceneRow);
+      applySceneRow(row as SceneRow, true);
     })
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_scenes' }, ({ old }) => {
       if ((old as { id?: string }).id === sceneId) options.onClosed?.();
@@ -316,6 +575,14 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       if (patch.status !== undefined) send('scene-status', { status: patch.status });
     },
     async close() {
+      // Lo último que se editó puede estar esperando su tanda.
+      stopSaving?.();
+      if (saveTimer !== undefined) {
+        window.clearTimeout(saveTimer);
+        saving = save();
+      }
+      await saving;
+      if (saveAgain) await save();
       closed = true;
       window.clearTimeout(dragTimer);
       for (const timer of remoteDragTimers.values()) window.clearTimeout(timer);
