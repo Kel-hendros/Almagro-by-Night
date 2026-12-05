@@ -74,6 +74,8 @@ export interface SceneState {
   setLighting(lighting: SceneLight): void;
   putWall(wall: MapWall): void;
   removeWall(id: string): void;
+  /** Una edición entera de los muros, de una vez: saca los de `remove` y pone los de `add`. */
+  editWalls(remove: readonly string[], add: readonly MapWall[]): void;
   putLight(light: MapLight): void;
   removeLight(id: string): void;
   putToken(token: MapToken): void;
@@ -112,6 +114,12 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     })),
     putWall: (wall) => set((state) => ({ walls: { ...state.walls, [wall.id]: wall } })),
     removeWall: (id) => set((state) => ({ walls: without(state.walls, id) })),
+    editWalls: (remove, add) => set((state) => {
+      const walls = { ...state.walls };
+      for (const id of remove) delete walls[id];
+      for (const wall of add) walls[wall.id] = wall;
+      return { walls };
+    }),
     putLight: (light) => set((state) => ({ lights: { ...state.lights, [light.id]: light } })),
     removeLight: (id) => set((state) => ({ lights: without(state.lights, id) })),
     putToken: (token) => set((state) => ({ tokens: { ...state.tokens, [token.id]: token } })),

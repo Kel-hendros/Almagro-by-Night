@@ -6,11 +6,12 @@ import { wallEndNear, wallEndReach } from '../atlas/pixi/lighting/wallEnds';
 import { WallTool } from '../atlas/tools/WallTool';
 import type { WallInput, WallType } from '../atlas/types/wallTypes';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
+import { DEFAULT_ROOM_CHOICE, RoomTool, type RoomChoice } from './RoomTool';
 import type { MapLight, MapWall, SceneStore } from './sceneStore';
 import { segmentsOf } from './wallSegments';
 
 /** Lo que hace el puntero sobre el mapa. */
-export type SceneTool = 'move' | 'wall' | 'door' | 'light' | 'erase';
+export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'erase';
 
 /** Distancia en píxeles de pantalla dentro de la cual el puntero toma una luz, una pared o una puerta. */
 const GRAB_PX = 12;
@@ -41,6 +42,8 @@ export interface SceneToolsDeps {
   canEdit(): boolean;
   /** Los tokens se pueden tomar con el puntero (solo con la herramienta de mover). */
   setTokensInteractive(on: boolean): void;
+  /** El tamaño del mapa. */
+  bounds(): { width: number; height: number } | null;
 }
 
 interface Point { x: number; y: number }
@@ -72,8 +75,8 @@ function toWall(piece: WallInput): MapWall {
  * - Pared: un clic pone una esquina y el siguiente la pared; con Mayús la cadena sigue de esquina
  *   en esquina. Doble clic la termina y Escape la deja. Una esquina cae sobre el extremo de una
  *   pared cercana; con Alt, donde está el puntero. No se ajusta a la grilla.
- * - Puerta: la puerta, de una celda de ancho, sigue al puntero a lo largo de la pared sobre la que
- *   está; un clic la pone y parte la pared a sus lados.
+ * - Salas: excavar, rellenar y arrastrar puertas (`RoomTool`). En el modo puerta, además, un clic
+ *   sobre una pared pone una puerta de una celda de ancho que la parte a sus lados.
  * - Luz: un clic la pone; arrastrada, se mueve.
  * - Con la herramienta de mover, un clic sobre una puerta la abre o la cierra.
  *
@@ -90,9 +93,18 @@ export class SceneTools {
   private movingLight: string | null = null;
   /** El tipo de luz que pone un clic. */
   private lightKind = 'torch';
+  private roomChoice: RoomChoice = DEFAULT_ROOM_CHOICE;
+  /** El modo salas; va dentro del mapa, debajo de las paredes. */
+  readonly rooms: RoomTool;
 
   constructor(private readonly deps: SceneToolsDeps) {
     const { stage } = deps.app;
+    this.rooms = new RoomTool({
+      viewport: deps.viewport,
+      store: deps.store,
+      bounds: deps.bounds,
+      editWalls: (remove, add) => deps.store.getState().editWalls(remove, add.map(toWall)),
+    });
     stage.eventMode = 'static';
     stage.hitArea = deps.app.screen;
     stage.on('pointerdown', this.onDown);
@@ -131,6 +143,7 @@ export class SceneTools {
     this.movingLight = null;
     this.deps.preview.clear();
     this.current = tool;
+    this.rooms.setActive(tool === 'room');
     const editing = tool !== 'move';
     this.deps.viewport.drag({ mouseButtons: editing ? 'middle-right' : 'all' });
     this.deps.setTokensInteractive(!editing);
@@ -142,9 +155,22 @@ export class SceneTools {
     if (LIGHT_KINDS[kind]) this.lightKind = kind;
   }
 
-  /** Escape: deja la cadena que se está trazando, con lo que puso. Devuelve si había algo que dejar. */
+  /** Qué hace el modo salas y con qué forma. */
+  setRoomChoice(choice: RoomChoice): void {
+    this.roomChoice = choice;
+    this.rooms.setChoice(choice);
+    this.deps.preview.clear();
+  }
+
+  /** Enter: cierra la sala que se está trazando punto a punto. Devuelve si había una. */
+  confirm(): boolean {
+    return this.current === 'room' && this.rooms.closeShape();
+  }
+
+  /** Escape: deja la cadena o la sala que se está trazando. Devuelve si había algo que dejar. */
   cancel(): boolean {
     this.movingLight = null;
+    if (this.rooms.cancel()) return true;
     if (!this.wallTool.isCurrentlyDrawing()) return false;
     this.wallTool.cancelDrawing();
     return true;
@@ -159,6 +185,7 @@ export class SceneTools {
     stage.off('pointertap', this.onTap);
     this.deps.app.canvas.removeEventListener('dblclick', this.onDoubleClick);
     this.events.removeAllListeners();
+    this.rooms.destroy();
   }
 
   private endChain(): void {
@@ -231,12 +258,8 @@ export class SceneTools {
       this.drawPreview(event);
       return;
     }
-    if (this.current === 'door') {
-      const door = this.doorAt(point);
-      if (!door) return;
-      state.removeWall(door.wall.id);
-      for (const piece of door.pieces) state.putWall(toWall(piece));
-      this.deps.preview.clear();
+    if (this.current === 'room') {
+      this.rooms.pointerDown(point, event);
       return;
     }
     if (this.current === 'light') {
@@ -255,7 +278,14 @@ export class SceneTools {
   };
 
   private readonly onMove = (event: FederatedPointerEvent): void => {
-    if (this.current === 'wall' || this.current === 'door') {
+    if (this.current === 'room') {
+      this.rooms.pointerMove(this.world(event), event);
+      // Sin puerta en curso, se muestra la que un clic pondría sobre la pared bajo el puntero.
+      if (this.roomChoice.action === 'door' && !this.rooms.busy) this.drawPreview(event);
+      else this.deps.preview.clear();
+      return;
+    }
+    if (this.current === 'wall') {
       this.drawPreview(event);
       return;
     }
@@ -271,7 +301,7 @@ export class SceneTools {
     const { preview } = this.deps;
     preview.clear();
     const line = 2 / this.zoom;
-    if (this.current === 'door') {
+    if (this.current === 'room') {
       const door = this.doorAt(this.world(event))?.pieces.find((piece) => piece.type === 'door');
       if (door) preview.moveTo(door.p1.x, door.p1.y).lineTo(door.p2.x, door.p2.y).stroke({ width: line * 3, color: DOOR_PREVIEW_COLOR, alpha: 0.9, cap: 'round' });
       return;
@@ -282,13 +312,19 @@ export class SceneTools {
     if (onEnd) preview.circle(at.x, at.y, wallEndReach(this.zoom) * 0.6).stroke({ width: line, color: PREVIEW_COLOR, alpha: 0.9 });
   }
 
-  private readonly onUp = (): void => {
+  private readonly onUp = (event: FederatedPointerEvent): void => {
     this.movingLight = null;
+    if (this.current !== 'room' || this.rooms.pointerUp() !== 'door-click') return;
+    const door = this.doorAt(this.world(event));
+    if (!door) return;
+    this.deps.store.getState().editWalls([door.wall.id], door.pieces.map(toWall));
+    this.deps.preview.clear();
   };
 
   /** Un doble clic termina la cadena que se está trazando. */
   private readonly onDoubleClick = (): void => {
     if (this.current === 'wall') this.wallTool.finishChain();
+    else if (this.current === 'room') this.rooms.closeShape();
   };
 
   /** Con la herramienta de mover, un clic del narrador sobre una puerta la abre o la cierra. */

@@ -235,25 +235,25 @@
             // No está en Atlas, que borra seleccionando y con Suprimir: queda hasta tener la selección.
             { value: "erase", icon: "eraser", label: "Borrar un muro o una luz", key: "E", ready: true },
           ],
-          switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar" }],
+          switches: [{ toggle: "lighting.snap", icon: "magnet", label: "Ajustar", tip: "Las esquinas de las salas caen en la cuadrícula. Mayús hace lo contrario", ready: true }],
         },
         bars: {
           rooms: [
             {
               pick: "roomAction",
               choices: [
-                { value: "carve", icon: "hammer", label: "Excavar" },
-                { value: "fill", icon: "paint-bucket", label: "Rellenar" },
+                { value: "carve", icon: "hammer", label: "Excavar", tip: "Alt rellena mientras se aprieta", ready: true },
+                { value: "fill", icon: "paint-bucket", label: "Rellenar", tip: "Alt excava mientras se aprieta", ready: true },
                 { value: "door", icon: "door-open", label: "Puerta", key: "D", ready: true },
               ],
             },
             {
               pick: "roomShape",
               choices: [
-                { value: "rectangle", icon: "square", label: "Rectángulo" },
-                { value: "polygon", icon: "pen-tool", label: "Puntos" },
-                { value: "lasso", icon: "lasso", label: "Lazo" },
-                { value: "brush", icon: "paintbrush", label: "Pincel" },
+                { value: "rectangle", icon: "square", label: "Rectángulo", ready: true },
+                { value: "polygon", icon: "pen-tool", label: "Puntos", ready: true },
+                { value: "lasso", icon: "lasso", label: "Lazo", ready: true },
+                { value: "brush", icon: "paintbrush", label: "Pincel", ready: true },
                 { value: "bucket", icon: "wand-2", label: "Cubo", tip: "Hacé clic o arrastrá dentro de una sala para excavar su suelo hasta los muros dibujados" },
               ],
             },

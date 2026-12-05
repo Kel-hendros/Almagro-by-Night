@@ -28,3 +28,12 @@ pixi/spectralEngine/SpectralEngineClient.ts
 pixi/spectralEngine/detectionWorker.ts
 pixi/spectralEngine/windowedDetection.ts
 gameSystems/lightPresets/generic.ts
+lighting/wallCarving.ts
+lighting/wallSpaces.ts
+lighting/rooms.ts
+lighting/roomDoor.ts
+lighting/brushOutline.ts
+pixi/areas/areaGeometry.ts
+pixi/utils/strokePreview.ts
+pixi/utils/fillWithHoles.ts
+pixi/fog/FogCursorPreview.ts

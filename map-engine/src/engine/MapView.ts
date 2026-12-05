@@ -12,6 +12,7 @@ import { createSceneStore, squareGrid, type MapToken, type SceneStore } from './
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { WallLayer } from './WallLayer';
+import type { RoomChoice } from './RoomTool';
 import { SceneTools, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 
@@ -152,7 +153,11 @@ export class MapView {
       preview: walls.preview,
       canEdit: options.canEdit ?? (() => true),
       setTokensInteractive: (on) => tokens.setInteractive(on),
+      bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
     });
+    // La roca oscurecida del modo salas va debajo de las paredes.
+    viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(walls.container));
+    map.onChange(() => tools.rooms.refresh());
 
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, walls, lighting, tools, store, container);
     view.fit();
@@ -188,6 +193,16 @@ export class MapView {
   /** El tipo de luz (`candle`, `torch`, `lantern`, `magical`) que pone la herramienta de luz. */
   setLightKind(kind: string): void {
     this.tools.setLightKind(kind);
+  }
+
+  /** Qué hace el modo salas (excavar, rellenar, puerta), con qué forma y si se ajusta a la cuadrícula. */
+  setRoomChoice(choice: RoomChoice): void {
+    this.tools.setRoomChoice(choice);
+  }
+
+  /** Enter: cierra lo que la herramienta tenía a medio trazar. Devuelve si había algo. */
+  confirmTool(): boolean {
+    return this.tools.confirm();
   }
 
   /** Escape: deja lo que la herramienta tenía a medio hacer. Devuelve si había algo. */

@@ -18,7 +18,10 @@
   const TOOL_HINTS = {
     move: "Arrastrá un token para moverlo. Clic en una puerta para abrirla o cerrarla.",
     wall: "Clic pone una esquina y el siguiente el muro; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Se pega a extremos de otros muros; con Alt, libre.",
-    door: "Pasá el puntero por un muro y hacé clic: la puerta, de una casilla, queda ahí y parte el muro.",
+    carve: "Arrastrá para excavar una sala en la roca; sobre otra sala, se abre hacia ella. Con Alt, rellena.",
+    fill: "Arrastrá para rellenar: los muros de adentro se van y el borde queda cerrado. Con Alt, excava.",
+    points: " Clic en cada esquina; doble clic, Enter o clic en la primera la cierra. Escape la deja.",
+    door: "Arrastrá la puerta a través de una abertura o a lo largo de un muro. Un clic sobre un muro pone una de una casilla.",
     light: "Clic para poner la luz elegida. Arrastrá una luz para moverla.",
     erase: "Clic sobre un muro o una luz para borrarlo.",
   };
@@ -30,6 +33,8 @@
 
   /** Lo elegido en la barra: la herramienta y, de cada una, su modo y sus opciones. */
   const picked = {};
+  /** "Ajustar" del modo salas: las esquinas caen en la cuadrícula. */
+  let roomSnap = false;
   let toolbar = null;
   /** El narrador mira el mapa como lo ven los jugadores. */
   let playerPreview = false;
@@ -80,7 +85,7 @@
     if (picked.tool === "move") return "move";
     if (picked.tool !== "lighting") return null;
     if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
-    if (picked.lightingMode === "rooms") return picked.roomAction === "door" ? "door" : null;
+    if (picked.lightingMode === "rooms") return picked.roomAction === "door" || picked.roomShape !== "bucket" ? "room" : null;
     if (picked.lightingMode === "place-light") return LIGHT_KINDS.includes(picked.lightKind) ? "light" : null;
     if (picked.lightingMode === "erase") return "erase";
     return null;
@@ -91,9 +96,13 @@
     if (!current) return;
     const tool = engineTool();
     if (LIGHT_KINDS.includes(picked.lightKind)) current.view.setLightKind(picked.lightKind);
+    if (tool === "room") current.view.setRoomChoice({ action: picked.roomAction, shape: picked.roomShape, snap: roomSnap });
     current.view.setTool(tool || "move");
     toolbar?.refresh();
-    el("map-scene-hint").textContent = current.scene?.role === "narrator" ? (tool ? TOOL_HINTS[tool] : PENDING_HINT) : "";
+    let hint = PENDING_HINT;
+    if (tool === "room") hint = TOOL_HINTS[picked.roomAction] + (picked.roomAction !== "door" && picked.roomShape === "polygon" ? TOOL_HINTS.points : "");
+    else if (tool) hint = TOOL_HINTS[tool];
+    el("map-scene-hint").textContent = current.scene?.role === "narrator" ? hint : "";
   }
 
   function choose(changes) {
@@ -113,6 +122,7 @@
 
   /** El valor de una fila de los menús de la barra. */
   function menuValue(id) {
+    if (id === "lighting.snap") return roomSnap;
     const light = lighting();
     if (!light) return null;
     if (id === "lighting.dynamic") return light.enabled;
@@ -122,7 +132,10 @@
   }
 
   function changeMenu(id, value) {
-    if (id === "lighting.dynamic") changeLighting({ enabled: value });
+    if (id === "lighting.snap") {
+      roomSnap = !!value;
+      applyTool();
+    } else if (id === "lighting.dynamic") changeLighting({ enabled: value });
     else if (id === "lighting.ambient") changeLighting({ ambient: value / 100 });
     else if (id === "lighting.timeOfDay") changeLighting({ ambient: TIMES_OF_DAY[value] });
   }
@@ -265,6 +278,7 @@
     }
     // Escape primero deja lo que se estaba trazando; sin nada a medio hacer, vuelve a mover.
     if (key === "escape" && current.view.cancelTool()) return;
+    if (key === "enter" && current.view.confirmTool()) return;
     if (TOOL_KEYS[key]) choose(TOOL_KEYS[key]);
   }
 
