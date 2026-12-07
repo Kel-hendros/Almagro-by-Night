@@ -21,6 +21,7 @@ import { getHistoryStore } from '../atlas/stores/history';
 import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
 import { MeasurePanelHost } from './MeasurePanel';
+import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
 import { cssColorToHexNumber } from '../atlas/pixi/utils/colorUtils';
@@ -103,6 +104,7 @@ export class MapView {
   private zonePanel: LightZonePanelHost | null = null;
   private measurePanel: MeasurePanelHost | null = null;
   private dragDistance = { on: true };
+  private unfollow: (() => void) | null = null;
   private tokenDialog: TokenDialogHost | null = null;
   private clipboard: TokenClipboard | null = null;
   private weather: Weather | null = null;
@@ -373,6 +375,15 @@ export class MapView {
     view.zonePanel = new LightZonePanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('zone', panel) });
     const measures = measuring.current;
     view.dragDistance = dragDistance;
+    // Una medición que sigue a un token se acomoda cuando el token se mueve o gira (`followTokensWithMeasures`
+    // de Atlas). La escribe quien puede editar la escena, también cuando el token lo movió un jugador.
+    const canEdit = options.canEdit ?? (() => true);
+    view.unfollow = followTokensWithMeasures({
+      ...atlas.store,
+      subscribe: (listener) => atlas.store.subscribe((state, previous) => {
+        if (canEdit()) listener(state, previous);
+      }),
+    });
     view.measurePanel = new MeasurePanelHost({ viewport, canvas: app.canvas, atlas, tokensIn: (id) => measures.tokensIn(id), show: (panel) => showPanel('measure', panel) });
     view.fit();
     return view;
@@ -842,6 +853,7 @@ export class MapView {
     this.lightPanel?.destroy();
     this.zonePanel?.destroy();
     this.measurePanel?.destroy();
+    this.unfollow?.();
     this.tokenDialog?.destroy();
     this.clipboard?.destroy();
     this.weather?.destroy();
