@@ -10,6 +10,8 @@ import { wallList } from '../atlas/vision/wallList';
 import { DEFAULT_FOG_TOOL, settledFogTool, type FogToolChoices } from '../atlas/fog/fogToolChoices';
 import { GENERIC_LIGHT_PRESETS } from '../atlas/gameSystems/lightPresets/generic';
 import { resolveMeasurementSettings, type MeasurementSettings } from '../atlas/grid/measurementFormat';
+import { DEFAULT_MEASURE_TOOL, MAX_MEASURES } from '../atlas/measure/measureTypes';
+import { DEFAULT_TOKEN_SETTINGS } from '../atlas/types/viewState';
 import { DEFAULT_EXPLORED_BRUSH, type ExploredBrushOptions } from '../atlas/lighting/exploredEdits';
 import { lightPresetsOnMap } from '../atlas/lighting/lightPresetChoice';
 import { maxLightRange } from '../atlas/lighting/lightRanges';
@@ -181,11 +183,11 @@ function objectsOf(state: SceneState, before?: AtlasObjects): AtlasObjects {
   const tokens = tokensOf(state.tokens);
   // La niebla de la escena ya son las operaciones de Atlas, tal cual.
   // Las zonas de luz también son las de Atlas, tal cual. Y los dibujos y textos.
-  const { fog, lightZones, drawings, texts } = state;
+  const { fog, lightZones, drawings, texts, measures } = state;
   return before && before.walls === walls && before.lights === lights && before.fog === fog && before.tokens === tokens && before.lightZones === lightZones
-    && before.drawings === drawings && before.texts === texts
+    && before.drawings === drawings && before.texts === texts && before.measures === measures
     ? before
-    : { ...NONE, tokens, walls, lights, lightZones, fog, drawings, texts };
+    : { ...NONE, tokens, walls, lights, lightZones, fog, drawings, texts, measures };
 }
 
 /** `changes` sobre `object`, como escribe Atlas (`patchObjectIn`): un campo dado como `undefined` se quita. */
@@ -332,6 +334,11 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     toolSwitches: DEFAULT_TOOL_SWITCHES,
     lightPopover: null,
     lightZonePopover: null,
+    // La regla: lo que eligió y el panel de una medición conservada. Acá no se mide con una tecla apretada.
+    measureTool: DEFAULT_MEASURE_TOOL,
+    measurePopover: null,
+    heldRulerFrom: undefined,
+    tokenSettings: DEFAULT_TOKEN_SETTINGS,
     selectedIds: [],
     selectionMode: 'box',
     isDragging: false,
@@ -356,6 +363,9 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       } else if (kind === 'lightZones') {
         const zone = scene.getState().lightZones[id];
         if (zone) scene.getState().putLightZone(patched(zone, changes));
+      } else if (kind === 'measures') {
+        const measure = scene.getState().measures[id];
+        if (measure) scene.getState().putMeasure(patched(measure, changes));
       }
     },
     removeObjects: (ids) => {
@@ -364,6 +374,8 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       if (walls.length > 0) state.editWalls(walls, []);
       for (const id of ids) if (state.lights[id]) scene.getState().removeLight(id);
       for (const id of ids) if (state.lightZones[id]) scene.getState().removeLightZone(id);
+      const measures = ids.filter((id) => state.measures[id]);
+      if (measures.length > 0) scene.getState().removeMeasures(measures);
       const tokens = ids.filter((id) => state.tokens[id]);
       if (tokens.length > 0) host.removeTokens(tokens);
       // Un dibujo o un texto trabado se queda, como en Atlas (`removeObjectsIn`).
@@ -383,6 +395,23 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       const gone = new Set(ids.filter((id) => !state.drawings[id] && !state.texts[id] ? true : drawn.includes(id)));
       if (get().selectedIds.some((id) => gone.has(id))) set({ selectedIds: get().selectedIds.filter((id) => !gone.has(id)) });
     },
+    // Como `addMeasure` de Atlas: conserva una medición, en un paso de deshacer, hasta donde la escena tiene lugar.
+    addMeasure: (data) => {
+      if (Object.keys(scene.getState().measures).length >= MAX_MEASURES) return null;
+      // El id es el de su fila en la escena.
+      const id = crypto.randomUUID();
+      scene.getState().putMeasure({ id, kind: 'measure', ...data });
+      return id;
+    },
+    // Como `clearMeasures` de Atlas: saca todo lo que se conserva en el mapa, en un paso de deshacer.
+    clearMeasures: () => scene.getState().removeMeasures(Object.keys(scene.getState().measures)),
+    openMeasurePopover: (measureId) => {
+      if (get().measurePopover !== measureId) set({ measurePopover: measureId });
+    },
+    closeMeasurePopover: () => {
+      if (get().measurePopover !== null) set({ measurePopover: null });
+    },
+    setMeasureTool: (changes) => set((state) => ({ measureTool: { ...state.measureTool, ...changes } })),
     editWalls: (remove, add) => {
       const state = scene.getState();
       const walls = add.map((piece) => fromSegment(crypto.randomUUID(), piece));
@@ -503,11 +532,12 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     // El panel de una luz que ya no está se cierra, como en Atlas.
     const lightPopover = shown.lightPopover !== null && !objects.lights[shown.lightPopover] ? null : shown.lightPopover;
     const lightZonePopover = shown.lightZonePopover !== null && !objects.lightZones?.[shown.lightZonePopover] ? null : shown.lightZonePopover;
+    const measurePopover = shown.measurePopover !== null && !objects.measures?.[shown.measurePopover] ? null : shown.measurePopover;
     // Lo elegido que ya no está en la escena (otro lo borró) deja de estar elegido.
     const there = (id: string): boolean => !!(objects.tokens[id] ?? objects.drawings[id] ?? objects.texts[id]);
     const selectedIds = shown.selectedIds.every(there) ? shown.selectedIds : shown.selectedIds.filter(there);
-    if (objects === shown.objects && grid === shown.grid && state.lighting === shown.lighting && lightPopover === shown.lightPopover && lightZonePopover === shown.lightZonePopover && selectedIds === shown.selectedIds) return;
-    store.setState({ objects, grid, lighting: state.lighting, lightPopover, lightZonePopover, selectedIds });
+    if (objects === shown.objects && grid === shown.grid && state.lighting === shown.lighting && lightPopover === shown.lightPopover && lightZonePopover === shown.lightZonePopover && measurePopover === shown.measurePopover && selectedIds === shown.selectedIds) return;
+    store.setState({ objects, grid, lighting: state.lighting, lightPopover, lightZonePopover, measurePopover, selectedIds });
   });
 
   const measurement = (): MeasurementSettings => resolveMeasurementSettings(undefined, store.getState().grid);

@@ -285,7 +285,24 @@
         face: "measureMode",
         ready: true,
         menuLabel: "Opciones de la herramienta de medición",
-        menu: [{ rows: [{ item: "measure.rules", icon: "settings", label: "Reglas de medición…" }] }],
+        // El menú de la regla (`MeasureToolGroup` de Atlas). Su "en combate" espera a que el mapa sepa de combates.
+        menu: [
+          {
+            rows: [
+              {
+                segmented: "measure.dragDistance",
+                label: "Distancia al mover tokens",
+                options: [
+                  { value: "always", label: "Siempre" },
+                  { value: "never", label: "Nunca" },
+                ],
+                ready: true,
+              },
+              { toggle: "measure.snap", label: "Ajustar", ready: true },
+            ],
+          },
+          { rows: [{ item: "measure.rules", icon: "settings", label: "Reglas de medición…" }] },
+        ],
         modes: {
           label: "Modos de medición",
           pick: "measureMode",
@@ -295,16 +312,30 @@
             { value: "cone", icon: "triangle", label: "Cono", ready: true },
             { value: "square", icon: "square", label: "Cuadrado", ready: true },
             { value: "line", icon: "slash", label: "Línea", ready: true },
-            { value: "ranges", icon: "target", label: "Alcances" },
+            { value: "ranges", icon: "target", label: "Alcances", tip: "Hacé clic en un token o un lugar para ver sus alcances", ready: true },
           ],
         },
         bar: [
           {
             actions: [
-              { id: "measure.keep", icon: "pin", label: "Conservar", key: "K", tip: "Las mediciones se quedan en el mapa" },
-              { id: "measure.players", icon: "eye", label: "Visible para jugadores" },
-              { id: "measure.clear", icon: "trash-2", label: "Borrar", tip: "Quita lo que se conserva en este mapa" },
-              { id: "measure.look", icon: "palette", label: "Aspecto" },
+              { id: "measure.keep", toggle: "measure.keep", icon: "pin", label: "Conservar", key: "K", tip: "Las mediciones se quedan en el mapa", ready: true },
+              { id: "measure.players", toggle: "measure.players", icon: "eye", iconOff: "eye-off", label: "Visible para jugadores", ready: true },
+              // Los colores de una medición (`MEASURE_COLOR_SWATCHES` de Atlas): el del tema, y los del mapa sin el negro.
+              {
+                id: "measure.look",
+                icon: "palette",
+                label: "Aspecto",
+                ready: true,
+                menu: [
+                  {
+                    rows: [
+                      { item: "measure.color.default", swatch: "var(--interactive-accent)", label: "Predeterminado", ready: true },
+                      ...DRAW_COLOURS.filter(([value]) => value !== "#000000").map(([value, label]) => ({ item: `measure.color.${value}`, swatch: value, label, ready: true })),
+                    ],
+                  },
+                ],
+              },
+              { id: "measure.clear", icon: "trash-2", label: "Borrar", tip: "Quita lo que se conserva en este mapa", ready: true },
             ],
           },
         ],

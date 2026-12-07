@@ -206,6 +206,8 @@ export interface SceneState {
   removeLightZone(id: string): void;
   putMeasure(measure: KeptMeasure): void;
   removeMeasure(id: string): void;
+  /** Saca varias mediciones de una vez: un solo paso de deshacer. */
+  removeMeasures(ids: readonly string[]): void;
   /** Los dibujos y textos como quedan después de un cambio de Atlas, de una vez (un paso de deshacer). */
   setAnnotations(drawings: Record<string, DrawingStroke>, texts: Record<string, TextElement>): void;
   putDrawing(drawing: DrawingStroke): void;
@@ -314,6 +316,11 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     removeLightZone: (id) => set((state) => ({ lightZones: without(state.lightZones, id) })),
     putMeasure: (measure) => set((state) => ({ measures: { ...state.measures, [measure.id]: measure } })),
     removeMeasure: (id) => set((state) => ({ measures: without(state.measures, id) })),
+    removeMeasures: (ids) => set((state) => {
+      const measures = { ...state.measures };
+      for (const id of ids) delete measures[id];
+      return { measures };
+    }),
     setAnnotations: (drawings, texts) => set((state) => (state.drawings === drawings && state.texts === texts ? state : { drawings, texts })),
     putDrawing: (drawing) => set((state) => ({ drawings: { ...state.drawings, [drawing.id]: drawing } })),
     removeDrawing: (id) => set((state) => ({ drawings: without(state.drawings, id) })),

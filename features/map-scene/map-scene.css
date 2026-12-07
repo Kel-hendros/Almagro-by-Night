@@ -187,6 +187,12 @@ button.map-scene__menu-row:disabled {
     pointer-events: none;
 }
 
+/* El de una medición: con nuestra letra, sus dos botones no entran en el ancho del de Atlas. */
+.map-scene__atlas-layer > .atlas-measure-popover {
+    width: max-content;
+    min-width: 272px;
+}
+
 /* El color de una muestra lo dice quien la dibuja. */
 .map-scene__dialog-layer .atlas-swatch {
     background-color: var(--map-scene-swatch);

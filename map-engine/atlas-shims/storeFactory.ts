@@ -13,6 +13,8 @@ import type { App } from 'obsidian';
 import type { LevelView } from './levels/sceneLevels';
 import type { FogLook } from './fog/fogLook';
 import type { FogSlice } from './stores/fogSlice';
+import type { MeasuresSlice } from './stores/measuresSlice';
+import type { UISlice } from './stores/uiSlice';
 import type { AddedKind, ObjectChanges, ObjectInputs, PatchedKind } from './stores/sceneObjectKinds';
 import type { HistoryState } from './stores/history';
 import type { RoomsSlice } from './stores/roomsSlice';
@@ -43,6 +45,8 @@ type ShownState = Pick<
   | 'isDMScreenOpen' | 'isCommandPaletteOpen' | 'isAssetManagerOpen'
   // El panel de una escalera entre pisos: acá nunca hay
   | 'levelLinkPopover'
+  // La regla: lo que eligió, si se mide con la tecla apretada (acá nunca), y cómo se dibujan los anillos de los tokens
+  | 'measureTool' | 'heldRulerFrom' | 'tokenSettings'
 >
   // El piso que se mira: acá hay uno solo, y nunca se dice cuál
   & Pick<LevelView, 'viewedLevel'>
@@ -84,10 +88,13 @@ interface ShownActions {
 }
 
 /** Las acciones de Atlas sobre la niebla (`FogSlice`) que nuestro motor sabe hacer. */
+/** La regla: el panel de una medición conservada y lo que eligió la herramienta (`uiSlice`), y conservar y borrar mediciones (`MeasuresSlice`). */
+type ShownMeasureActions = Pick<UISlice, 'measurePopover' | 'openMeasurePopover' | 'closeMeasurePopover' | 'setMeasureTool'> & Pick<MeasuresSlice, 'addMeasure' | 'clearMeasures'>;
+
 type ShownFogActions = Pick<FogSlice, 'addFogOperation' | 'addFogOperations' | 'revealFogGround' | 'hideFogArea' | 'forgetFogArea' | 'hideRooms'>;
 
 // Los dibujos y textos se escriben con las acciones de Atlas, todas (`createAnnotationsActions`).
-export type ViewAtlasState = ShownState & ShownActions & ShownFogActions & AnnotationsSlice;
+export type ViewAtlasState = ShownState & ShownActions & ShownFogActions & ShownMeasureActions & AnnotationsSlice;
 
 /**
  * El estado como lo leen las piezas de Atlas: leerlo, seguir sus cambios (enteros o de una parte),

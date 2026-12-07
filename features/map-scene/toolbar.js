@@ -365,6 +365,8 @@
       const face = faceOf(spec, () => host.change(spec.toggle, !host.value(spec.toggle)), CHOICE_CLASS);
       const on = !!host.value(spec.toggle) && !!spec.ready;
       face.update({ active: on, pressed: on, disabled: !spec.ready });
+      // Apagado, otro dibujo: el ojo tachado de lo que los jugadores no ven.
+      if (spec.iconOff) face.setFace(on ? spec.icon : spec.iconOff, spec.label);
       return face.node;
     }
 

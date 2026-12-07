@@ -24,6 +24,8 @@
     reveal: "Pintá para marcar esa parte del mapa como ya explorada: los jugadores la ven apagada, como algo que recuerdan.",
     forget: "Pintá para que los jugadores olviden esa parte del mapa: vuelve a quedar sin explorar.",
     ruler: "Arrastrá para medir de un punto a otro. Con clics, punto a punto: Espacio suma una esquina, Enter termina, Retroceso quita la última. Con Alt, sin ajustar a la cuadrícula.",
+    ranges: "Clic en un token o en un lugar muestra sus alcances alrededor; otro clic los pasa ahí y Escape los saca.",
+    kept: " Lo medido queda en el mapa: arrastrá su marca para moverlo, clic en ella abre su panel y Suprimir lo borra.",
     area: "Arrastrá desde el origen para medir el área: se corta en los muros y cuenta los tokens que alcanza. Con Alt, sin ajustar a la cuadrícula.",
     draw: "Arrastrá para dibujar. Con Mover, o con el lápiz sobre algo ya dibujado, un clic lo elige: se arrastra, se cambia de tamaño por sus manijas y Suprimir lo borra. Clic derecho abre su menú.",
     drawLine: "Arrastrá para una línea, o hacé clic punto a punto: Enter o doble clic termina, Escape la deja. Con Mayús, derecha.",
@@ -366,7 +368,7 @@
     if (picked.tool === "move") return picked.moveMode === "laser" ? "laser" : "move";
     if (picked.tool === "fog") return "fog";
     if (picked.tool === "draw") return "draw";
-    if (picked.tool === "measure") return picked.measureMode === "ranges" ? null : "measure";
+    if (picked.tool === "measure") return "measure";
     if (picked.tool !== "lighting") return null;
     if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
     if (picked.lightingMode === "rooms") return picked.roomAction === "door" || picked.roomShape !== "bucket" ? "room" : null;
@@ -396,7 +398,7 @@
       const extra = { polygon: TOOL_HINTS.points, room: TOOL_HINTS.fogRoom, cells: TOOL_HINTS.fogCells, rectangle: TOOL_HINTS.fogSquare };
       hint = TOOL_HINTS[picked.fogMode] + (extra[picked.fogShape] || "");
     } else if (tool === "memory") hint = TOOL_HINTS[picked.memoryAction];
-    else if (tool === "measure") hint = picked.measureMode === "ruler" ? TOOL_HINTS.ruler : TOOL_HINTS.area;
+    else if (tool === "measure") hint = (TOOL_HINTS[picked.measureMode] ?? TOOL_HINTS.area) + (current.view.measureTool.keep ? TOOL_HINTS.kept : "");
     else if (tool === "draw") hint = { line: TOOL_HINTS.drawLine, text: TOOL_HINTS.drawText, stamp: TOOL_HINTS.drawStamp, cells: TOOL_HINTS.drawCells, eraser: TOOL_HINTS.drawEraser }[picked.drawMode] ?? TOOL_HINTS.draw;
     else if (tool) hint = TOOL_HINTS[tool];
     else if (picked.tool === "lighting" && picked.lightingMode === "explored-memory") hint = TOOL_HINTS.memoryNeeded;
@@ -594,9 +596,39 @@
     }));
   }
 
+  // Si un token que se arrastra muestra cuánto se movió: de cada uno, en su navegador (`dragDistance` de los ajustes de Atlas).
+  const DRAG_DISTANCE_KEY = "abn-map-drag-distance";
+
+  /** El valor de una fila de la barra o del menú de la regla (`MeasureToolBar` y `MeasureToolGroup` de Atlas). */
+  function measureValue(id) {
+    const view = current?.view;
+    if (!view) return null;
+    const tool = view.measureTool;
+    if (id === "measure.keep") return tool.keep;
+    if (id === "measure.players") return tool.players;
+    if (id === "measure.snap") return view.measureSnap;
+    if (id === "measure.dragDistance") return view.showsDragDistance ? "always" : "never";
+    if (id.startsWith("measure.color.")) return (tool.color ?? "default") === id.slice("measure.color.".length);
+    return null;
+  }
+
+  function changeMeasure(id, value) {
+    const view = current?.view;
+    if (!view) return;
+    if (id === "measure.keep") view.setMeasureTool({ keep: !!value });
+    else if (id === "measure.players") view.setMeasureTool({ players: !!value });
+    else if (id === "measure.snap") view.setMeasureSnap(!!value);
+    else if (id === "measure.dragDistance") {
+      view.setShowsDragDistance(value !== "never");
+      localStorage.setItem(DRAG_DISTANCE_KEY, value);
+    }
+    applyTool();
+  }
+
   /** El valor de una fila de los menús de la barra. */
   function menuValue(id) {
     if (id.startsWith("draw.")) return drawValue(id);
+    if (id.startsWith("measure.")) return measureValue(id);
     if (id === "lighting.snap") return picked.lightingMode === "rooms" ? roomSnap : lightingSnap;
     if (id === "move.select") return picked.tool === "move" && picked.moveMode !== "laser";
     if (id === "move.laser") return picked.tool === "move" && picked.moveMode === "laser";
@@ -626,6 +658,7 @@
 
   function changeMenu(id, value) {
     if (id.startsWith("draw.")) changeDraw(id, value);
+    else if (id.startsWith("measure.")) changeMeasure(id, value);
     else if (id === "move.lasso") current?.view.setSelectionMode(value ? "lasso" : "box");
     else if (id === "move.selectMore") current?.view.setSelectMore(!!value);
     else if (id === "move.snap") {
@@ -665,6 +698,11 @@
       choose({ tool: "move", moveMode: "move" });
       current?.view.selectAllTokens();
     }
+    else if (id.startsWith("measure.color.")) {
+      const colour = id.slice("measure.color.".length);
+      current?.view.setMeasureTool({ color: colour === "default" ? null : colour });
+      toolbar?.refresh();
+    } else if (id === "measure.clear") current?.view.clearMeasures();
     else if (id === "fog.coverAll") current?.view.coverAllFog();
     else if (id === "fog.deleteAll") current?.view.clearFog();
     else if (id === "fog.hideRooms") hideRooms();
@@ -678,6 +716,7 @@
     if (id === "undo") return !!history?.undo;
     if (id === "redo") return !!history?.redo;
     if (id === "fog.deleteAll") return !!current?.view.hasFog;
+    if (id === "measure.clear") return !!current?.view.hasKeptMeasures;
     // Solo el pincel tiene tamaño, y solo una textura el suyo.
     if (id === "fog.brushSize") return picked.fogShape === "brush";
     if (id === "fog.tileSize") return fogLook().kind === "picture";
@@ -901,6 +940,9 @@
       const modes = toolSpec("measure").modes.choices.filter((choice) => choice.ready);
       const at = modes.findIndex((choice) => choice.value === picked.measureMode);
       choose({ measureMode: modes[(at + 1) % modes.length].value });
+    } else if (key === "k") {
+      // Con la regla, K prende y apaga Conservar (`measureKeep` de Atlas).
+      if (picked.tool === "measure") changeMeasure("measure.keep", !current?.view.measureTool.keep);
     } else if (key === "b") {
       // Otra vez la tecla del lápiz pasa al modo siguiente (`nextDrawMode` de Atlas).
       if (picked.tool !== "draw") return choose({ tool: "draw" });
@@ -1015,6 +1057,7 @@
     current = opening;
     opening.view.setLaserLook(savedLaser());
     opening.view.setGmFogOpacity(savedFogOpacity());
+    opening.view.setShowsDragDistance(localStorage.getItem(DRAG_DISTANCE_KEY) !== "never");
     lastFogPicture = opening.view.fogLook.kind === "picture" ? opening.view.fogLook : null;
     opening.view.refreshPermissions();
 
@@ -1033,6 +1076,8 @@
       else if (state.lighting !== previous.lighting || state.weather !== previous.weather) toolbar?.refresh();
       // "Eliminar toda la niebla" solo tiene qué hacer si hay niebla.
       if ((Object.keys(state.fog).length > 0) !== (Object.keys(previous.fog).length > 0)) toolbar?.refresh();
+      // "Borrar" de la regla solo tiene qué hacer si hay algo conservado.
+      if (state.measures !== previous.measures && picked.tool === "measure") toolbar?.refresh();
       if (state.grid !== previous.grid) showGrid();
     });
     opening.view.onHistoryChange(() => {

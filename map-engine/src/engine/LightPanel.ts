@@ -66,14 +66,14 @@ export type LightPanelField = { id: string; section: number } & (
   /** Las luces predefinidas, y "A medida". La elegida es la marca de la luz en chico: `badge` de fondo y el dibujo de color `tint`. */
   | { type: 'kinds'; label: string; glyphBox: string; badge: string; tint: string; kinds: LightPanelKind[] }
   /** El color: unos comunes, o cualquier otro. */
-  | { type: 'colour'; label: string; customLabel: string; value: string; swatches: readonly { value: string; label: string }[]; set(color: string): void }
+  | { type: 'colour'; label: string; /** Sin esto, solo los comunes. */ customLabel?: string; value: string; swatches: readonly { value: string; label: string }[]; set(color: string): void }
   /** Los alcances: se escriben, o se arrastran en un deslizador con una punta por alcance, que no se cruzan. */
   | { type: 'ranges'; unit: string; ranges: LightPanelRange[]; values: number[]; labels: string[]; min: number; max: number; step: number; set(index: number, value: number): void }
   /** El haz y su núcleo, mitad y mitad, y debajo hacia dónde apunta. */
   | { type: 'beam'; sliders: LightPanelSlider[] }
   | ({ type: 'slider' } & LightPanelSlider)
   | { type: 'select'; label: string; value: string; options: readonly { value: string; label: string }[]; set(value: string): void }
-  | { type: 'toggle'; label: string; value: boolean; set(value: boolean): void }
+  | { type: 'toggle'; label: string; value: boolean; /** No se puede cambiar, y `hint` dice por qué. */ disabled?: boolean; hint?: string | undefined; set(value: boolean): void }
   /** Un texto que vale al terminar de escribirlo (Enter, o salir del campo); vacío lo quita. */
   | { type: 'text'; label: string; value: string; placeholder: string; set(text: string | undefined): void }
   /** Una opción entre varias, en segmentos; con `value` que no es ninguna, ninguna va marcada. */
@@ -87,6 +87,9 @@ export interface LightPanelAction {
   /** De Lucide. */
   icon: string;
   destructive: boolean;
+  /** No se puede usar, y `tip` dice por qué. */
+  disabled?: boolean;
+  tip?: string | undefined;
   run(): void;
 }
 
@@ -101,7 +104,8 @@ export interface LightPanel {
   /** La luz, o la zona de luz, que se configura. */
   lightId: string;
   /** El panel de una zona de luz (`atlas-light-popover--zone` de Atlas) en vez del de una luz. */
-  variant?: 'zone';
+  /** `measure`: el de una medición conservada (`atlas-measure-popover`), que deja Suprimir al mapa. */
+  variant?: 'zone' | 'measure';
   title: string;
   fields: LightPanelField[];
   actions: LightPanelAction[];

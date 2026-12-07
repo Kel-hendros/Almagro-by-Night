@@ -1,284 +1,225 @@
+import type { FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import type { GridSystem } from '../atlas/grid/GridSystem';
-import { resolveMeasurementSettings, type MeasurementSettings } from '../atlas/grid/measurementFormat';
-import type { AreaMap } from '../atlas/measure/areaOnMap';
-import { isAura, measureList } from '../atlas/measure/keptMeasures';
-import type { AreaToken } from '../atlas/measure/measureTokens';
-import { DEFAULT_MEASURE_TOOL, type KeptMeasure, type MeasureShapeKind, type MeasureToolOptions } from '../atlas/measure/measureTypes';
-import type { MeasureLook } from '../atlas/pixi/measure/DrawnMeasure';
-import { LiveMeasuring, type LiveMeasuringState } from '../atlas/pixi/measure/LiveMeasuring';
-import { MeasuredScene } from '../atlas/pixi/measure/MeasuredScene';
-import { MeasureInput } from '../atlas/pixi/measure/MeasureInput';
-import { MeasureLayer } from '../atlas/pixi/measure/MeasureLayer';
-import { MeasurePartsVisibility } from '../atlas/pixi/measurePartsVisibility';
-import { cssColorToHexNumber } from '../atlas/pixi/utils/colorUtils';
-import type { GridState } from '../atlas/types/gridTypes';
-import { atlasGrid } from './atlasStore';
-import type { SceneState, SceneStore } from './sceneStore';
-import { segmentsOf } from './wallSegments';
+import { measureList } from '../atlas/measure/keptMeasures';
+import type { KeptMeasure, MeasureMode as AtlasMeasureMode, MeasureToolOptions } from '../atlas/measure/measureTypes';
+import { MeasureRenderer, type MeasureStore } from '../atlas/pixi/measure/MeasureRenderer';
+import type { MeasurePlayersView } from '../atlas/pixi/measurePartsVisibility';
+import { isHandled, markHandled } from '../atlas/pixi/utils/handledEvents';
+import { isPrimaryPress } from '../atlas/pixi/utils/pointerButtons';
+import type { ViewAtlasState } from '../atlas/storeFactory';
+import { tokenFootprints } from '../atlas/vision/measureOrigin';
+import type { AtlasStore } from './atlasStore';
 
-/** El color de una medición cuando el tema no dice otro. */
-const FALLBACK_ACCENT = '#00ffff';
-
-/** Si la tecla se está escribiendo en un campo de texto: es de ese campo. */
-function isTextEntryTarget(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement);
-}
-
-/** Con qué mide la regla: en línea (con esquinas) o un área (círculo, cono, cuadrado, línea ancha). */
-export type MeasureMode = MeasureShapeKind;
+/** Qué hace la regla con un clic: mide con una forma, o muestra los alcances alrededor de un token o un punto. */
+export type MeasureMode = AtlasMeasureMode;
 
 export interface MeasuringDeps {
   viewport: Viewport;
-  store: SceneStore;
+  canvas: HTMLCanvasElement;
+  /** Nuestra escena como el estado de Atlas: de ahí lee la regla y ahí escribe lo que conserva. */
+  atlas: AtlasStore;
   grid: GridSystem;
   /** El tamaño del mapa: las áreas se cortan en las mismas paredes selladas que la luz. */
   bounds(): { width: number; height: number } | null;
   /** Quien mira lo hace como jugador: no ve las marcas que son solo del narrador. */
   playerView(): boolean;
+  /** Si quien mira puede editar la escena: solo él mueve, cambia y borra lo conservado. */
+  canEdit(): boolean;
+  /** El token que hay en un punto del mapa, o ninguno. */
+  tokenAt(x: number, y: number): string | null;
   requestRender(): void;
 }
 
-/** Lo que las piezas de Atlas leen de una escena, armado desde la nuestra. */
-type AtlasScene = Parameters<MeasuredScene['follow']>[0];
-
-const tokenRecords = new WeakMap<SceneState['tokens'], Record<string, AreaToken>>();
-
-/** Los tokens de la escena como los leen las áreas de Atlas; el mismo objeto mientras no cambien. */
-function areaTokens(tokens: SceneState['tokens']): Record<string, AreaToken> {
-  let record = tokenRecords.get(tokens);
-  if (!record) {
-    record = Object.fromEntries(Object.values(tokens).map((token) => [token.id, { id: token.id, x: token.x, y: token.y, size: token.size } as AreaToken]));
-    tokenRecords.set(tokens, record);
-  }
-  return record;
-}
+type Listener = (state: ViewAtlasState, previous: ViewAtlasState) => void;
 
 /**
- * La regla y las formas de medir, con las piezas de la herramienta de medición de Atlas: su
- * entrada (`MeasureInput`), la medición en curso (`LiveMeasuring`) y su dibujo (`MeasureLayer`).
- * Hace lo que `pixi/measure/MeasureRenderer.ts` de Atlas, que no se puede traer porque lee su propio estado.
+ * La regla: el director de la herramienta de medir de Atlas (`MeasureRenderer`), traído entero. Él
+ * escucha el puntero y las teclas, dibuja lo que se mide y lo que se conserva, con sus manijas, la
+ * consulta de alcance y los anillos de Alcances; acá se le da lo que en Atlas le da
+ * `PixiRendererOrchestrator`:
  *
- * - Regla: arrastrar mide de un punto a otro; con clics, punto a punto (Espacio suma una esquina,
- *   Enter termina, Retroceso quita la última, Escape la deja).
- * - Círculo, cono, cuadrado y línea: arrastrar desde el origen. Las áreas se cortan en las paredes.
- * - Los puntos caen en la cuadrícula; con Alt, donde está el puntero.
- * - Una medición suelta se queda un momento y se desvanece.
- *
- * De las mediciones que quedan en el mapa se dibujan las que la escena tiene: hoy, las auras de los
- * tokens, cada una alrededor del suyo. Todavía sin conservar las que se miden con la regla, sin
- * mostrar las que están en curso a las otras pantallas y sin el modo Alcances.
+ * - Lee y escribe nuestra escena como el estado de Atlas (`atlasStore`). Un token que se arrastra
+ *   todavía no está en la escena donde va: se le dice por dónde va (`hold`), y su aura lo sigue.
+ * - Las distancias son en metros reales: una diagonal mide lo que mide, no una celda.
+ * - Las manijas de lo conservado toman el clic antes que la regla y que las demás herramientas.
+ * - Qué ve un jugador de lo medido lo dice quién mira (`playersView` de Atlas).
  */
 export class Measuring {
-  private readonly layer: MeasureLayer;
-  private readonly parts: MeasurePartsVisibility;
-  private readonly live: LiveMeasuring;
-  private readonly input: MeasureInput;
-  private readonly scene: MeasuredScene;
-  private tool: MeasureToolOptions = DEFAULT_MEASURE_TOOL;
-  private accent = cssColorToHexNumber(FALLBACK_ACCENT);
-  private drawnZoom = 1;
-  /** La escena como la leen las piezas de Atlas, y de qué se armó. */
-  private atlas: { from: SceneState; held: number; scene: AtlasScene & { grid: GridState } } | null = null;
+  private readonly renderer: MeasureRenderer;
+  private readonly listeners = new Set<Listener>();
   /** Los tokens que se arrastran, por donde van: su aura va con ellos. */
   private readonly held = new Map<string, { x: number; y: number }>();
-  private heldVersion = 0;
-  /** Los tokens que quien mira no ve: sus auras tampoco se muestran. */
+  /** El estado como lo lee la regla, y de cuál se armó. */
+  private shown: { from: ViewAtlasState; state: ViewAtlasState } | null = null;
+  /** Los tokens que quien mira no ve: lo que se mide desde ellos tampoco se muestra. */
   private hiddenTokens: ReadonlySet<string> = new Set();
-  /** Las mediciones que se muestran, y de qué salieron. */
-  private kept: { from: SceneState['measures']; hidden: ReadonlySet<string>; list: readonly KeptMeasure[] } | null = null;
+  private readonly audienceListeners = new Set<() => void>();
+  private overHandle = false;
   private readonly unsubscribe: () => void;
 
   constructor(private readonly deps: MeasuringDeps) {
-    const { viewport } = deps;
-    const atlasStore = { getState: () => this.liveState() };
-    this.scene = new MeasuredScene({ getState: () => this.atlasScene() });
-    this.scene.bounds = deps.bounds;
-    this.layer = new MeasureLayer(viewport, () => this.look(), {
-      kept: (parts, audience) => this.parts.keep(parts, audience),
-      forgotten: (parts) => this.parts.forget(parts),
-      marked: (parts) => this.parts.marked(parts),
-    });
-    this.parts = new MeasurePartsVisibility(this.layer.liveParts, () => null, []);
-    this.live = new LiveMeasuring({
-      store: atlasStore,
-      grid: deps.grid,
-      layer: this.layer,
-      parts: this.parts,
-      measuring: () => this.input.measuring,
-      changed: (live) => {
-        if (live) this.drawnZoom = viewport.scale.x;
-        deps.requestRender();
+    const { viewport, atlas } = deps;
+    // Antes que la regla escuche el puntero: un clic que una manija toma ya no empieza una medición.
+    viewport.on('pointerdown', this.onPress);
+    viewport.on('pointermove', this.onMove);
+    const store: MeasureStore & { temporal?: unknown } = {
+      getState: () => this.state(),
+      subscribe: (listener) => {
+        this.listeners.add(listener as Listener);
+        return () => this.listeners.delete(listener as Listener);
       },
-      // Todavía no se conservan mediciones.
-      full: () => undefined,
+      // Mover una medición es un paso de deshacer del historial de la escena.
+      temporal: atlas.store.temporal,
+    };
+    this.renderer = new MeasureRenderer(viewport, store, deps.grid);
+    this.renderer.measurementSettingsProvider = () => ({ ...atlas.measurement(), diagonalRule: 'euclidean' });
+    this.renderer.mapBounds = deps.bounds;
+    this.renderer.rangeSources = { tokenAt: deps.tokenAt, movement: atlas.movement };
+    this.renderer.playersView = this.playersView();
+    this.unsubscribe = atlas.store.subscribe((state, previous) => {
+      const before = this.wrap(previous);
+      this.shown = null;
+      this.tell(this.state(), before);
+      // Sin la herramienta, o con otro modo, los anillos y lo que se medía se van: se dibuja de nuevo.
+      if (state.objects.measures !== previous.objects.measures || state.measureTool !== previous.measureTool || state.measurePopover !== previous.measurePopover
+        || state.activeTool !== previous.activeTool) deps.requestRender();
     });
-    this.input = new MeasureInput(viewport, this.live, {
-      typed: (event) => isTextEntryTarget(event.target),
-      areMaps: () => true,
-    });
-    viewport.on('zoomed', this.onZoom);
-    this.scene.follow(this.atlasScene());
-    this.unsubscribe = deps.store.subscribe(() => this.follow());
-    this.showKept();
-    this.refresh();
   }
 
-  /** Hay una medición a medio hacer. */
-  get busy(): boolean {
-    return this.input.measuring;
+  /** Lo que eligió la regla: con qué mide, si conserva, si lo ven los jugadores, y con qué color y efecto. */
+  get tool(): MeasureToolOptions {
+    return this.deps.atlas.store.getState().measureTool;
   }
 
-  /** La regla toma el puntero, o lo deja y suelta lo que se medía. */
-  setActive(on: boolean): void {
-    if (on) this.accent = this.themeAccent();
-    else this.live.clear();
-    this.input.setEnabled(on);
+  setTool(changes: Partial<MeasureToolOptions>): void {
+    this.deps.atlas.store.getState().setMeasureTool(changes);
   }
 
-  /** Con qué forma se mide. Cambiarla deja lo que se estaba midiendo. */
-  setMode(mode: MeasureMode): void {
-    if (mode === this.tool.mode) return;
-    this.input.cancel();
-    this.live.clear();
-    this.tool = { ...this.tool, mode };
+  /** Lo que se conserva en el mapa, auras incluidas. */
+  get kept(): readonly KeptMeasure[] {
+    return measureList(this.deps.atlas.store.getState().objects.measures);
   }
 
-  /** Escape: deja la medición en curso. Devuelve si había una. */
+  /** Saca todo lo que se conserva en el mapa, en un paso de deshacer. */
+  clear(): void {
+    this.deps.atlas.store.getState().clearMeasures();
+  }
+
+  /** Los tokens que hay dentro de un área conservada. */
+  tokensIn(id: string): readonly string[] {
+    return this.renderer.tokensIn(id);
+  }
+
+  /** Escape: deja la medición que se movía, cierra el panel de una conservada o saca los anillos de Alcances. Devuelve si había algo. */
   cancel(): boolean {
-    if (!this.input.measuring) return false;
-    this.input.cancel();
-    return true;
+    return this.renderer.handles.handleEscape() || this.renderer.ranges.handleEscape();
   }
 
-  /** Cambió quién mira: las marcas que son solo del narrador se muestran o se esconden. */
+  /** Suprimir sobre la manija de una medición conservada, o con su panel abierto, la saca. Devuelve si sacó una. */
+  handleDelete(): boolean {
+    return this.works() && this.renderer.handles.handleDelete();
+  }
+
+  /** Cambió quién mira: lo que es solo del narrador se muestra o se esconde. */
   refresh(): void {
-    this.layer.gmMarks.visible = !this.deps.playerView();
-    this.showKept();
+    for (const listener of this.audienceListeners) listener();
     this.deps.requestRender();
   }
 
   /** El token `id` se arrastra y va por `at`, o (`null`) ya se soltó: su aura lo sigue. */
   hold(id: string, at: { x: number; y: number } | null): void {
+    const before = this.state();
     if (at) this.held.set(id, at);
     else if (!this.held.delete(id)) return;
-    this.heldVersion++;
-    this.scene.follow(this.atlasScene());
-    if (this.layer.aurasMoved()) this.deps.requestRender();
+    this.shown = null;
+    this.tell(this.state(), before);
+    this.deps.requestRender();
   }
 
-  /** Quien mira no ve estos tokens: tampoco sus auras. */
+  /** Quien mira no ve estos tokens: tampoco lo que se mide desde ellos, ni sus auras. */
   setHiddenTokens(ids: ReadonlySet<string>): void {
     this.hiddenTokens = ids;
-    this.showKept();
+    this.refresh();
   }
 
-  /** Las mediciones de la escena que se muestran: todas, menos las auras de tokens que quien mira no ve. */
-  private showKept(): void {
-    const { measures } = this.deps.store.getState();
-    if (this.kept?.from !== measures || this.kept.hidden !== this.hiddenTokens) {
-      const all = measureList(measures);
-      const hidden = this.hiddenTokens;
-      const list = hidden.size > 0 && all.some((measure) => isAura(measure) && hidden.has(measure.follows))
-        ? all.filter((measure) => !(isAura(measure) && hidden.has(measure.follows)))
-        : all;
-      this.kept = { from: measures, hidden, list };
-    }
-    this.layer.setKept(this.kept.list);
-    this.deps.requestRender();
+  /** El mapa se encuadró sin pasar por la rueda: lo medido se dibuja con ese zoom. */
+  zoomed(): void {
+    this.renderer.rulesChanged();
+  }
+
+  /** El mapa dejó de ser lo que se mira: lo que se medía se suelta. */
+  leave(): void {
+    this.renderer.leave();
   }
 
   destroy(): void {
     this.unsubscribe();
-    this.deps.viewport.off('zoomed', this.onZoom);
-    this.live.destroy();
-    this.input.destroy();
-    this.layer.destroy();
+    this.deps.viewport.off('pointerdown', this.onPress);
+    this.deps.viewport.off('pointermove', this.onMove);
+    this.renderer.destroy();
+    this.listeners.clear();
+    this.audienceListeners.clear();
   }
 
-  /** Las formas y sus etiquetas mantienen su tamaño en pantalla: con otro zoom se dibujan de nuevo. */
-  /** El mapa se encuadró sin pasar por la rueda: se dibuja con ese zoom. */
-  zoomed(): void {
-    this.onZoom();
+  /** Lo conservado se mueve, se cambia y se borra en la vista del narrador. */
+  private works(): boolean {
+    return this.deps.canEdit() && !this.deps.playerView();
   }
 
-  private readonly onZoom = (): void => {
-    if (this.deps.viewport.scale.x === this.drawnZoom) return;
-    this.drawnZoom = this.deps.viewport.scale.x;
-    this.layer.redraw();
+  private tell(state: ViewAtlasState, previous: ViewAtlasState): void {
+    for (const listener of this.listeners) listener(state, previous);
+  }
+
+  private state(): ViewAtlasState {
+    const from = this.deps.atlas.store.getState();
+    if (this.shown?.from !== from) this.shown = { from, state: this.wrap(from) };
+    return this.shown.state;
+  }
+
+  /** El estado con los tokens que se arrastran por donde van. */
+  private wrap(state: ViewAtlasState): ViewAtlasState {
+    if (this.held.size === 0) return state;
+    const tokens = { ...state.objects.tokens };
+    for (const [id, at] of this.held) if (tokens[id]) tokens[id] = { ...tokens[id]!, ...at };
+    return { ...state, objects: { ...state.objects, tokens } };
+  }
+
+  /** Cómo ven los jugadores los tokens desde los que se mide (`MeasurePlayersView` de Atlas). */
+  private playersView(): MeasurePlayersView {
+    const visible = (id: string): boolean => !this.state().objects.tokens[id]?.isHidden;
+    return {
+      footprints: () => {
+        const state = this.state();
+        return tokenFootprints(state.objects.tokens, {}, this.deps.grid.getOptions().size, state.tokenSettings.tokenRingSize);
+      },
+      seenAtStart: () => visible,
+      seenOnCanvas: () => (this.deps.playerView() ? (id) => !this.hiddenTokens.has(id) && visible(id) : null),
+      onChange: (listener) => {
+        this.audienceListeners.add(listener);
+        return () => this.audienceListeners.delete(listener);
+      },
+    };
+  }
+
+  private readonly onPress = (event: FederatedPointerEvent): void => {
+    if (!isPrimaryPress(event) || isHandled(event) || !this.works()) return;
+    const { x, y } = this.deps.viewport.toWorld(event.global);
+    if (this.renderer.pointer.pointerDown(x, y, event)) markHandled(event);
   };
 
-  /** Otras paredes cortan las áreas de nuevo; otros tokens se cuentan de nuevo; otra cuadrícula mide distinto. */
-  private follow(): void {
-    const before = this.atlas?.scene.grid;
-    const scene = this.atlasScene();
-    const changed = this.scene.follow(scene);
-    if (changed.walls) this.layer.wallsChanged();
-    if (changed.tokens) {
-      this.layer.tokensChanged();
-      this.layer.aurasMoved();
+  private readonly onMove = (event: FederatedPointerEvent): void => {
+    if (!this.works()) return;
+    const { x, y } = this.deps.viewport.toWorld(event.global);
+    const cursor = this.renderer.pointer.cursorAt(x, y);
+    if (cursor !== null) {
+      this.deps.canvas.style.cursor = cursor;
+      this.overHandle = true;
+      this.deps.requestRender();
+    } else if (this.overHandle) {
+      this.overHandle = false;
+      this.deps.canvas.style.cursor = this.deps.atlas.store.getState().activeTool === 'measure' ? 'crosshair' : '';
+      this.deps.requestRender();
     }
-    if (this.deps.store.getState().measures !== this.kept?.from) this.showKept();
-    if (scene.grid !== before) this.layer.redraw();
-  }
-
-  /** El color de acento del tema de la aplicación. */
-  private themeAccent(): number {
-    const color = getComputedStyle(document.body).getPropertyValue('--theme-accent').trim();
-    return cssColorToHexNumber(color || FALLBACK_ACCENT);
-  }
-
-  /** La escena como la leen las piezas de Atlas: sus paredes, sus tokens y su cuadrícula, que mide en metros. */
-  private atlasScene(): AtlasScene & { grid: GridState } {
-    const state = this.deps.store.getState();
-    const known = this.atlas;
-    if (known && known.held === this.heldVersion && known.from.walls === state.walls && known.from.tokens === state.tokens && known.from.grid === state.grid
-      && known.from.measures === state.measures) return known.scene;
-    const grid = atlasGrid(state.grid);
-    let tokens = areaTokens(state.tokens);
-    if (this.held.size > 0) {
-      tokens = { ...tokens };
-      for (const [id, at] of this.held) if (tokens[id]) tokens[id] = { ...tokens[id]!, ...at };
-    }
-    const scene = {
-      grid,
-      objects: { walls: segmentsOf(state.walls), tokens, measures: state.measures },
-    } as unknown as AtlasScene & { grid: GridState };
-    this.atlas = { from: state, held: this.heldVersion, scene };
-    return scene;
-  }
-
-  /** Lo que lee la medición en curso. */
-  private liveState(): LiveMeasuringState {
-    return {
-      grid: this.atlasScene().grid,
-      measureTool: this.tool,
-      lighting: this.deps.store.getState().lighting,
-      addMeasure: () => null,
-    };
-  }
-
-  private settings(): MeasurementSettings {
-    // Las distancias son en metros reales: una diagonal mide lo que mide, no una celda.
-    return { ...resolveMeasurementSettings(undefined, this.atlasScene().grid), diagonalRule: 'euclidean' };
-  }
-
-  private look(): MeasureLook {
-    const scene = this.atlasScene();
-    const grid = this.deps.grid.getOptions();
-    const settings = this.settings();
-    const measured = this.scene;
-    let map: AreaMap | null = null;
-    return {
-      zoom: this.deps.viewport.scale.x,
-      grid,
-      settings,
-      accent: this.accent,
-      get map(): AreaMap {
-        return (map ??= measured.areaMap(scene, grid, settings));
-      },
-      tokens: () => measured.tokens(),
-      ringScale: 1,
-    };
-  }
+  };
 }

@@ -71,8 +71,6 @@ export interface SceneToolsDeps {
   /** Dónde se dibuja la niebla. */
   /** Quien mira lo hace como jugador. */
   playerView(): boolean;
-  /** La regla toma el puntero o lo deja (lo suyo lo escucha ella misma, como en Atlas). */
-  setMeasuring(on: boolean): void;
   /** Escape con la regla: deja la medición en curso. Devuelve si había una. */
   cancelMeasuring(): boolean;
   /** El token que hay en un punto del mapa, o ninguno. */
@@ -264,7 +262,6 @@ export class SceneTools {
     else if (tool === 'zone') atlas.setLightingTool({ mode: 'light-zone' });
     else if (tool === 'memory') atlas.setLightingTool({ mode: 'explored-memory' });
     atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'draw' ? 'draw' : tool === 'move' ? 'move' : tool === 'laser' ? 'laser-pointer' : 'wall');
-    this.deps.setMeasuring(tool === 'measure');
     const editing = tool !== 'move';
     this.applyPan();
     this.deps.setTokensInteractive(!editing);

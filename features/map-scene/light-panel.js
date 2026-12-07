@@ -144,7 +144,8 @@
         picker.addEventListener("change", end);
         picker.addEventListener("blur", end);
         custom.append(picker);
-        grid.append(custom);
+        // Una medición solo toma los colores comunes (`MEASURE_COLOR_SWATCHES` de Atlas).
+        if (field.customLabel) grid.append(custom);
         group.append(grid);
         return {
           node: group,
@@ -158,7 +159,7 @@
               button.classList.toggle("atlas-swatch--active", active);
               button.replaceChildren(...(active ? [controls().icon("check", "atlas-swatch-check")] : []));
             });
-            const isCustom = !next.swatches.some((swatch) => swatch.value.toLowerCase() === value);
+            const isCustom = !!next.customLabel && !next.swatches.some((swatch) => swatch.value.toLowerCase() === value);
             custom.classList.toggle("atlas-swatch--active", isCustom);
             if (isCustom) custom.style.setProperty("--map-scene-swatch", next.value);
             else custom.style.removeProperty("--map-scene-swatch");
@@ -248,11 +249,13 @@
 
       toggle(field) {
         const { row, label, control } = labelledRow((labelledBy) => controls().toggle({ labelledBy, onChange: (value) => fieldOf(field.id)?.set(value) }));
+        // Apagado, dice por qué al dejarle el puntero encima (`SwitchRow` de Atlas).
+        controls().tooltip(control.node, () => ({ label: fieldOf(field.id)?.hint ?? "" }));
         return {
           node: row,
           update(next) {
             label.textContent = next.label;
-            control.update(next.value);
+            control.update(next.value, !!next.disabled);
           },
         };
       },
@@ -366,16 +369,22 @@
   function actionsRow(panel) {
     const row = element("div", "atlas-light-popover__section atlas-light-popover__actions");
     // En el de una zona, Eliminar va a la derecha, como en Atlas.
-    if (panel.variant === "zone") row.append(element("span"));
-    panel.actions.forEach((action, index) => {
+    // También en el de una medición que no tiene más que Eliminar.
+    if (panel.variant === "zone" || (panel.variant === "measure" && panel.actions.length === 1)) row.append(element("span"));
+    const buttons = panel.actions.map((action, index) => {
       const button = element("button", "btn btn--ghost btn--sm");
       button.type = "button";
       button.classList.toggle("atlas-light-popover__delete", action.destructive);
       button.append(controls().icon(action.icon), element("span", "", action.label));
       button.addEventListener("click", () => drawn?.panel.actions[index]?.run());
-      row.append(button);
+      // Un botón apagado no recibe el puntero: el cartel que dice por qué va en lo que lo envuelve.
+      const wrap = element("span");
+      wrap.append(button);
+      controls().tooltip(wrap, () => ({ label: drawn?.panel.actions[index]?.tip ?? "" }));
+      row.append(wrap);
+      return button;
     });
-    return row;
+    return { row, buttons };
   }
 
   /** De qué está hecho el panel: mientras no cambie, se pone al día sin armarlo de nuevo. */
@@ -384,10 +393,13 @@
 
   function build(panel, host) {
     const { fields, nodes } = layout(panel.fields, builders);
-    host.replaceChildren(...nodes, actionsRow(panel));
+    const actions = actionsRow(panel);
+    host.replaceChildren(...nodes, actions.row);
     host.classList.toggle("atlas-light-popover--zone", panel.variant === "zone");
+    // Por esta clase sabe la regla de Atlas que un clic es en el panel de una medición (`MeasureHandleInteraction`).
+    host.classList.toggle("atlas-measure-popover", panel.variant === "measure");
     host.setAttribute("aria-label", panel.title);
-    return { fields, shape: shapeOf(panel) };
+    return { fields, buttons: actions.buttons, shape: shapeOf(panel) };
   }
 
   function place(host) {
@@ -409,8 +421,9 @@
     if (drawn?.panel !== panel) {
       const opening = !drawn;
       const built = drawn?.shape === shapeOf(panel) ? drawn : build(panel, host);
-      drawn = { panel, fields: built.fields, shape: built.shape };
+      drawn = { panel, fields: built.fields, buttons: built.buttons, shape: built.shape };
       panel.fields.forEach((field, index) => drawn.fields[index].update(field));
+      panel.actions.forEach((action, index) => (drawn.buttons[index].disabled = !!action.disabled));
       host.classList.remove("hidden");
       controls().drawIcons();
       // El foco entra al panel de una luz al abrirse, así Tab llega a su primer control. El de una

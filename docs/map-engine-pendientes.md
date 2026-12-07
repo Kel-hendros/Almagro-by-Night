@@ -23,7 +23,6 @@ atarlo. Se va sumando a medida que se trae cada parte de Atlas. Cuando algo se a
 | Falta | Cómo quedó listo |
 |---|---|
 | **Probar que el aura se va al borrar su token**, y cómo la ve un jugador. | El store la saca con el token (`removeToken`), y en la tabla `map_measures.token_id` borra en cascada. |
-| **Mediciones de la regla que quedan en el mapa.** Hoy solo se guardan auras. | La tabla `map_measures` guarda cualquier `KeptMeasure` de Atlas, no solo auras (`sql/map_measures.sql`), y `sceneDb.ts` ya las lee, las guarda y las recibe en vivo. Falta que la herramienta de medir las conserve: en `engine/Measuring.ts`, `full: () => undefined` con el comentario "Todavía no se conservan mediciones". |
 
 ## Mover y puntero láser
 
@@ -37,6 +36,27 @@ de otra pantalla llegando en vivo, y el menú.
 | **"Ajustar" no se guarda**: vuelve a prendido al reabrir la escena. | En Atlas tampoco se guarda entre sesiones. El color y el tamaño del láser sí, en el equipo (`localStorage`, clave `abn-map-laser`, en `features/map-scene/index.js`); en Atlas van en los ajustes del narrador. |
 | **El láser rápido de un jugador** (botón del medio) también corre el mapa. | Los jugadores corren el mapa con cualquier botón (`SceneTools.applyPan`). El láser en sí les funciona y se comparte (`Laser.ts`); no tienen barra, así que solo tienen el rápido. Sin probar con un jugador real. |
 | **Quién ve el láser de quién.** Hoy todos ven el de todos los que están en la escena. | Cada pantalla cuenta el suyo por el canal de la escena (evento `laser` en `sceneDb.ts`); en Atlas lo reparte el narrador y puede callar el de un jugador. |
+
+## Regla
+
+La regla es ahora el director de Atlas entero (`MeasureRenderer`, envuelto en `engine/Measuring.ts`):
+mide, conserva, dibuja las manijas de lo conservado y los anillos de Alcances. La barra quedó como
+`MeasureToolBar`: Conservar (K), Visible para jugadores, Aspecto (color) y Borrar; el menú, como
+`MeasureToolGroup`. El panel de una medición conservada es `engine/MeasurePanel.ts`, sobre el mismo
+panel de las luces. Probado como narrador: medir, conservar regla y círculo (se guardan en
+`map_measures` y llegan en vivo), abrir el panel desde la manija, cambiar el color, "Sigue al
+token", "Seleccionar tokens", Alcances sobre un token, y que la vista de jugador muestra lo
+conservado sin manijas.
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **Efectos de un área** (Fuego, Escarcha, Relámpago, Niebla, Resplandor, Sombra), en Aspecto y en el panel (`MeasureLook`). | `MeasureRenderer` recibe un `ViewPlayback` para `AreaEffects`; acá se arma sin él y las áreas quedan con su relleno liso. `measureTool.effect` ya está en el estado. Falta armar el playback y las filas del menú. |
+| **"Reglas de medición…"** del menú. | En Atlas abre los ajustes de la colección (diagonales, unidades, bandas de alcance). Acá las distancias son metros reales (`diagonalRule: 'euclidean'` en `Measuring.ts`); la fila está, apagada. |
+| **"En combate"** en "Distancia al mover tokens". | Solo Siempre y Nunca (`MapView.setShowsDragDistance`, guardado en el navegador: `abn-map-drag-distance`). La tercera opción mira `initiative.isActive`, que el mapa todavía no conoce. |
+| **El ancho de una línea es un deslizador**, no el contador de Atlas (`Stepper`). | `MeasurePanel.width`: mismos límites (1 a `MAX_LINE_WIDTH` celdas) y también deja ese ancho en la regla. |
+| **El panel de una medición es más ancho que el de Atlas.** | Con nuestra letra sus dos botones no entran en 272 px: `.atlas-measure-popover` en `map-scene.css` toma el ancho de su contenido. |
+| **Sin probar:** Borrar (y deshacerlo), arrastrar y girar una medición por sus manijas, Suprimir sobre una manija, "Se detiene en los muros", "Visible para jugadores" de una sola medición vista por un jugador de verdad, el ancho de una línea, el color elegido en Aspecto, Ajustar, y "Nunca" en la distancia al mover. | Todo pasa por el código de Atlas (`MeasureHandles`, `PointedMeasures`, `RangeRings`) y por `atlasStore.ts` (`addMeasure`, `clearMeasures`, `patchObject('measures')`). Borrar no se probó porque en la escena de prueba había mediciones de Gabriel. |
+| **Lo que mide un jugador.** | En Atlas un jugador mide con la regla y los demás lo ven (`liveMeasure` en línea). Acá la regla solo la usa el narrador y lo que se mide sin conservar no se comparte. |
 
 ## Niebla
 

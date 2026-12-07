@@ -20,6 +20,7 @@ import { Lighting } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
 import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
+import { MeasurePanelHost } from './MeasurePanel';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
 import { cssColorToHexNumber } from '../atlas/pixi/utils/colorUtils';
@@ -38,6 +39,7 @@ import { PIN_ICON_GROUPS, PIN_ICON_PATHS } from '../atlas/types/pinIcons';
 import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
+import type { MeasureToolOptions } from '../atlas/measure/measureTypes';
 import { Weather } from './Weather';
 import { SelectionManager } from '../atlas/pixi/SelectionManager';
 import { picksMore } from '../atlas/annotations/selectMore';
@@ -99,6 +101,8 @@ export class MapView {
   /** El panel de la luz que se configura, para quien usa el motor. */
   private lightPanel: LightPanelHost | null = null;
   private zonePanel: LightZonePanelHost | null = null;
+  private measurePanel: MeasurePanelHost | null = null;
+  private dragDistance = { on: true };
   private tokenDialog: TokenDialogHost | null = null;
   private clipboard: TokenClipboard | null = null;
   private weather: Weather | null = null;
@@ -200,12 +204,12 @@ export class MapView {
       canMove: options.canMove ?? (() => true),
       onDrag: (id, x, y) => {
         lighting.hold(id, { x, y });
-        measuring.hold(id, { x, y });
+        measuring.current?.hold(id, { x, y });
         options.onTokenDrag?.(id, x, y);
       },
       onDrop: (id, x, y) => {
         lighting.hold(id, null);
-        measuring.hold(id, null);
+        measuring.current?.hold(id, null);
         options.onTokenDrop?.(id, x, y);
       },
       // La selección de Atlas: solo la tiene quien edita la escena.
@@ -255,16 +259,6 @@ export class MapView {
     const fogIndex = viewport.children.length;
     // Las paredes son una ayuda del narrador: van por encima de la iluminación para que se lean a oscuras.
     map.onChange(() => lighting.refresh());
-    // Las mediciones van sobre la iluminación; los cuerpos de las áreas, debajo de los tokens.
-    const measuring = new Measuring({
-      viewport,
-      store,
-      grid,
-      bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
-      playerView,
-      requestRender: () => scheduler.requestRender(),
-    });
-    hidden.changed = (ids) => measuring.setHiddenTokens(ids);
     const atlas = createAtlasStore(store, {
       notice: (message) => options.onNotice?.(message),
       menu: (entries, position, closed) => options.onMenu?.(entries, position, closed) ?? false,
@@ -296,6 +290,10 @@ export class MapView {
       },
     });
 
+    // Las mediciones van sobre la iluminación; los cuerpos de las áreas, debajo de los tokens.
+    const measuring = { current: null as Measuring | null };
+    hidden.changed = (ids) => measuring.current?.setHiddenTokens(ids);
+
     // El lápiz, antes que las herramientas: su clic se reparte primero.
     const drawing = new Drawing({
       viewport,
@@ -304,6 +302,18 @@ export class MapView {
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       canEdit: options.canEdit ?? (() => true),
       playerView,
+      tokenAt: (x, y) => tokens.hitTest(x, y),
+      requestRender: () => scheduler.requestRender(),
+    });
+    // La regla, después del lápiz (que es quien olvida lo que tomó el clic anterior) y antes que las herramientas.
+    measuring.current = new Measuring({
+      viewport,
+      canvas: app.canvas,
+      atlas,
+      grid,
+      bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
+      playerView,
+      canEdit: options.canEdit ?? (() => true),
       tokenAt: (x, y) => tokens.hitTest(x, y),
       requestRender: () => scheduler.requestRender(),
     });
@@ -326,8 +336,7 @@ export class MapView {
       copyTokens: (ids) => void clipboard.copy(ids),
       editExplored: (edit) => lighting.editExplored(edit),
       requestRender: () => scheduler.requestRender(),
-      setMeasuring: (on) => measuring.setActive(on),
-      cancelMeasuring: () => measuring.cancel(),
+      cancelMeasuring: () => measuring.current?.cancel() ?? false,
     });
     viewport.addChildAt(tools.fog.layer, fogIndex);
     // La roca oscurecida del modo salas va debajo de las paredes.
@@ -341,8 +350,9 @@ export class MapView {
     drawing.place({ map: map.layer, lighting: lighting.layer, fog: tools.fog.layer });
     const weather = new Weather({ app, viewport, store, map, lightingLayer: lighting.layer });
     // Como en Atlas (`TokenRenderer`): mide con las reglas de movimiento del mapa y la velocidad del token.
-    ruler.current = new DragRuler(new DragRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => true, atlas.movement);
-    const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
+    const dragDistance = { on: true };
+    ruler.current = new DragRuler(new DragRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => dragDistance.on, atlas.movement);
+    const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring.current, atlas, store, container);
     view.dragRuler = ruler.current;
     view.drawing = drawing;
     view.laser = new Laser({ app, viewport, atlas, send: (state) => options.onLaser?.(state), requestRender: () => scheduler.requestRender() });
@@ -353,14 +363,17 @@ export class MapView {
     shown.changed = () => view.selection?.updateSelectionOverlay();
     view.canEdit = options.canEdit ?? (() => true);
     view.syncSelection();
-    // El panel de una luz y el de una zona de luz van en el mismo lugar: se muestra el de la zona si hay uno abierto.
-    const panels: { light: LightPanel | null; zone: LightPanel | null } = { light: null, zone: null };
-    const showPanel = (which: 'light' | 'zone', panel: LightPanel | null): void => {
+    // El panel de una luz, el de una zona de luz y el de una medición van en el mismo lugar: se muestra el último que se abrió.
+    const panels: { light: LightPanel | null; zone: LightPanel | null; measure: LightPanel | null } = { light: null, zone: null, measure: null };
+    const showPanel = (which: keyof typeof panels, panel: LightPanel | null): void => {
       panels[which] = panel;
-      options.onLightPanel?.(panels.zone ?? panels.light);
+      options.onLightPanel?.(panels.measure ?? panels.zone ?? panels.light);
     };
     view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('light', panel) });
     view.zonePanel = new LightZonePanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('zone', panel) });
+    const measures = measuring.current;
+    view.dragDistance = dragDistance;
+    view.measurePanel = new MeasurePanelHost({ viewport, canvas: app.canvas, atlas, tokensIn: (id) => measures.tokensIn(id), show: (panel) => showPanel('measure', panel) });
     view.fit();
     return view;
   }
@@ -438,7 +451,44 @@ export class MapView {
 
   /** Con qué forma mide la regla: `ruler`, `circle`, `cone`, `square` o `line`. */
   setMeasureMode(mode: MeasureMode): void {
-    this.measuring.setMode(mode);
+    this.measuring.setTool({ mode });
+  }
+
+  /** Lo que eligió la regla (`measureTool` de Atlas): si lo medido se conserva, si lo ven los jugadores, su color y su efecto. */
+  get measureTool(): MeasureToolOptions {
+    return this.measuring.tool;
+  }
+
+  setMeasureTool(changes: Partial<MeasureToolOptions>): void {
+    this.measuring.setTool(changes);
+  }
+
+  /** Si hay algo conservado en el mapa (mediciones y auras): lo que "Borrar" saca. */
+  get hasKeptMeasures(): boolean {
+    return this.measuring.kept.length > 0;
+  }
+
+  /** Saca todo lo que se conserva en el mapa, en un paso de deshacer (`clearMeasures` de Atlas). */
+  clearMeasures(): void {
+    this.measuring.clear();
+  }
+
+  /** Si un token que se arrastra muestra cuánto se movió (`dragDistance` de los ajustes de Atlas, sin su "en combate"). */
+  get showsDragDistance(): boolean {
+    return this.dragDistance.on;
+  }
+
+  setShowsDragDistance(on: boolean): void {
+    this.dragDistance.on = on;
+  }
+
+  /** Los interruptores de la regla: sus puntos caen en la cuadrícula (`measureSnap`). */
+  get measureSnap(): boolean {
+    return this.atlas.store.getState().toolSwitches.measureSnap;
+  }
+
+  setMeasureSnap(on: boolean): void {
+    this.atlas.setToolSwitch('measureSnap', on);
   }
 
   /** Qué hace el modo de zonas exploradas (revelar u olvidar), con qué forma y con qué tamaño de pincel. */
@@ -562,6 +612,8 @@ export class MapView {
     if (this.tools.deleteSelection()) return true;
     // Sobre el punto de una línea dibujada, Suprimir saca ese punto.
     if (this.drawing?.handleDelete()) return true;
+    // Sobre la manija de una medición conservada, o con su panel abierto, la saca.
+    if (this.measuring.handleDelete()) return true;
     if (this.tools.tool !== 'move' && this.tools.tool !== 'draw') return false;
     const { selectedIds, removeObjects } = this.atlas.store.getState();
     if (selectedIds.length === 0) return false;
@@ -789,6 +841,7 @@ export class MapView {
     this.endGridAlignment();
     this.lightPanel?.destroy();
     this.zonePanel?.destroy();
+    this.measurePanel?.destroy();
     this.tokenDialog?.destroy();
     this.clipboard?.destroy();
     this.weather?.destroy();
