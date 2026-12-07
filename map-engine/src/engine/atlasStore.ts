@@ -25,6 +25,8 @@ import { setNoticeHost } from '../atlas/ui/notice';
 import type { TokenEntity } from '../atlas/types';
 import { timeAfterAll, visionOf, type MapLight, type SceneGrid, type SceneState, type SceneStore } from './sceneStore';
 import { fromSegment, segmentsOf } from './wallSegments';
+import { sceneMovement, speedTokenOf } from './Movement';
+import type { TokenMovement } from '../atlas/pixi/token-renderer/tokenMovement';
 
 /** Cuánto mide una celda del mapa: 1,5 metros. */
 export const METERS_PER_CELL = 1.5;
@@ -151,6 +153,7 @@ export function tokensOf(tokens: SceneState['tokens']): Record<string, TokenEnti
       ...(token.showNameplate && { showNameplate: true }),
       ...(token.elevation !== undefined && { elevation: token.elevation }),
       ...(token.rotation !== undefined && { rotation: token.rotation }),
+      ...speedTokenOf(token),
     } satisfies TokenEntity]));
     tokenRecords.set(tokens, record);
   }
@@ -209,6 +212,8 @@ export interface AtlasStore {
   measurement(): MeasurementSettings;
   /** Las luces que se pueden poner, con sus radios en metros (`lightPresetsOnMap` de Atlas). */
   lightPresets(): readonly LightPresetDefinition[];
+  /** Cómo se mueven los tokens: las reglas del mapa y la velocidad de cada uno (`TokenMovement` de Atlas). */
+  movement: TokenMovement;
   destroy(): void;
 }
 
@@ -256,6 +261,8 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     fogLook: PLAIN_FOG_LOOK,
     // La escena ya está cargada cuando se arma la vista, y quién mira lo dice el motor (`CanvasAudience`).
     isMapLoading: false,
+    // Acá no hay peleas con turnos: nada se cuenta por turno.
+    initiative: undefined,
     isGMView: true,
     isPlayerView: false,
     activeTool: 'move',
@@ -377,6 +384,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       for (const { id, x, y } of positions) scene.getState().moveToken(id, x, y);
       if (Object.keys(get().heldTokens).length > 0) set({ heldTokens: {} });
     },
+    countTurnMove: () => undefined,
   })));
   // Los gestos de Atlas abren y cierran sus pasos de deshacer en el historial de la escena.
   store.temporal = (scene as SceneStore & { temporal?: StoreApi<HistoryState> }).temporal!;
@@ -396,6 +404,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
 
   const measurement = (): MeasurementSettings => resolveMeasurementSettings(undefined, store.getState().grid);
   let presets: { grid: GridState | null; list: LightPresetDefinition[] } | null = null;
+  const moving = sceneMovement(scene, measurement);
 
   return {
     store,
@@ -410,6 +419,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     },
     setExploredBrush: (changes) => store.setState((state) => ({ exploredBrush: { ...state.exploredBrush, ...changes } })),
     measurement,
+    movement: moving.movement,
     lightPresets: () => {
       const { grid } = store.getState();
       if (presets?.grid === grid) return presets.list;
@@ -420,6 +430,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     },
     destroy: () => {
       unsubscribe();
+      moving.destroy();
       unhost();
       unhostMenus();
     },

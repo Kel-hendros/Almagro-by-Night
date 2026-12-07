@@ -24,6 +24,7 @@ import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { AtlasStore } from './atlasStore';
 import { openContextMenuGlobal } from '../atlas/react/root/ContextMenuContext';
 import type { MapToken, SceneStore, TokenChanges } from './sceneStore';
+import { speedTokenOf } from './Movement';
 import { tokenMenuEntries, type TokenAura } from './TokenMenu';
 import { aurasOf } from '../atlas/measure/auraUpkeep';
 import { isAura, readMeasure } from '../atlas/measure/keptMeasures';
@@ -486,6 +487,7 @@ export class SceneTools {
         setAuras: (auras) => this.setTokenAuras(auras),
         cellSize: () => deps.store.getState().grid.size,
         measurement: () => deps.atlas.measurement(),
+        speedChoices: (each) => deps.atlas.movement.choicesOf(speedTokenOf(each)),
         lightPresets: () => deps.atlas.lightPresets(),
         duplicate: () => deps.duplicateTokens(targets),
         copy: () => deps.copyTokens(targets),

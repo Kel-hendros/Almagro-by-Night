@@ -7,6 +7,8 @@ import { RenderScheduler } from '../atlas/pixi/RenderScheduler';
 import { SmoothDecelerate } from '../atlas/pixi/SmoothDecelerate';
 import { SmoothWheelZoom } from '../atlas/pixi/SmoothWheelZoom';
 import { fitMapRect, refitZoomRange } from '../atlas/pixi/fitMapRect';
+import { DragRuler } from '../atlas/pixi/token-renderer/DragRuler';
+import { DragRulerView } from '../atlas/pixi/token-renderer/DragRulerView';
 import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
 import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
@@ -88,6 +90,9 @@ export class MapView {
   private selection: SelectionManager | null = null;
   private canEdit: () => boolean = () => true;
 
+  /** La regla que mide el arrastre de un token. */
+  private dragRuler: DragRuler | null = null;
+
   private constructor(
     private readonly app: Application,
     private readonly scheduler: RenderScheduler,
@@ -165,6 +170,8 @@ export class MapView {
     };
     /** El marco de lo elegido se dibuja de nuevo: lo arma la vista, que todavía no existe. */
     const shown = { changed: (): void => undefined };
+    /** La regla del arrastre se dibuja debajo de los tokens, cuya capa todavía no existe. */
+    const ruler: { current: DragRuler | null } = { current: null };
     const tokens = new TokenLayer({
       viewport,
       ticker: app.ticker,
@@ -192,6 +199,11 @@ export class MapView {
         more: (event) => picksMore(atlas.store.getState(), event),
       },
       onShownChange: () => shown.changed(),
+      ruler: {
+        begin: (tokenId, origin) => ruler.current?.begin(tokenId, origin),
+        update: (position) => ruler.current?.update(position),
+        end: () => ruler.current?.end(),
+      },
       measurement: () => resolveMeasurementSettings(undefined, atlasGrid(store.getState().grid)),
       // Girar es editar la escena: lo guarda quien la edita.
       turning: {
@@ -294,7 +306,10 @@ export class MapView {
     });
 
     const weather = new Weather({ app, viewport, store, map, lightingLayer: lighting.layer });
+    // Como en Atlas (`TokenRenderer`): mide con las reglas de movimiento del mapa y la velocidad del token.
+    ruler.current = new DragRuler(new DragRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => true, atlas.movement);
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
+    view.dragRuler = ruler.current;
     view.weather = weather;
     view.tokenDialog = tokenDialog;
     view.clipboard = clipboard;
@@ -623,6 +638,7 @@ export class MapView {
     this.selection?.destroy();
     this.tools.destroy();
     this.measuring.destroy();
+    this.dragRuler?.destroy();
     this.atlas.destroy();
     this.lighting.destroy();
     this.tokens.destroy();

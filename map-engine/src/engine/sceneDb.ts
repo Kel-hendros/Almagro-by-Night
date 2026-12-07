@@ -3,7 +3,7 @@ import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
 import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
 import type { MapView } from './MapView';
-import type { FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight, TokenChanges, TokenVision } from './sceneStore';
+import type { FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TokenChanges, TokenVision } from './sceneStore';
 import { readMeasure } from '../atlas/measure/keptMeasures';
 
 /** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
@@ -41,6 +41,8 @@ export interface NewToken {
   showNameplate?: boolean;
   elevation?: number;
   rotation?: number;
+  speed?: number;
+  speedKind?: string;
 }
 
 export interface ScenePatch {
@@ -190,6 +192,21 @@ interface TokenRow {
   elevation: number | null;
   /** Giro, en grados; null es sin girar. */
   rotation: number | null;
+  /** Las velocidades que calculó su ficha ([{ name, speed }], en metros): las pone la base de datos, acá no se escriben. */
+  speeds?: unknown;
+  /** Velocidad escrita a mano, en metros; null es la de su ficha. */
+  speed: number | null;
+  /** Cuál de las velocidades de su ficha eligió; null es la primera. */
+  speed_kind: string | null;
+}
+
+/** Las velocidades de una ficha como llegan en la fila; lo que no se sabe leer no cuenta. */
+function speedsFromRow(raw: unknown): SheetSpeed[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.flatMap((entry): SheetSpeed[] => {
+    const { name, speed } = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
+    return typeof name === 'string' && name.trim() !== '' && typeof speed === 'number' && speed > 0 && Number.isFinite(speed) ? [{ name: name.trim(), speed }] : [];
+  });
 }
 
 const sceneFromRow = (row: SceneRow): SceneInfo => ({
@@ -222,6 +239,9 @@ const tokenFromRow = (row: TokenRow): MapToken => ({
   ...(row.show_nameplate && { showNameplate: true }),
   ...(typeof row.elevation === 'number' && row.elevation !== 0 && { elevation: row.elevation }),
   ...(typeof row.rotation === 'number' && { rotation: row.rotation }),
+  ...(speedsFromRow(row.speeds) && { speeds: speedsFromRow(row.speeds)! }),
+  ...(typeof row.speed === 'number' && row.speed > 0 && { speed: row.speed }),
+  ...(typeof row.speed_kind === 'string' && row.speed_kind !== '' && { speedKind: row.speed_kind }),
 });
 
 /** La fila de un token nuevo. */
@@ -240,6 +260,8 @@ const tokenRowOf = (sceneId: string, token: NewToken): Omit<TokenRow, 'id'> => (
   show_nameplate: !!token.showNameplate,
   elevation: token.elevation ?? null,
   rotation: token.rotation ?? null,
+  speed: token.speed ?? null,
+  speed_kind: token.speedKind ?? null,
 });
 
 /** Lo que cambia en la fila de un token; lo que se quita vuelve a su valor de fábrica. */
@@ -254,6 +276,8 @@ function tokenRowChanges(changes: TokenChanges): Partial<TokenRow> {
   if ('showNameplate' in changes) row.show_nameplate = !!changes.showNameplate;
   if ('elevation' in changes) row.elevation = changes.elevation ?? null;
   if ('rotation' in changes) row.rotation = changes.rotation ?? null;
+  if ('speed' in changes) row.speed = changes.speed ?? null;
+  if ('speedKind' in changes) row.speed_kind = changes.speedKind ?? null;
   return row;
 }
 

@@ -108,3 +108,8 @@ pixi/tokenPlacement/placementLayout.ts
 
 # Auras: el aviso de que la escena ya no guarda más mediciones
 pixi/measure/measureNotices.ts
+
+# Movimiento: la regla que mide el arrastre de un token y las velocidades entre las que elige
+pixi/token-renderer/DragRuler.ts
+pixi/token-renderer/DragRulerView.ts
+creatures/statblockSpeeds.ts

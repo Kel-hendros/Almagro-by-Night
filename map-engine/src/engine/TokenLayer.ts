@@ -42,6 +42,11 @@ export interface TokenLayerDeps {
   /** El token se soltó acá y quedó en `x`, `y`. */
   onDrop(id: string, x: number, y: number): void;
   /**
+   * La regla que mide el arrastre de un token (`DragRuler` de Atlas): empieza donde estaba el que
+   * se agarró, sigue adonde se lo lleva y se va al soltarlo.
+   */
+  ruler?: { begin(tokenId: string, origin: { x: number; y: number }): void; update(position: { x: number; y: number }): void; end(): void };
+  /**
    * La selección de Atlas (`selectedIds`), cuando quien mira puede elegir tokens: un clic elige,
    * Mayús o "Seleccionar más" (`more`) suma o saca, y arrastrar uno elegido lleva a todo el grupo.
    */
@@ -456,6 +461,7 @@ export class TokenLayer {
       if (Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
       drag.moved = true;
       if (drag.turns) this.beginTurn(drag);
+      else this.deps.ruler?.begin(id, start);
     }
     if (drag.turn) {
       this.turnTo(drag.turn, world, event.altKey);
@@ -470,6 +476,7 @@ export class TokenLayer {
       other.target = { x: from.x + dx, y: from.y + dy };
       this.deps.onDrag(each, from.x + dx, from.y + dy);
     }
+    this.deps.ruler?.update({ x: start.x + dx, y: start.y + dy });
     this.deps.onShownChange?.();
   }
 
@@ -478,6 +485,7 @@ export class TokenLayer {
     if (drag?.id !== id) return;
     this.dragging = null;
     this.deps.viewport.plugins.resume('drag');
+    this.deps.ruler?.end();
     const view = this.views.get(id);
     if (view) view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';
     if (!drag.moved) {

@@ -37,13 +37,30 @@ export interface MapToken {
   elevation?: number;
   /** Hacia dónde está girado, en grados (`rotation` de Atlas): su arte gira con él, y su cono de visión y su haz de luz miran hacia ahí. */
   rotation?: number;
+  /**
+   * Lo que su ficha dice que se mueve por turno, en metros, según su Destreza y su daño: la
+   * primera es con la que se mueve si no elige otra; ninguna es que no puede moverse. Lo calcula
+   * la ficha y llega con el token: acá solo se lee. Sin dato (un token sin ficha, o una ficha que
+   * todavía no lo guardó), camina como cualquiera.
+   */
+  speeds?: readonly SheetSpeed[];
+  /** La velocidad que se le escribió a mano, en metros (`speed` de Atlas): pasa por encima de la de su ficha. */
+  speed?: number;
+  /** Con cuál de las velocidades de su ficha se mueve, por su nombre (`speedKind` de Atlas); sin dato, con la primera. */
+  speedKind?: string;
+}
+
+/** Una velocidad de una ficha: cómo se llama ("Trotar") y cuántos metros da por turno. */
+export interface SheetSpeed {
+  name: string;
+  speed: number;
 }
 
 /** Un token que todavía no está en la escena: una copia de otro, con todo lo suyo. */
 export type TokenCopy = Omit<MapToken, 'id'>;
 
 /** Lo que se le puede cambiar a un token desde su menú o su diálogo; un campo dado como `undefined` se quita. */
-export type TokenChanges = { [Field in 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'rotation']?: MapToken[Field] | undefined };
+export type TokenChanges = { [Field in 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'rotation' | 'speed' | 'speedKind']?: MapToken[Field] | undefined };
 
 /** Cómo ve el token: lo que tiene dicho, o que ve si representa una ficha. */
 export function visionOf(token: MapToken): TokenVision {

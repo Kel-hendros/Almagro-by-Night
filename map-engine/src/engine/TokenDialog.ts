@@ -1,3 +1,4 @@
+import { chosenSpeed } from '../atlas/creatures/statblockSpeeds';
 import { unitLabelFor } from '../atlas/grid/measurementFormat';
 import { t } from '../atlas/i18n';
 import { defaultLightPreset, emissionOf } from '../atlas/lighting/lightPresetChoice';
@@ -6,6 +7,7 @@ import { numberText, parseNumberText, positiveNumber } from '../atlas/utils/numb
 import { coneAngle } from '../atlas/vision/visionCone';
 import type { AtlasStore } from './atlasStore';
 import { emissionFields, type LightPanelField } from './LightPanel';
+import { speedTokenOf } from './Movement';
 import { visionOf, type MapToken, type SceneStore, type TokenChanges } from './sceneStore';
 
 /** Un número que se escribe; vacío es lo que dice `placeholder` ("Ilimitado"). */
@@ -56,6 +58,8 @@ export interface TokenDialog {
 interface Values {
   name: string;
   showNameplate: boolean;
+  /** Su velocidad propia, en metros, como se escribe; vacío sigue la de su ficha, y si no la del mapa. */
+  speed: string;
   /** Como se escriben: en metros y en grados; vacío es sin límite, y todo alrededor. */
   vision: { enabled: boolean; range: string; angle: string };
   /** La luz se guarda aunque esté apagada, así volver a prenderla no pierde nada (`LightForm` de Atlas). */
@@ -75,7 +79,7 @@ export interface TokenDialogDeps {
  * El diálogo de un token, para que lo dibuje quien usa el motor. Hace lo que `EditTokenModal`,
  * `EditTokenSections` y `TokenLightingFields` de Atlas, que son de React y no se pueden traer: qué
  * renglones hay, qué dice cada uno y qué se guarda, con las mismas funciones de Atlas. De lo que
- * tiene el de Atlas faltan los que este mapa todavía no usa: la velocidad, los recursos y la
+ * tiene el de Atlas faltan los que este mapa todavía no usa: los recursos y la
  * lista de sentidos.
  */
 export class TokenDialogHost {
@@ -95,6 +99,7 @@ export class TokenDialogHost {
     const initial: Values = {
       name: token.name,
       showNameplate: token.showNameplate ?? false,
+      speed: numberText(token.speed),
       vision: { enabled: vision.enabled, range: numberText(vision.range), angle: numberText(vision.angle) },
       light: { on: token.light !== undefined, emission: token.light ?? emissionOf(defaultLightPreset(this.deps.atlas.lightPresets())) },
     };
@@ -126,6 +131,7 @@ export class TokenDialogHost {
     const changes: TokenChanges = {
       ...(changed('name') && { name: values.name.trim() || current?.name }),
       ...(changed('showNameplate') && { showNameplate: values.showNameplate || undefined }),
+      ...(changed('speed') && { speed: positiveNumber(parseNumberText(values.speed)) }),
       ...(changed('vision') && current && { vision: visionFromValues(values.vision, current) }),
       ...(changed('light') && { light: values.light.on ? values.light.emission : undefined }),
     };
@@ -138,12 +144,30 @@ export class TokenDialogHost {
     const { vision, light } = values;
     const settings = this.deps.atlas.measurement();
     const unit = unitLabelFor(settings.unitType, settings.unitName);
+    // Lo que dice el campo mientras el token no tiene velocidad propia: con cuál se mueve y de dónde sale (`inherited` de Atlas).
+    const { movement } = this.deps.atlas;
+    const drawn = this.deps.store.getState().tokens[tokenId];
+    const sheetSpeed = drawn ? chosenSpeed(movement.choicesOf(speedTokenOf(drawn)), drawn.speedKind)?.speed : undefined;
+    const defaultSpeed = movement.rules().speed;
+    const inherited = sheetSpeed !== undefined
+      ? `Según su ficha: ${sheetSpeed}`
+      : defaultSpeed === undefined ? t('editToken.none') : t('editToken.speedDefault', { value: String(defaultSpeed) });
     const token: TokenDialogSection = {
       id: 'token',
       title: t('editToken.token'),
       rows: [
         { type: 'name', id: 'name', label: t('editToken.name'), value: values.name, placeholder: t('editToken.namePlaceholder'), typed: (name) => this.set({ name }) },
         { type: 'switch', id: 'nameplate', label: t('editToken.showNameplate'), value: values.showNameplate, set: (showNameplate) => this.set({ showNameplate }) },
+        {
+          type: 'numbers',
+          id: 'movement',
+          // El de `TokenSpeedField` de Atlas.
+          fields: [{
+            id: 'speed', label: unit ? t('vision.withUnit', { label: t('editToken.speed'), unit }) : t('editToken.speed'), text: values.speed,
+            placeholder: inherited, resetLabel: sheetSpeed !== undefined ? 'Volver a la de su ficha' : 'Volver a la del mapa', min: 0,
+            typed: (speed: string) => this.set({ speed }),
+          }],
+        },
       ],
     };
     const sight: TokenDialogSection = {

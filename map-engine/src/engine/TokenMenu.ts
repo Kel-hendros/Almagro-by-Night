@@ -1,4 +1,5 @@
-import { formatDistance, type MeasurementSettings } from '../atlas/grid/measurementFormat';
+import { chosenSpeed, speedKindOf, type StatedSpeed } from '../atlas/creatures/statblockSpeeds';
+import { formatDistance, formatGameDistance, type MeasurementSettings } from '../atlas/grid/measurementFormat';
 import { t } from '../atlas/i18n';
 import { emissionOf, lightPresetOf } from '../atlas/lighting/lightPresetChoice';
 import { lightPresetName } from '../atlas/lighting/lightPresetNames';
@@ -37,6 +38,8 @@ export interface TokenMenuActions {
   follow(onChange: () => void): () => void;
   /** Cómo mide distancias la escena. */
   measurement(): MeasurementSettings;
+  /** Las velocidades entre las que ese token puede elegir, la de siempre primero (`TokenMovement.choicesOf` de Atlas): las de su ficha. */
+  speedChoices(token: MapToken): StatedSpeed[];
   /** Las luces que un token puede llevar: las predefinidas del mapa. */
   lightPresets(): readonly LightPresetDefinition[];
   /** El aura del token (la primera que tenga), o null. */
@@ -82,6 +85,40 @@ function heightStepper(heights: readonly number[], settings: MeasurementSettings
     canDecrement: heights.some((height) => height > -MAX_TOKEN_HEIGHT),
     onDecrement: () => step(-1),
     onIncrement: () => step(1),
+  };
+}
+
+/** El renglón de una velocidad: su nombre con mayúscula; la que no tiene nombre es andar (`speedLabel` de Atlas). */
+function speedLabel(speed: StatedSpeed): string {
+  const name = speed.name?.trim() ?? '';
+  return name === '' ? t('token.movementWalk') : name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * "Movimiento ▸" (`tokenMovementSubmenu` de Atlas): un renglón por cada velocidad que da la ficha
+ * del token, la primera arriba y tildada aquella con la que se mueve. Con varios tokens, un
+ * renglón solo se ofrece si todos tienen esa velocidad, y elegirlo la pone en todos. No está para
+ * un token sin ficha, ni cuando quedan menos de dos entre las que elegir.
+ */
+function movementSubmenu(token: MapToken, actions: TokenMenuActions): MapMenuEntry | null {
+  const settings = actions.measurement();
+  const choices = actions.speedChoices(token);
+  const others = actions.targets().flatMap((other) => (other.id === token.id ? [] : [new Set(actions.speedChoices(other).map((speed) => speedKindOf(speed.name)))]));
+  // El primer renglón saca lo elegido, que le sirve a todo token con velocidades; los demás piden la velocidad por su nombre.
+  const offered = choices.filter((choice, index) => others.every((kinds) => (index === 0 ? kinds.size > 0 : kinds.has(speedKindOf(choice.name)))));
+  if (offered.length < 2 || offered[0] !== choices[0]) return null;
+  const current = chosenSpeed(choices, token.speedKind);
+  return {
+    type: 'submenu',
+    label: t('token.movement'),
+    icon: 'footprints',
+    children: offered.map((choice, index) => ({
+      type: 'item' as const,
+      label: speedLabel(choice),
+      detail: formatGameDistance(choice.speed, settings),
+      checked: choice === current,
+      onClick: () => actions.change({ speedKind: index === 0 ? undefined : choice.name ?? undefined }),
+    })),
   };
 }
 
@@ -175,6 +212,7 @@ function lightingEntries(token: MapToken, actions: TokenMenuActions): MapMenuEnt
 export function tokenMenuEntries(token: MapToken, actions: TokenMenuActions): MapMenuEntry[] {
   const height = heightSubmenu(actions);
   const aura = auraSubmenu(actions);
+  const movement = movementSubmenu(token, actions);
   return [
     {
       type: 'submenu',
@@ -187,6 +225,7 @@ export function tokenMenuEntries(token: MapToken, actions: TokenMenuActions): Ma
         onClick: () => actions.change({ size: option.size }),
       })),
     },
+    ...(movement ? [movement] : []),
     ...(height ? [height] : []),
     ...(aura ? [aura] : []),
     {
