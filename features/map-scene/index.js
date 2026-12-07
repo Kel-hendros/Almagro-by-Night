@@ -47,7 +47,7 @@
   let lightingSnap = true;
   /** El radio del pincel de niebla, en píxeles del mapa (el de Atlas al empezar). */
   let fogBrush = 50;
-  /** La última imagen de la niebla de esta escena: elegir "Imagen" la trae de vuelta. */
+  /** La última textura de la niebla de esta escena: elegir "Textura" la trae de vuelta. */
   let lastFogPicture = null;
   let fogLookTimer;
   /** El radio del pincel de zonas exploradas, en píxeles del mapa (el de Atlas al empezar). */
@@ -432,11 +432,22 @@
 
   const fogLook = () => current?.view.fogLook ?? { kind: "plain" };
 
-  /** El nombre de la imagen de la niebla, sin la carpeta, la marca de cuándo se subió ni la extensión. */
-  function fogPictureName(look) {
-    if (look.kind !== "picture") return null;
-    const file = decodeURIComponent(look.path.split("/").pop() || "");
-    return file.replace(/^\d+-/, "").replace(/\.[^.]+$/, "") || null;
+  /** Las texturas de la niebla que trae la aplicación (`images/map-fog/`). La escena guarda `texture:<nombre>`. */
+  const FOG_TEXTURES = ["humo", "nubes", "bruma", "pergamino", "piedra", "tinieblas"];
+  const fogTextureUrl = (name) => new URL(`images/map-fog/${name}.jpg`, document.baseURI).href;
+  const fogTextureOf = (look) => (look.kind === "picture" && look.path.startsWith("texture:") ? look.path.slice(8) : null);
+
+  /** De dónde lee el mapa la imagen de la niebla que guarda la escena. */
+  function fogPictureUrl(path) {
+    const name = path.startsWith("texture:") ? path.slice(8) : null;
+    return name && FOG_TEXTURES.includes(name) ? fogTextureUrl(name) : path;
+  }
+
+  /** La niebla con una textura, del tamaño que ya tenía la anterior. */
+  function texturedFog(name) {
+    const before = fogLook();
+    const scale = before.kind === "picture" && before.fit.mode === "tile" ? before.fit.scale : 1;
+    return { kind: "picture", path: `texture:${name}`, fit: { mode: "tile", scale } };
   }
 
   /** Cambia el aspecto de la niebla ya, y lo guarda en la escena cuando se deja de cambiar. */
@@ -455,27 +466,10 @@
     }, 400);
   }
 
-  function pickFogPicture() {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "image/*";
-    input.addEventListener("change", async () => {
-      const open = current;
-      const file = input.files?.[0];
-      if (!open || !file) return;
-      const url = await uploadImage(open.scene.scene.chronicleId, file, "fog");
-      if (!url || current !== open) return;
-      const before = fogLook();
-      setFogLook({ kind: "picture", path: url, fit: before.kind === "picture" ? before.fit : { mode: "stretch" } });
-      setMessage("Imagen de la niebla guardada.");
-    });
-    input.click();
-  }
-
   function fogValue(id) {
     const look = fogLook();
     if (id === "fog.look") return look.kind;
-    if (id === "fog.fit") return look.kind === "picture" ? look.fit.mode : "stretch";
+    if (id === "fog.texture") return fogTextureOf(look);
     if (id === "fog.tileSize") return look.kind === "picture" && look.fit.mode === "tile" ? Math.round(look.fit.scale * 100) : 100;
     if (id === "fog.gmOpacity") return Math.round((current?.view.gmFogOpacity ?? 0.5) * 100);
     if (id === "fog.snap") return current?.view.fogSnap ?? true;
@@ -489,12 +483,10 @@
     const look = fogLook();
     if (id === "fog.look") {
       if (value === "plain") setFogLook({ kind: "plain" });
-      // La última imagen queda a mano: volver a "Imagen" la trae; sin ninguna, se elige una.
-      else if (lastFogPicture) setFogLook(lastFogPicture);
-      else pickFogPicture();
-    } else if (id === "fog.fit" && look.kind === "picture") {
-      setFogLook({ ...look, fit: value === "tile" ? { mode: "tile", scale: 1 } : { mode: "stretch" } });
-    } else if (id === "fog.tileSize" && look.kind === "picture") {
+      // La última textura queda a mano: volver a "Textura" la trae; sin ninguna, la primera.
+      else setFogLook(lastFogPicture ?? texturedFog(FOG_TEXTURES[0]));
+    } else if (id === "fog.texture") setFogLook(texturedFog(value));
+    else if (id === "fog.tileSize" && look.kind === "picture") {
       setFogLook({ ...look, fit: { mode: "tile", scale: value / 100 } });
     } else if (id === "fog.gmOpacity") {
       view.setGmFogOpacity(value / 100);
@@ -509,11 +501,6 @@
     if (result.rooms === 0) setMessage("No se encontraron salas.");
     else if (result.hidden === 0) setMessage("Todas las salas ya están ocultas.");
     else setMessage(result.hidden === 1 ? "1 sala oculta." : `${result.hidden} salas ocultas.`);
-  }
-
-  /** Lo que dice una fila que cambia de nombre, o nada. */
-  function menuLabel(id) {
-    return id === "fog.picture" ? fogPictureName(fogLook()) : null;
   }
 
   /** Por qué un botón de la barra no se puede usar ahora. */
@@ -680,7 +667,6 @@
     }
     else if (id === "fog.coverAll") current?.view.coverAllFog();
     else if (id === "fog.deleteAll") current?.view.clearFog();
-    else if (id === "fog.picture") pickFogPicture();
     else if (id === "fog.hideRooms") hideRooms();
     else if (id === "lighting.revealAll") current?.view.revealAllExplored();
     else if (id === "undo") current?.view.undo();
@@ -692,10 +678,9 @@
     if (id === "undo") return !!history?.undo;
     if (id === "redo") return !!history?.redo;
     if (id === "fog.deleteAll") return !!current?.view.hasFog;
-    // Solo el pincel tiene tamaño; lo de la imagen de la niebla, solo con una imagen.
+    // Solo el pincel tiene tamaño, y solo una textura el suyo.
     if (id === "fog.brushSize") return picked.fogShape === "brush";
-    if (id === "fog.picture" || id === "fog.fit") return fogLook().kind === "picture";
-    if (id === "fog.tileSize") return fogLook().kind === "picture" && fogLook().fit.mode === "tile";
+    if (id === "fog.tileSize") return fogLook().kind === "picture";
     if (id === "fog.hideRooms") return !!current?.view.hasRoomWalls;
     if (id === "lighting.revealAll") return !!lighting()?.enabled;
     // Como en Atlas, sin clima sus deslizadores quedan en su lugar, apagados.
@@ -978,6 +963,7 @@
       canMove: (token) => !!opening.scene && opening.scene.canMove(token),
       onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
       onLaser: (state) => opening.scene?.sendLaser(state),
+      fogPictureUrl,
       onTokenDrop: (id, x, y) => opening.scene?.dropToken(id, x, y),
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
       canEdit: () => opening.scene?.role === "narrator",
@@ -1181,7 +1167,7 @@
       value: menuValue,
       change: changeMenu,
       menu: barMenu,
-      label: menuLabel,
+      picture: (id, value) => (id === "fog.texture" ? fogTextureUrl(value) : ""),
       hint: menuHint,
       format: menuFormat,
       narratorView: () => !playerPreview,

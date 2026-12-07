@@ -340,3 +340,9 @@ button.map-scene__menu-row:disabled {
 .map-scene__swatch {
     background-color: var(--map-scene-dot, transparent);
 }
+
+/* Una textura para elegir en un menú (las de la niebla): la imagen misma, en el botón. */
+.map-scene__texture {
+    background-image: var(--map-scene-texture);
+    background-size: cover;
+}

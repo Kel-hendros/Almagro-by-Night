@@ -43,12 +43,19 @@ de otra pantalla llegando en vivo, y el menú.
 La barra quedó como en Atlas: el tamaño del pincel es un botón con un punto que crece y abre su
 deslizador (en casillas), y el menú de los tres puntos tiene el aspecto de la niebla, la opacidad
 para el narrador, Ajustar, Restringir y "Ocultar todas las salas". Probado como narrador: el punto
-y su deslizador, que se apaga con otra forma, la opacidad, los dos interruptores y ocultar salas
-(con deshacer).
+y su deslizador, que se apaga con otra forma, la opacidad, los dos interruptores, ocultar salas
+(con deshacer), y la textura dibujada, guardada y llegando en vivo desde otra pantalla.
+
+**Decisión de Gabriel, distinta de Atlas (2026-12-07):** el aspecto es "Lisa / Textura", y en vez
+de elegir una imagen propia hay seis texturas ya listas (humo, nubes, bruma, pergamino, piedra,
+tinieblas), siempre en mosaico. La columna `map_scenes.fog_look` está aplicada
+(`sql/map_scenes_fog_look.sql`) y guarda `texture:<nombre>` en el formato de Atlas.
 
 | Falta | Cómo quedó listo |
 |---|---|
-| **La imagen de la niebla está apagada.** Lisa / Imagen, Elegir imagen, Estirar / Mosaico y el tamaño del mosaico se ven pero no se pueden usar. | Falta aplicar `sql/map_scenes_fog_look.sql` (una columna nueva `fog_look` en `map_scenes`, solo agrega) y poner `FOG_PICTURE_READY = true` en `features/map-scene/toolbar-catalog.js`. Todo lo demás está escrito y **sin probar**: `MapView.setFogLook`, la lectura de la imagen por su dirección (`SceneTools.ts`), el guardado (`updateScene({ fogLook })` en `sceneDb.ts`) y la subida (`pickFogPicture` en `index.js`, al mismo lugar que los fondos). A decidir si se quiere. |
+| **Revisar las texturas.** Están hechas por código, como primera prueba. | Son `images/map-fog/<nombre>.jpg` (512 px, encajan en mosaico); las genera `map-engine/scripts/fog_textures.py`. Cambiar una es pisar su archivo; sumar otra, agregarla a `FOG_TEXTURES` (`features/map-scene/index.js`) y a la fila `fog.texture` del catálogo. |
+| **Subir una imagen propia para la niebla, y estirarla sobre el mapa.** Atlas lo tiene; acá se sacó. | El motor ya lee cualquier dirección (`fogPictureUrl` en `MapView`) y el formato guardado admite `fit: "stretch"`. Falta la fila del menú y la subida (`uploadImage` en `index.js` ya sirve). |
+| **Sin probar: cómo ve la textura un jugador.** | La lee de la misma columna y por el mismo aviso que el narrador (`applySceneRow` en `sceneDb.ts`). |
 | **Sin probar: qué cambian "Ajustar" y "Restringir" al pintar.** | Cambian `fogSnap` y `fogConstrain` de Atlas (`MapView.setFogSnap`, `setFogConstrain`), que es lo que mira su código de niebla. Se comprobó que el valor cambia, no el trazo. No se guardan entre sesiones, como en Atlas. |
 | **La opacidad de la niebla del narrador** queda en el equipo, no en la escena. | Como en Atlas (`localStorage`, clave `abn-map-fog-opacity`). |
 | **Las formas Casillas y Sala no se apagan** en un mapa sin cuadrícula o sin muros. | En Atlas quedan apagadas con su motivo ("Este mapa no tiene cuadrícula / muros"). `MapView.hasRoomWalls` ya lo dice para los muros; "Ocultar todas las salas" sí se apaga. |

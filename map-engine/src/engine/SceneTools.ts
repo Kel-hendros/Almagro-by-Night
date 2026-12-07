@@ -80,6 +80,8 @@ export interface SceneToolsDeps {
   changeTokens(ids: string[], changes: TokenChanges): void;
   /** Abre el diálogo "Editar token". */
   editToken(id: string): void;
+  /** La dirección de la que se lee una imagen de la niebla, dado lo que la escena guarda de ella (el nombre de una textura). */
+  fogPictureUrl(path: string): string;
   /** Duplica esos tokens, o los copia, con todo lo elegido con ellos. */
   duplicateTokens(ids: string[]): void;
   copyTokens(ids: string[]): void;
@@ -192,11 +194,11 @@ export class SceneTools {
           return () => this.audienceListeners.delete(listener);
         },
       },
-      // La imagen de la niebla es una dirección de la web (en Atlas, un archivo de la bóveda): se lee de ahí.
+      // La imagen de la niebla se lee de la web (en Atlas, de un archivo de la bóveda): la pantalla dice de dónde.
       {
         exists: () => true,
-        load: async (url) => {
-          const answer = await fetch(url);
+        load: async (path) => {
+          const answer = await fetch(deps.fogPictureUrl(path));
           return answer.ok ? createImageBitmap(await answer.blob()) : null;
         },
       },

@@ -89,8 +89,7 @@
       const button = node("button", "btn btn--ghost btn--sm atlas-dropdown-menu-item");
       button.type = "button";
       const check = node("span", "atlas-dropdown-menu-item__check");
-      const name = node("span", "", row.label);
-      button.append(check, rowMark(row), name);
+      button.append(check, rowMark(row), node("span", "", row.label));
       if (row.key) button.append(node("span", "atlas-dropdown-menu-item__shortcut", row.key));
       button.addEventListener("click", () => {
         closeMenu();
@@ -100,8 +99,6 @@
         node: button,
         update() {
           button.disabled = !row.ready || host.enabled?.(id) === false;
-          // Una fila puede decir otra cosa según lo elegido (el nombre de la imagen de la niebla).
-          name.textContent = host.label?.(id) ?? row.label;
           const chosen = host.value(id) === true;
           if (chosen !== !!check.firstChild) check.replaceChildren(...(chosen ? [ui.icon("check")] : []));
         },
@@ -209,6 +206,38 @@
       };
     }
 
+    /** Una fila de imágenes para elegir una (las texturas de la niebla); la elegida lleva el tilde, como los colores. */
+    function picturesRow(row) {
+      const id = row.pictures;
+      const holder = node("div", "atlas-dropdown-swatches");
+      holder.setAttribute("role", "group");
+      holder.setAttribute("aria-label", row.label);
+      const grid = node("div", "atlas-swatch-grid");
+      const buttons = row.options.map((option) => {
+        const button = node("button", "atlas-swatch map-scene__texture");
+        button.type = "button";
+        button.setAttribute("aria-label", option.label);
+        button.style.setProperty("--map-scene-texture", `url("${host.picture(id, option.value)}")`);
+        button.addEventListener("click", () => host.change(id, option.value));
+        ui.tooltip(button, () => ({ label: option.label }));
+        grid.append(button);
+        return { option, button };
+      });
+      holder.append(grid);
+      return {
+        node: holder,
+        update() {
+          const current = host.value(id);
+          for (const { option, button } of buttons) {
+            const chosen = option.value === current;
+            button.classList.toggle("atlas-swatch--active", chosen);
+            button.setAttribute("aria-pressed", String(chosen));
+            if (chosen !== !!button.firstChild) button.replaceChildren(...(chosen ? [ui.icon("check", "atlas-swatch-check")] : []));
+          }
+        },
+      };
+    }
+
     function segmentedRow(row) {
       const id = row.segmented;
       const control = ui.segmented({ label: row.label, options: row.options, onChange: (value) => host.change(id, value) });
@@ -223,7 +252,7 @@
       return { node: holder, update: () => inner.forEach((part) => part.update()) };
     }
 
-    const menuRow = (row) => (row.group ? groupRow(row) : row.item ? itemRow(row) : row.toggle ? toggleRow(row) : row.slider ? sliderRow(row) : row.swatches ? swatchesRow(row) : segmentedRow(row));
+    const menuRow = (row) => (row.group ? groupRow(row) : row.item ? itemRow(row) : row.toggle ? toggleRow(row) : row.slider ? sliderRow(row) : row.swatches ? swatchesRow(row) : row.pictures ? picturesRow(row) : segmentedRow(row));
 
     function toggleMenu(tool, holder, trigger) {
       const wasOpen = openMenu?.tool === tool;

@@ -77,10 +77,6 @@
     { slider: "memory.brushSize", icon: "circle", label: "Tamaño del pincel", min: 10, max: 200, ready: true },
   ];
 
-  // El aspecto de la niebla (lisa o con imagen) se guarda en `map_scenes.fog_look`. Hasta que esa
-  // columna esté aplicada (`sql/map_scenes_fog_look.sql`), sus filas se muestran apagadas.
-  const FOG_PICTURE_READY = false;
-
   ns.toolbarCatalog = {
     /** Lo elegido al abrir una escena. */
     defaults: {
@@ -200,7 +196,7 @@
           {
             actions: [
               {
-                // El menú "Más" de Atlas (`MoreMenu` y `FogLookSection`).
+                // El menú "Más" de Atlas (`MoreMenu`); el aspecto de la niebla es `FogLookSection`, con texturas nuestras.
                 id: "fog.more",
                 icon: "more-horizontal",
                 label: "Más",
@@ -214,21 +210,25 @@
                         label: "Aspecto de la niebla",
                         options: [
                           { value: "plain", label: "Lisa" },
-                          { value: "picture", label: "Imagen" },
+                          { value: "picture", label: "Textura" },
                         ],
-                        ready: FOG_PICTURE_READY,
+                        ready: true,
                       },
-                      { item: "fog.picture", icon: "image", label: "Elegir imagen", ready: FOG_PICTURE_READY },
+                      // Nuestro, no de Atlas: en vez de elegir una imagen propia, seis texturas ya listas (`images/map-fog/`).
                       {
-                        segmented: "fog.fit",
-                        label: "Ajuste de la imagen",
+                        pictures: "fog.texture",
+                        label: "Textura de la niebla",
                         options: [
-                          { value: "stretch", label: "Estirar" },
-                          { value: "tile", label: "Mosaico" },
+                          { value: "humo", label: "Humo" },
+                          { value: "nubes", label: "Nubes" },
+                          { value: "bruma", label: "Bruma" },
+                          { value: "pergamino", label: "Pergamino" },
+                          { value: "piedra", label: "Piedra" },
+                          { value: "tinieblas", label: "Tinieblas" },
                         ],
-                        ready: FOG_PICTURE_READY,
+                        ready: true,
                       },
-                      { slider: "fog.tileSize", label: "Tamaño del mosaico", min: 10, max: 400, step: 10, unit: "%", ready: FOG_PICTURE_READY },
+                      { slider: "fog.tileSize", label: "Tamaño de la textura", min: 10, max: 400, step: 10, unit: "%", ready: true },
                     ],
                   },
                   { rows: [{ slider: "fog.gmOpacity", label: "Opacidad de la niebla en la vista del narrador", min: 10, max: 100, step: 5, unit: "%", ready: true }] },

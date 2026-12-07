@@ -59,6 +59,8 @@ export interface MapViewOptions {
   onTokenDrop?(id: string, x: number, y: number): void;
   /** El puntero láser de quien mira, para contárselo a los demás (`showRemoteLaser` en sus pantallas). */
   onLaser?(state: LaserState): void;
+  /** De dónde se lee la imagen de la niebla que guarda la escena (el nombre de una textura); sin esto, lo guardado es la dirección. */
+  fogPictureUrl?(path: string): string;
   /** Quien mira lo hace como jugador: ve solo lo que ven sus tokens, y no ve las paredes dibujadas. Sin esto, como narrador. */
   playerView?(): boolean;
   /** Si quien mira puede editar paredes y luces. Sin esto, sí. */
@@ -319,6 +321,7 @@ export class MapView {
       tokenAt: (x, y) => tokens.hitTest(x, y),
       changeTokens,
       editToken: (id) => tokenDialog.edit(id),
+      fogPictureUrl: (path) => options.fogPictureUrl?.(path) ?? path,
       duplicateTokens: (ids) => void clipboard.duplicate(ids),
       copyTokens: (ids) => void clipboard.copy(ids),
       editExplored: (edit) => lighting.editExplored(edit),
