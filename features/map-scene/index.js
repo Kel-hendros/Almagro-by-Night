@@ -433,7 +433,7 @@
   const fogLook = () => current?.view.fogLook ?? { kind: "plain" };
 
   /** Las texturas de la niebla que trae la aplicación (`images/map-fog/`). La escena guarda `texture:<nombre>`. */
-  const FOG_TEXTURES = ["humo", "nubes", "bruma", "pergamino", "piedra", "tinieblas"];
+  const FOG_TEXTURES = ["humo", "nubes", "bruma", "pergamino", "cemento", "tinieblas"];
   const fogTextureUrl = (name) => new URL(`images/map-fog/${name}.jpg`, document.baseURI).href;
   const fogTextureOf = (look) => (look.kind === "picture" && look.path.startsWith("texture:") ? look.path.slice(8) : null);
 

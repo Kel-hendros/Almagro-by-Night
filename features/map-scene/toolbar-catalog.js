@@ -223,7 +223,7 @@
                           { value: "nubes", label: "Nubes" },
                           { value: "bruma", label: "Bruma" },
                           { value: "pergamino", label: "Pergamino" },
-                          { value: "piedra", label: "Piedra" },
+                          { value: "cemento", label: "Cemento" },
                           { value: "tinieblas", label: "Tinieblas" },
                         ],
                         ready: true,

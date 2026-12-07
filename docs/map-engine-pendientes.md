@@ -47,7 +47,7 @@ y su deslizador, que se apaga con otra forma, la opacidad, los dos interruptores
 (con deshacer), y la textura dibujada, guardada y llegando en vivo desde otra pantalla.
 
 **Decisión de Gabriel, distinta de Atlas (2026-12-07):** el aspecto es "Lisa / Textura", y en vez
-de elegir una imagen propia hay seis texturas ya listas (humo, nubes, bruma, pergamino, piedra,
+de elegir una imagen propia hay seis texturas ya listas (humo, nubes, bruma, pergamino, cemento,
 tinieblas), siempre en mosaico. La columna `map_scenes.fog_look` está aplicada
 (`sql/map_scenes_fog_look.sql`) y guarda `texture:<nombre>` en el formato de Atlas.
 

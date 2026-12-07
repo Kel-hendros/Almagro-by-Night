@@ -59,7 +59,21 @@ if want('bruma'):
     paint('bruma', fbm([2,4,8,16,32], 3, gain=0.55), [(0,(10,22,34)),(0.5,(32,62,80)),(1,(110,150,164))], curve=1.2)
 if want('pergamino'):
     paint('pergamino', fbm([3,6,12,48,128], 4, gain=0.6), [(0,(150,118,76)),(0.5,(196,170,124)),(1,(228,208,170))], grain=10, seed=4)
-if want('piedra'):
-    paint('piedra', fbm([5,9,17,31,61,113], 5, gain=0.62, ridged=True), [(0,(34,34,37)),(0.5,(86,85,84)),(1,(146,143,138))], grain=8, seed=5)
+if want('cemento'):
+    # Cemento o asfalto, para el techo de un edificio sin explorar: parejo, de grano fino, con manchas apenas y piedritas sueltas.
+    stain = fbm([3, 7, 13], 5)
+    fine = fbm([64, 128, 256], 15, gain=0.8)
+    r = random.Random(25)
+    pix = []
+    for y in range(N):
+        row = []
+        for x in range(N):
+            v = 104 + (stain[y][x]-0.5)*16 + (fine[y][x]-0.5)*34 + (r.random()-0.5)*20
+            speck = r.random()
+            if speck < 0.012: v -= 30
+            elif speck > 0.99: v += 26
+            row.append((v, v, v*0.985))
+        pix.append(row)
+    save('cemento', pix)
 if want('tinieblas'):
     paint('tinieblas', fbm([3,5,9,17,31,59], 6, gain=0.6, ridged=True), [(0,(6,4,8)),(0.55,(22,8,14)),(0.8,(84,12,22)),(1,(150,26,34))], curve=1.3)
