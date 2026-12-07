@@ -2,6 +2,7 @@ import { takenByDrawing, type Drawing } from './Drawing';
 import { MouseDrag } from '../atlas/pixi/input/MouseDrag';
 import type { Application, Container, FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
+import { DEFAULT_FOG_EDGE } from '../atlas/fog/fogEdge';
 import type { FogShape } from '../atlas/fog/fogToolChoices';
 import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { FogOfWarRenderer } from '../atlas/pixi/fog/FogOfWarRenderer';
@@ -203,6 +204,8 @@ export class SceneTools {
         },
       },
     );
+    // El borde de la niebla con que arranca Atlas (agrietado, 15 píxeles del mapa a cada lado); sin dárselo, el borde es duro.
+    this.fog.setEdge(DEFAULT_FOG_EDGE);
     this.rooms = new RoomEditor({
       viewport,
       store,
