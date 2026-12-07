@@ -25,6 +25,19 @@ atarlo. Se va sumando a medida que se trae cada parte de Atlas. Cuando algo se a
 | **Probar que el aura se va al borrar su token**, y cómo la ve un jugador. | El store la saca con el token (`removeToken`), y en la tabla `map_measures.token_id` borra en cascada. |
 | **Mediciones de la regla que quedan en el mapa.** Hoy solo se guardan auras. | La tabla `map_measures` guarda cualquier `KeptMeasure` de Atlas, no solo auras (`sql/map_measures.sql`), y `sceneDb.ts` ya las lee, las guarda y las recibe en vivo. Falta que la herramienta de medir las conserve: en `engine/Measuring.ts`, `full: () => undefined` con el comentario "Todavía no se conservan mediciones". |
 
+## Mover y puntero láser
+
+El menú de la manito quedó completo como en Atlas: Mover/seleccionar, Puntero láser, lazo,
+Seleccionar más, Ajustar, Seleccionar todo, color y tamaño del láser. Probado: el láser propio, el
+de otra pantalla llegando en vivo, y el menú.
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **Sin probar: soltar un token con "Ajustar" apagado.** | El interruptor cambia `selectSnap` de Atlas (`MapView.setSelectSnap`), que es lo que ya miran el arrastre y la regla (`placesFreely`, `DragRuler`). Se comprobó que el valor cambia, no el token suelto. |
+| **"Ajustar" no se guarda**: vuelve a prendido al reabrir la escena. | En Atlas tampoco se guarda entre sesiones. El color y el tamaño del láser sí, en el equipo (`localStorage`, clave `abn-map-laser`, en `features/map-scene/index.js`); en Atlas van en los ajustes del narrador. |
+| **El láser rápido de un jugador** (botón del medio) también corre el mapa. | Los jugadores corren el mapa con cualquier botón (`SceneTools.applyPan`). El láser en sí les funciona y se comparte (`Laser.ts`); no tienen barra, así que solo tienen el rápido. Sin probar con un jugador real. |
+| **Quién ve el láser de quién.** Hoy todos ven el de todos los que están en la escena. | Cada pantalla cuenta el suyo por el canal de la escena (evento `laser` en `sceneDb.ts`); en Atlas lo reparte el narrador y puede callar el de un jugador. |
+
 ## Lápiz (dibujos y textos)
 
 La tabla `map_annotations` está aplicada (`sql/map_annotations.sql`). Probado como narrador: lápiz,

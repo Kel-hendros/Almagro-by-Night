@@ -2,6 +2,7 @@ import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
 import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
+import { readRemoteLaser, type LaserState } from './Laser';
 import type { MapView } from './MapView';
 import type { DrawingStroke, FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TextElement, TokenChanges, TokenVision } from './sceneStore';
 import { readMeasure } from '../atlas/measure/keptMeasures';
@@ -77,6 +78,8 @@ export interface OpenScene {
   readonly scene: SceneInfo;
   /** Si quien mira puede mover este token. */
   canMove(token: MapToken): boolean;
+  /** Contar a los demás cómo está el puntero láser de quien mira. */
+  sendLaser(state: LaserState): void;
   /** Avisar a los demás que el token `id` se arrastra por `x`, `y`. */
   sendDrag(id: string, x: number, y: number): void;
   /** Guardar que el token `id` quedó en `x`, `y`. */
@@ -833,6 +836,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const channel: RealtimeChannel = client.channel(`map:${sceneId}`, {
     config: { private: true, broadcast: { self: false } },
   });
+  /** Con qué nombre llega a los demás el láser de esta pantalla: uno por pantalla abierta. */
+  const laserId = crypto.randomUUID();
   const send = (event: string, payload: object): void => {
     void channel.send({ type: 'broadcast', event, payload });
   };
@@ -843,6 +848,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       view.showRemoteDrag(id, x, y);
       window.clearTimeout(remoteDragTimers.get(id));
       remoteDragTimers.set(id, window.setTimeout(() => endRemoteDrag(id), REMOTE_DRAG_TIMEOUT_MS));
+    })
+    .on('broadcast', { event: 'laser' }, ({ payload }) => {
+      const laser = readRemoteLaser(payload);
+      if (laser) view.showRemoteLaser(laser);
     })
     // Un jugador no recibe el aviso de una escena que deja de poder ver: el narrador lo dice por acá.
     .on('broadcast', { event: 'scene-status' }, () => { void reload(); })
@@ -955,6 +964,9 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     role,
     get scene() { return scene; },
     canMove: (token) => role === 'narrator' || (!!token.characterSheetId && mySheets.has(token.characterSheetId)),
+    sendLaser(state) {
+      send('laser', { who: laserId, ...state });
+    },
     sendDrag(id, x, y) {
       pendingDrag = { id, x, y };
       if (dragTimer !== undefined) return;

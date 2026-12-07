@@ -160,6 +160,41 @@
       };
     }
 
+    /** Una fila de colores bajo su nombre; el elegido lleva el tilde (`DropdownSwatchGrid` de Atlas). */
+    function swatchesRow(row) {
+      const id = row.swatches;
+      const holder = node("div", "atlas-dropdown-swatches");
+      holder.setAttribute("role", "group");
+      const label = node("span", "atlas-dropdown-swatches__label", row.label);
+      label.id = `map-scene-row-${++ids}`;
+      holder.setAttribute("aria-labelledby", label.id);
+      const grid = node("div", "atlas-swatch-grid");
+      const buttons = row.options.map((option) => {
+        const button = node("button", "atlas-swatch map-scene__swatch");
+        button.type = "button";
+        button.setAttribute("aria-label", option.label);
+        button.style.setProperty("--map-scene-dot", option.value);
+        button.addEventListener("click", () => host.change(id, option.value));
+        ui.tooltip(button, () => ({ label: option.label }));
+        grid.append(button);
+        return { option, button };
+      });
+      holder.append(label, grid);
+      if (row.hint) holder.append(node("span", "atlas-dropdown-swatches__hint", row.hint));
+      return {
+        node: holder,
+        update() {
+          const current = String(host.value(id) ?? "").toLowerCase();
+          for (const { option, button } of buttons) {
+            const chosen = option.value.toLowerCase() === current;
+            button.classList.toggle("atlas-swatch--active", chosen);
+            button.setAttribute("aria-pressed", String(chosen));
+            if (chosen !== !!button.firstChild) button.replaceChildren(...(chosen ? [ui.icon("check", "atlas-swatch-check")] : []));
+          }
+        },
+      };
+    }
+
     function segmentedRow(row) {
       const id = row.segmented;
       const control = ui.segmented({ label: row.label, options: row.options, onChange: (value) => host.change(id, value) });
@@ -174,7 +209,7 @@
       return { node: holder, update: () => inner.forEach((part) => part.update()) };
     }
 
-    const menuRow = (row) => (row.group ? groupRow(row) : row.item ? itemRow(row) : row.toggle ? toggleRow(row) : row.slider ? sliderRow(row) : segmentedRow(row));
+    const menuRow = (row) => (row.group ? groupRow(row) : row.item ? itemRow(row) : row.toggle ? toggleRow(row) : row.slider ? sliderRow(row) : row.swatches ? swatchesRow(row) : segmentedRow(row));
 
     function toggleMenu(tool, holder, trigger) {
       const wasOpen = openMenu?.tool === tool;
@@ -268,7 +303,7 @@
 
     /** La opción que muestra una herramienta con modos: la elegida, o la primera. */
     function shownChoice(tool) {
-      const choices = tool.modes.choices;
+      const choices = tool.faces ?? tool.modes.choices;
       return choices.find((choice) => choice.value === host.state[tool.face]) ?? choices[0];
     }
 

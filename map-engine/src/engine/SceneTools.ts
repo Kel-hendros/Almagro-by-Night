@@ -53,7 +53,7 @@ export interface FogChoice {
   brushSize: number;
 }
 
-export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'zone' | 'fog' | 'memory' | 'measure' | 'draw';
+export type SceneTool = 'move' | 'laser' | 'wall' | 'room' | 'light' | 'zone' | 'fog' | 'memory' | 'measure' | 'draw';
 
 export interface SceneToolsDeps {
   app: Application;
@@ -252,12 +252,13 @@ export class SceneTools {
     else if (tool === 'room') atlas.setLightingTool({ mode: 'rooms' });
     else if (tool === 'zone') atlas.setLightingTool({ mode: 'light-zone' });
     else if (tool === 'memory') atlas.setLightingTool({ mode: 'explored-memory' });
-    atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'draw' ? 'draw' : tool === 'move' ? 'move' : 'wall');
+    atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'draw' ? 'draw' : tool === 'move' ? 'move' : tool === 'laser' ? 'laser-pointer' : 'wall');
     this.deps.setMeasuring(tool === 'measure');
     const editing = tool !== 'move';
     this.applyPan();
     this.deps.setTokensInteractive(!editing);
-    this.deps.app.canvas.style.cursor = editing ? 'crosshair' : '';
+    // El láser esconde el cursor él mismo (`LaserPointerRenderer`): dibuja su punto en su lugar.
+    if (tool !== 'laser') this.deps.app.canvas.style.cursor = editing ? 'crosshair' : '';
     this.syncLayers();
   }
 
@@ -535,7 +536,7 @@ export class SceneTools {
 
   private readonly onDown = (event: FederatedPointerEvent): void => {
     // La regla, la niebla y el lápiz escuchan el puntero ellos mismos, como en Atlas; y un clic que tomó algo dibujado ya no es de nadie más.
-    if (event.button !== 0 || this.current === 'measure' || this.current === 'fog' || this.current === 'draw' || !this.deps.canEdit() || takenByDrawing(event)) return;
+    if (event.button !== 0 || this.current === 'measure' || this.current === 'fog' || this.current === 'draw' || this.current === 'laser' || !this.deps.canEdit() || takenByDrawing(event)) return;
     const point = this.world(event);
     if (this.current === 'memory') {
       this.memory.pointerDown(point);
@@ -582,7 +583,7 @@ export class SceneTools {
   };
 
   private readonly onMove = (event: FederatedPointerEvent): void => {
-    if (this.current === 'measure' || this.current === 'fog' || !this.deps.canEdit()) return;
+    if (this.current === 'measure' || this.current === 'fog' || this.current === 'laser' || !this.deps.canEdit()) return;
     const point = this.world(event);
     if (this.current === 'memory') {
       this.memory.pointerMove(point);

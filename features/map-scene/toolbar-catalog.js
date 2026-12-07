@@ -81,6 +81,7 @@
     /** Lo elegido al abrir una escena. */
     defaults: {
       tool: "move",
+      moveMode: "move",
       fogMode: "fog",
       fogShape: "brush",
       drawMode: "pen",
@@ -101,22 +102,50 @@
         label: "Mover/seleccionar",
         key: "V",
         ready: true,
+        // La cara del botón es la de lo elegido: la mano o el láser (`moveToolFace` de Atlas).
+        face: "moveMode",
+        faces: [
+          { value: "move", icon: "hand", label: "Mover/seleccionar" },
+          { value: "laser", icon: "flashlight", label: "Puntero láser" },
+        ],
         menuLabel: "Opciones de la herramienta de mover",
         menu: [
           {
             rows: [
               { item: "move.select", icon: "hand", label: "Mover/seleccionar", key: "V", ready: true },
-              { item: "move.laser", icon: "flashlight", label: "Puntero láser", key: "V" },
+              { item: "move.laser", icon: "flashlight", label: "Puntero láser", key: "V", ready: true },
             ],
           },
           {
             rows: [
               { toggle: "move.lasso", label: "Selección con lazo", ready: true },
               { toggle: "move.selectMore", label: "Seleccionar más", ready: true },
-              { toggle: "move.snap", label: "Ajustar" },
+              { toggle: "move.snap", label: "Ajustar", ready: true },
             ],
           },
           { rows: [{ item: "move.selectAll", icon: "square-dashed-mouse-pointer", label: "Seleccionar todo", key: "Ctrl/Cmd + A", ready: true }] },
+          {
+            // El color y el tamaño del láser (`LaserPointerOptions` y `laserPointerSettings.ts` de Atlas).
+            rows: [
+              {
+                swatches: "move.laserColour",
+                label: "Color del láser",
+                hint: "El celeste, el azul y el blanco se distinguen bien para jugadores daltónicos.",
+                options: [
+                  { value: "#ff0059", label: "Rojo" },
+                  { value: "#ff9f2e", label: "Naranja" },
+                  { value: "#fff133", label: "Amarillo" },
+                  { value: "#66ffa9", label: "Menta" },
+                  { value: "#00a9ff", label: "Celeste" },
+                  { value: "#3d6bff", label: "Azul" },
+                  { value: "#e85aa8", label: "Rosa" },
+                  { value: "#ffffff", label: "Blanco" },
+                ],
+                ready: true,
+              },
+              { slider: "move.laserSize", label: "Tamaño del láser", min: 8, max: 100, ready: true },
+            ],
+          },
         ],
       },
       {

@@ -24,6 +24,7 @@ import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from 
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
 import { cssColorToHexNumber } from '../atlas/pixi/utils/colorUtils';
 import { placesFreely } from '../atlas/types/toolSwitches';
+import { Laser, type LaserPointerSettings, type LaserState, type RemoteLaser } from './Laser';
 import { Drawing } from './Drawing';
 import type { DrawToolChoices } from '../atlas/annotations/annotationTypes';
 import { drawCell } from '../atlas/annotations/drawSizes';
@@ -52,6 +53,8 @@ export interface MapViewOptions {
   canMove?(token: MapToken): boolean;
   onTokenDrag?(id: string, x: number, y: number): void;
   onTokenDrop?(id: string, x: number, y: number): void;
+  /** El puntero láser de quien mira, para contárselo a los demás (`showRemoteLaser` en sus pantallas). */
+  onLaser?(state: LaserState): void;
   /** Quien mira lo hace como jugador: ve solo lo que ven sus tokens, y no ve las paredes dibujadas. Sin esto, como narrador. */
   playerView?(): boolean;
   /** Si quien mira puede editar paredes y luces. Sin esto, sí. */
@@ -99,6 +102,7 @@ export class MapView {
   /** La regla que mide el arrastre de un token. */
   private dragRuler: DragRuler | null = null;
   private drawing: Drawing | null = null;
+  private laser: Laser | null = null;
 
   private constructor(
     private readonly app: Application,
@@ -333,6 +337,7 @@ export class MapView {
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
     view.dragRuler = ruler.current;
     view.drawing = drawing;
+    view.laser = new Laser({ app, viewport, atlas, send: (state) => options.onLaser?.(state), requestRender: () => scheduler.requestRender() });
     view.weather = weather;
     view.tokenDialog = tokenDialog;
     view.clipboard = clipboard;
@@ -685,6 +690,29 @@ export class MapView {
   }
 
   /** Otro está arrastrando el token `id` y va por `x`, `y`. */
+  /** El puntero láser de otro, como llegó en su aviso. */
+  showRemoteLaser(laser: RemoteLaser): void {
+    this.laser?.showRemote(laser);
+  }
+
+  /** El color y el tamaño del láser de quien mira (`laserPointer` en los ajustes de Atlas). */
+  get laserLook(): LaserPointerSettings {
+    return this.laser?.look ?? { color: '#ff0059', size: 16 };
+  }
+
+  setLaserLook(changes: Partial<LaserPointerSettings>): void {
+    this.laser?.setLook(changes);
+  }
+
+  /** Si los tokens que se sueltan o se giran se ajustan a la cuadrícula (el interruptor "Ajustar" de Mover: `selectSnap` de Atlas). */
+  get selectSnap(): boolean {
+    return this.atlas.store.getState().toolSwitches.selectSnap;
+  }
+
+  setSelectSnap(on: boolean): void {
+    this.atlas.setToolSwitch('selectSnap', on);
+  }
+
   showRemoteDrag(id: string, x: number, y: number): void {
     this.tokens.showRemoteDrag(id, x, y);
     this.lighting.hold(id, { x, y });
@@ -707,6 +735,7 @@ export class MapView {
     this.clipboard?.destroy();
     this.weather?.destroy();
     this.drawing?.destroy();
+    this.laser?.destroy();
     this.selection?.destroy();
     this.tools.destroy();
     this.measuring.destroy();

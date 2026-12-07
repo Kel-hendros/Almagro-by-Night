@@ -7,6 +7,7 @@
   const TOKEN_COLORS = [0x8e2b3a, 0x2f5d8a, 0x6b4a8c, 0x4d6b3c, 0x9a6a1f, 0x3c7a78, 0x7a3c5f];
 
   const TOOL_HINTS = {
+    laser: "Mové el puntero para señalar; con el botón apretado deja un trazo que se apaga solo. Los demás lo ven en vivo. El botón del medio hace lo mismo con cualquier herramienta.",
     move: "Arrastrá un token para moverlo, o el mapa vacío para elegir varios (Mayús suma); Suprimir borra lo elegido. Con el botón derecho se corre el mapa. Clic en una puerta para abrirla o cerrarla.",
     wall: "Clic pone una esquina y el siguiente el muro; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Clic sobre un muro lo selecciona (Ctrl suma), arrastrá un extremo para moverlo y Suprimir lo borra. Mayús sobre un muro lo parte.",
     carve: "Arrastrá para excavar una sala en la roca; sobre otra sala, se abre hacia ella. Con Alt, rellena.",
@@ -359,7 +360,7 @@
 
   /** La herramienta del motor que corresponde a lo elegido en la barra; null si esa función todavía no está conectada. */
   function engineTool() {
-    if (picked.tool === "move") return "move";
+    if (picked.tool === "move") return picked.moveMode === "laser" ? "laser" : "move";
     if (picked.tool === "fog") return "fog";
     if (picked.tool === "draw") return "draw";
     if (picked.tool === "measure") return picked.measureMode === "ranges" ? null : "measure";
@@ -397,6 +398,24 @@
     else if (tool) hint = TOOL_HINTS[tool];
     else if (picked.tool === "lighting" && picked.lightingMode === "explored-memory") hint = TOOL_HINTS.memoryNeeded;
     el("map-scene-hint").textContent = current.scene?.role === "narrator" ? hint : "";
+  }
+
+  /** Donde este equipo guarda el color y el tamaño de su láser: en Atlas van en los ajustes del narrador, para todos sus mapas. */
+  const LASER_KEY = "abn-map-laser";
+
+  function savedLaser() {
+    try {
+      return JSON.parse(localStorage.getItem(LASER_KEY)) || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function changeLaser(changes) {
+    if (!current) return;
+    current.view.setLaserLook(changes);
+    localStorage.setItem(LASER_KEY, JSON.stringify(current.view.laserLook));
+    toolbar?.refresh();
   }
 
   function fogChoice() {
@@ -479,7 +498,11 @@
   function menuValue(id) {
     if (id.startsWith("draw.")) return drawValue(id);
     if (id === "lighting.snap") return picked.lightingMode === "rooms" ? roomSnap : lightingSnap;
-    if (id === "move.select") return picked.tool === "move";
+    if (id === "move.select") return picked.tool === "move" && picked.moveMode !== "laser";
+    if (id === "move.laser") return picked.tool === "move" && picked.moveMode === "laser";
+    if (id === "move.snap") return current?.view.selectSnap ?? true;
+    if (id === "move.laserColour") return current?.view.laserLook.color;
+    if (id === "move.laserSize") return current?.view.laserLook.size;
     if (id === "move.lasso") return current?.view.selectionMode === "lasso";
     if (id === "move.selectMore") return !!current?.view.selectMore;
     if (id === "fog.brushSize") return fogBrush;
@@ -504,6 +527,11 @@
     if (id.startsWith("draw.")) changeDraw(id, value);
     else if (id === "move.lasso") current?.view.setSelectionMode(value ? "lasso" : "box");
     else if (id === "move.selectMore") current?.view.setSelectMore(!!value);
+    else if (id === "move.snap") {
+      current?.view.setSelectSnap(!!value);
+      toolbar?.refresh();
+    } else if (id === "move.laserColour") changeLaser({ color: value });
+    else if (id === "move.laserSize") changeLaser({ size: value });
     else if (id === "lighting.snap") {
       // Como en Atlas, el imán es otro en el modo salas (la cuadrícula) que en los demás (los extremos de los muros).
       if (picked.lightingMode === "rooms") roomSnap = !!value;
@@ -527,9 +555,10 @@
 
   function menuAction(id) {
     if (id.startsWith("draw.")) pickDraw(id);
-    else if (id === "move.select") choose({ tool: "move" });
+    else if (id === "move.select") choose({ tool: "move", moveMode: "move" });
+    else if (id === "move.laser") choose({ tool: "move", moveMode: "laser" });
     else if (id === "move.selectAll") {
-      choose({ tool: "move" });
+      choose({ tool: "move", moveMode: "move" });
       current?.view.selectAllTokens();
     }
     else if (id === "fog.coverAll") current?.view.coverAllFog();
@@ -738,7 +767,9 @@
   /** Las teclas de la barra, las de Atlas (keyboard/mapHotkeys.ts, toolbar/useToolbarHotkeys.ts). */
   function toolKey(key) {
     const toolSpec = (id) => ns.toolbarCatalog.tools.find((tool) => tool.id === id);
-    if (key === "escape" || key === "v") choose({ tool: "move" });
+    if (key === "escape") choose({ tool: "move", moveMode: "move" });
+    // Otra vez la tecla de mover pasa de la mano al láser y de vuelta (`MOVE_TOOLS` de Atlas).
+    else if (key === "v") choose({ tool: "move", moveMode: picked.tool === "move" && picked.moveMode !== "laser" ? "laser" : "move" });
     // Otra vez la tecla de la niebla pasa de añadir a borrar; la de medir, al modo siguiente.
     else if (key === "f") choose(picked.tool === "fog" ? { fogMode: picked.fogMode === "fog" ? "eraser" : "fog" } : { tool: "fog" });
     else if (key === "m") {
@@ -807,6 +838,7 @@
       container: canvas,
       canMove: (token) => !!opening.scene && opening.scene.canMove(token),
       onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
+      onLaser: (state) => opening.scene?.sendLaser(state),
       onTokenDrop: (id, x, y) => opening.scene?.dropToken(id, x, y),
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
       canEdit: () => opening.scene?.role === "narrator",
@@ -856,6 +888,7 @@
       return;
     }
     current = opening;
+    opening.view.setLaserLook(savedLaser());
     opening.view.refreshPermissions();
 
     const status = el("map-scene-status");

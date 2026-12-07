@@ -117,3 +117,8 @@ creatures/statblockSpeeds.ts
 # Lápiz: los dibujos y textos del mapa, la herramienta que los hace y la selección que los cambia
 pixi/annotations/AnnotationsRenderer.ts
 stores/annotationsSlice.ts
+
+# Puntero láser: el propio, el que cuenta a los demás lo que hace, y el de los demás
+pixi/LaserPointerRenderer.ts
+online/marks/PointerTap.ts
+online/marks/RemoteLasers.ts
