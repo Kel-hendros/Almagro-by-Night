@@ -46,6 +46,8 @@ export interface TokenLayerDeps {
    * Mayús o "Seleccionar más" (`more`) suma o saca, y arrastrar uno elegido lleva a todo el grupo.
    */
   selection?: TokenSelection;
+  /** Algún token se dibuja ahora en otro lugar o con otro tamaño: lo que lo enmarca (lo elegido) tiene que seguirlo. */
+  onShownChange?(): void;
   /** Cómo mide distancias la escena: con eso se escribe la altura de un token. */
   measurement(): MeasurementSettings;
   /** Girar tokens con Mayús y arrastrar: lo tiene quien edita la escena. */
@@ -326,6 +328,7 @@ export class TokenLayer {
       // El grupo de Atlas no atiende al puntero: el token se agarra de todo su círculo, anillo incluido.
       view.root.hitArea = new Circle(0, 0, getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2);
       this.dress(view, view.drawn);
+      this.deps.onShownChange?.();
     });
   }
 
@@ -467,6 +470,7 @@ export class TokenLayer {
       other.target = { x: from.x + dx, y: from.y + dy };
       this.deps.onDrag(each, from.x + dx, from.y + dy);
     }
+    this.deps.onShownChange?.();
   }
 
   private endDrag(id: string): void {
@@ -550,6 +554,7 @@ export class TokenLayer {
       for (const view of this.views.values()) this.placeChip(view);
     }
     const share = 1 - Math.exp(-ticker.deltaMS / FOLLOW_TIME_CONSTANT_MS);
+    let moved = false;
     for (const [id, view] of this.views) {
       if (this.dragging?.moved && this.dragging.starts.has(id)) continue;
       const dx = view.target.x - view.root.x;
@@ -557,6 +562,8 @@ export class TokenLayer {
       if (dx === 0 && dy === 0) continue;
       if (Math.hypot(dx, dy) < SETTLE_DISTANCE) view.root.position.set(view.target.x, view.target.y);
       else view.root.position.set(view.root.x + dx * share, view.root.y + dy * share);
+      moved = true;
     }
+    if (moved) this.deps.onShownChange?.();
   };
 }

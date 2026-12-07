@@ -163,6 +163,8 @@ export class MapView {
       if (options.onTokensChange) options.onTokensChange(ids, changes);
       else for (const id of ids) store.getState().patchToken(id, changes);
     };
+    /** El marco de lo elegido se dibuja de nuevo: lo arma la vista, que todavía no existe. */
+    const shown = { changed: (): void => undefined };
     const tokens = new TokenLayer({
       viewport,
       ticker: app.ticker,
@@ -187,6 +189,7 @@ export class MapView {
         },
         more: (event) => picksMore(atlas.store.getState(), event),
       },
+      onShownChange: () => shown.changed(),
       measurement: () => resolveMeasurementSettings(undefined, atlasGrid(store.getState().grid)),
       // Girar es editar la escena: lo guarda quien la edita.
       turning: {
@@ -287,6 +290,8 @@ export class MapView {
     view.weather = weather;
     view.tokenDialog = tokenDialog;
     view.clipboard = clipboard;
+    // Un token que se arrastra o se acomoda lleva consigo su marco de elegido (`requestSelectionOverlay` de Atlas).
+    shown.changed = () => view.selection?.updateSelectionOverlay();
     view.canEdit = options.canEdit ?? (() => true);
     view.syncSelection();
     // El panel de una luz y el de una zona de luz van en el mismo lugar: se muestra el de la zona si hay uno abierto.
