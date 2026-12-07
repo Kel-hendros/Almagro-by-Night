@@ -312,6 +312,16 @@ button.map-scene__menu-row:disabled {
     background: var(--map-scene-dot, transparent);
 }
 
+/* El tamaño del pincel de la niebla en su botón: un punto que crece con él, del color del botón. */
+.map-scene__size-dot {
+    display: block;
+    flex: none;
+    width: var(--map-scene-size-dot, 8px);
+    height: var(--map-scene-size-dot, 8px);
+    border-radius: 50%;
+    background: currentColor;
+}
+
 /* Un símbolo del sello en su menú. */
 .map-scene__glyph {
     flex: none;

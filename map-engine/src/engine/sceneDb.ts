@@ -4,6 +4,7 @@ import { runUntracked } from '../atlas/stores/history';
 import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
 import { readRemoteLaser, type LaserState } from './Laser';
 import type { MapView } from './MapView';
+import { fogLookForFile, readFogLook, type FogLook } from '../atlas/fog/fogLook';
 import type { DrawingStroke, FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TextElement, TokenChanges, TokenVision } from './sceneStore';
 import { readMeasure } from '../atlas/measure/keptMeasures';
 
@@ -50,6 +51,8 @@ export interface ScenePatch {
   name?: string;
   status?: SceneStatus;
   backgroundUrl?: string | null;
+  /** Cómo se ve la niebla (`FogLook` de Atlas). */
+  fogLook?: FogLook;
   grid?: SceneGrid;
 }
 
@@ -104,6 +107,8 @@ interface SceneRow {
   grid_offset_x: number;
   grid_offset_y: number;
   background_url: string | null;
+  /** Cómo se ve la niebla, como lo guarda Atlas en su archivo (`fogLookForFile`); null, lisa. */
+  fog_look?: unknown;
   lighting_enabled: boolean;
   ambient: number;
   /** El color de la luz ambiental (`#rrggbb`); null, blanca. */
@@ -702,6 +707,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       store.getState().setGrid(grid);
     }
     if (scene.backgroundUrl !== previous.backgroundUrl) void view.setBackground(scene.backgroundUrl);
+    view.setFogLook(readFogLook(row.fog_look));
     if (echo && lightingEchoes > 0) lightingEchoes -= 1;
     else applyLighting(row);
     options.onSceneChange?.(scene);
@@ -770,6 +776,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     (measuresResult.data as MeasureRow[] | null) ?? [],
     (annotationsResult.data as AnnotationRow[] | null) ?? [],
   );
+  view.setFogLook(readFogLook(sceneRow.fog_look));
   await view.setBackground(scene.backgroundUrl);
 
   // El narrador edita paredes, luces, niebla e iluminación en la escena; de ahí se guardan, de a tandas.
@@ -1044,6 +1051,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       if (patch.name !== undefined) changes.name = patch.name;
       if (patch.status !== undefined) changes.status = patch.status;
       if (patch.backgroundUrl !== undefined) changes.background_url = patch.backgroundUrl;
+      if (patch.fogLook !== undefined) changes.fog_look = fogLookForFile(patch.fogLook) ?? null;
       if (patch.grid) {
         changes.grid_type = patch.grid.type;
         changes.grid_size = patch.grid.size;

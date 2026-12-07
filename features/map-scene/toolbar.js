@@ -40,6 +40,9 @@
     let openMenu = null;
     /** Mientras se arrastra un deslizador nada se rearma: se le iría de la mano. */
     let dragging = false;
+    /** Lo que pone al día cada botón con menú de las barras de la herramienta, y qué barras son (`barsKey`). */
+    let barFaces = [];
+    let barsKey = "";
 
     const subtitle = (spec) => (spec.ready ? spec.tip : [spec.tip, PENDING].filter(Boolean).join(" · "));
 
@@ -86,7 +89,8 @@
       const button = node("button", "btn btn--ghost btn--sm atlas-dropdown-menu-item");
       button.type = "button";
       const check = node("span", "atlas-dropdown-menu-item__check");
-      button.append(check, rowMark(row), node("span", "", row.label));
+      const name = node("span", "", row.label);
+      button.append(check, rowMark(row), name);
       if (row.key) button.append(node("span", "atlas-dropdown-menu-item__shortcut", row.key));
       button.addEventListener("click", () => {
         closeMenu();
@@ -96,6 +100,8 @@
         node: button,
         update() {
           button.disabled = !row.ready || host.enabled?.(id) === false;
+          // Una fila puede decir otra cosa según lo elegido (el nombre de la imagen de la niebla).
+          name.textContent = host.label?.(id) ?? row.label;
           const chosen = host.value(id) === true;
           if (chosen !== !!check.firstChild) check.replaceChildren(...(chosen ? [ui.icon("check")] : []));
         },
@@ -109,8 +115,14 @@
       label.id = `map-scene-row-${++ids}`;
       const control = ui.toggle({ labelledBy: label.id, onChange: (value) => host.change(id, value) });
       line.append(label, control.node);
-      line.classList.toggle("atlas-dropdown-toggle-row--disabled", !row.ready);
-      return { node: line, update: () => control.update(!!host.value(id), !row.ready) };
+      return {
+        node: line,
+        update() {
+          const off = !row.ready || host.enabled?.(id) === false;
+          line.classList.toggle("atlas-dropdown-toggle-row--disabled", off);
+          control.update(!!host.value(id), off);
+        },
+      };
     }
 
     function sliderRow(row) {
@@ -123,7 +135,7 @@
       head.append(label, shown);
       const show = (value) => {
         const off = !row.ready || host.enabled?.(id) === false;
-        shown.textContent = row.format ? row.format(value) : `${value}${row.unit ?? "px"}`;
+        shown.textContent = host.format?.(id, value) ?? (row.format ? row.format(value) : `${value}${row.unit ?? "px"}`);
         control.update({ values: [value], min: row.min, max: row.max, step: row.step ?? 1, disabled: off, labels: [row.label] });
         line.classList.toggle("atlas-dropdown-slider-row--disabled", off);
       };
@@ -132,6 +144,8 @@
         onChange: (_, value) => {
           show(value);
           host.change(id, value);
+          // El botón que abrió el menú puede mostrar lo que se regula (el puntito del pincel).
+          barFaces.forEach((update) => update());
         },
         onCommit: () => {
           dragging = false;
@@ -198,7 +212,7 @@
     function segmentedRow(row) {
       const id = row.segmented;
       const control = ui.segmented({ label: row.label, options: row.options, onChange: (value) => host.change(id, value) });
-      return { node: control.node, update: () => control.update(host.value(id), !row.ready) };
+      return { node: control.node, update: () => control.update(host.value(id), !row.ready || host.enabled?.(id) === false) };
     }
 
     /** Filas que van juntas, una al lado de la otra (el viento: su dirección y su velocidad). */
@@ -215,7 +229,7 @@
       const wasOpen = openMenu?.tool === tool;
       closeMenu();
       if (wasOpen) return;
-      const panel = node("div", `atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--left${tool.menuFrom ? " map-scene__bar-menu--long" : ""}`);
+      const panel = node("div", `atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--${tool.align ?? "left"}${tool.menuFrom ? " map-scene__bar-menu--long" : ""}`);
       const rows = [];
       for (const section of tool.menuFrom ? host.menu(tool.menuFrom) : tool.menu) {
         const block = node("div", `atlas-dropdown-section${section.look ? ` ${section.look}` : ""}`);
@@ -350,7 +364,24 @@
       const face = faceOf(spec, () => toggleMenu(spec, holder, face.node), CHOICE_CLASS);
       face.node.setAttribute("aria-haspopup", "menu");
       face.node.setAttribute("aria-expanded", "false");
-      face.update({ disabled: !spec.ready });
+      // El tamaño del pincel se muestra con un punto que crece con él (`BrushSizeDot` de Atlas).
+      let dot = null;
+      if (spec.sizeDot) {
+        dot = node("span", "map-scene__size-dot");
+        dot.setAttribute("aria-hidden", "true");
+        face.button.firstElementChild.replaceWith(dot);
+      }
+      const update = () => {
+        const off = !spec.ready || host.enabled?.(spec.id) === false;
+        face.update({ disabled: off, subtitle: (off && host.hint?.(spec.id)) || subtitle(spec) || "" });
+        if (off && openMenu?.tool === spec) closeMenu();
+        if (!dot) return;
+        const { slider, min, max } = spec.sizeDot;
+        const share = Math.min(1, Math.max(0, ((host.value(slider) ?? min) - min) / (max - min)));
+        dot.style.setProperty("--map-scene-size-dot", `${4 + share * 12}px`);
+      };
+      update();
+      barFaces.push(update);
       holder.append(face.node);
       return holder;
     }
@@ -373,9 +404,19 @@
 
     function renderSub() {
       if (dragging) return;
-      // El menú de un botón de estas barras se va con ellas.
-      if (openMenu && host.sub.contains(openMenu.holder)) closeMenu();
       const tool = catalog.tools.find((candidate) => candidate.id === host.state.tool);
+      // Las mismas barras con un menú abierto no se rearman: el menú sigue abierto mientras se cambian sus opciones, como en Atlas.
+      const key = JSON.stringify([tool?.id, tool?.modes && host.state[tool.modes.pick], ...(tool?.bar || []).map((spec) => spec.pick && host.state[spec.pick])]);
+      if (openMenu && host.sub.contains(openMenu.holder)) {
+        if (key === barsKey) {
+          barFaces.forEach((update) => update());
+          return;
+        }
+        // El menú de un botón de estas barras se va con ellas.
+        closeMenu();
+      }
+      barsKey = key;
+      barFaces = [];
       const bars = [];
       if (tool?.modes) {
         const modes = node("div", "atlas-tool-bar atlas-tool-bar--modes");
@@ -392,7 +433,8 @@
         own.setAttribute("role", "toolbar");
         groups.forEach((spec, index) => {
           if (index > 0) own.append(groupBreak());
-          own.append(...(spec.slider ? barSlider(spec) : spec.pick ? choiceButtons(spec, "choice") : actionButtons(spec)));
+          // Un grupo puede tener sus opciones y, al lado, sus botones (las formas de la niebla y el tamaño del pincel).
+          own.append(...(spec.slider ? barSlider(spec) : spec.pick ? [...choiceButtons(spec, "choice"), ...actionButtons(spec)] : actionButtons(spec)));
         });
         bars.push(own);
       }

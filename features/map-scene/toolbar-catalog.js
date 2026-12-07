@@ -77,6 +77,10 @@
     { slider: "memory.brushSize", icon: "circle", label: "Tamaño del pincel", min: 10, max: 200, ready: true },
   ];
 
+  // El aspecto de la niebla (lisa o con imagen) se guarda en `map_scenes.fog_look`. Hasta que esa
+  // columna esté aplicada (`sql/map_scenes_fog_look.sql`), sus filas se muestran apagadas.
+  const FOG_PICTURE_READY = false;
+
   ns.toolbarCatalog = {
     /** Lo elegido al abrir una escena. */
     defaults: {
@@ -174,13 +178,69 @@
               { value: "cells", icon: "grid-3x3", label: "Casillas", tip: "Arrastrá sobre las casillas de la cuadrícula", ready: true },
               { value: "room", icon: "door-open", label: "Sala", tip: "Hacé clic dentro de los muros para rellenar la sala", ready: true },
             ],
+            // El tamaño del pincel: un punto que crece con él y abre su deslizador encima (`BrushSize` de Atlas).
+            actions: [
+              {
+                id: "fog.brushSize",
+                icon: "circle",
+                label: "Tamaño del pincel",
+                sizeDot: { slider: "fog.brushSize", min: 10, max: 200 },
+                align: "center",
+                ready: true,
+                menu: [{ rows: [{ slider: "fog.brushSize", label: "Tamaño del pincel", min: 10, max: 200, ready: true }] }],
+              },
+            ],
           },
-          { slider: "fog.brushSize", icon: "circle", label: "Tamaño del pincel", min: 10, max: 200, ready: true },
           {
             actions: [
               { id: "fog.coverAll", icon: "paint-bucket", label: "Cubrir todo", tip: "Oculta todo el mapa", ready: true },
               { id: "fog.deleteAll", icon: "cloud-off", label: "Eliminar toda la niebla", tip: "Quita toda la niebla de este mapa", ready: true },
-              { id: "fog.more", icon: "more-horizontal", label: "Más", tip: "Opacidad, ajustar, restringir, ocultar todas las salas" },
+            ],
+          },
+          {
+            actions: [
+              {
+                // El menú "Más" de Atlas (`MoreMenu` y `FogLookSection`).
+                id: "fog.more",
+                icon: "more-horizontal",
+                label: "Más",
+                align: "right",
+                ready: true,
+                menu: [
+                  {
+                    rows: [
+                      {
+                        segmented: "fog.look",
+                        label: "Aspecto de la niebla",
+                        options: [
+                          { value: "plain", label: "Lisa" },
+                          { value: "picture", label: "Imagen" },
+                        ],
+                        ready: FOG_PICTURE_READY,
+                      },
+                      { item: "fog.picture", icon: "image", label: "Elegir imagen", ready: FOG_PICTURE_READY },
+                      {
+                        segmented: "fog.fit",
+                        label: "Ajuste de la imagen",
+                        options: [
+                          { value: "stretch", label: "Estirar" },
+                          { value: "tile", label: "Mosaico" },
+                        ],
+                        ready: FOG_PICTURE_READY,
+                      },
+                      { slider: "fog.tileSize", label: "Tamaño del mosaico", min: 10, max: 400, step: 10, unit: "%", ready: FOG_PICTURE_READY },
+                    ],
+                  },
+                  { rows: [{ slider: "fog.gmOpacity", label: "Opacidad de la niebla en la vista del narrador", min: 10, max: 100, step: 5, unit: "%", ready: true }] },
+                  {
+                    rows: [
+                      { toggle: "fog.snap", label: "Ajustar", ready: true },
+                      { toggle: "fog.constrain", label: "Restringir", ready: true },
+                    ],
+                  },
+                  { rows: [{ item: "fog.hideRooms", icon: "layout-grid", label: "Ocultar todas las salas", ready: true }] },
+                ],
+              },
             ],
           },
         ],

@@ -11,6 +11,7 @@ import type {} from 'zustand/middleware';
 import type { Mutate, StoreApi } from 'zustand/vanilla';
 import type { App } from 'obsidian';
 import type { LevelView } from './levels/sceneLevels';
+import type { FogLook } from './fog/fogLook';
 import type { FogSlice } from './stores/fogSlice';
 import type { AddedKind, ObjectChanges, ObjectInputs, PatchedKind } from './stores/sceneObjectKinds';
 import type { HistoryState } from './stores/history';
@@ -78,10 +79,12 @@ interface ShownActions {
   insertMapObjects(content: MapObjectContent): string[];
   /** Copia esos objetos una celda más allá (`mapObjectsSlice` de Atlas). Acá, los dibujos y textos. */
   duplicateMapObjects(ids: string[]): string[];
+  /** Cómo se ve la niebla de la escena: lisa o con una imagen (`setFogLook` de `sceneSettingsSlice.ts`). */
+  setFogLook(look: FogLook): void;
 }
 
 /** Las acciones de Atlas sobre la niebla (`FogSlice`) que nuestro motor sabe hacer. */
-type ShownFogActions = Pick<FogSlice, 'addFogOperation' | 'addFogOperations' | 'revealFogGround' | 'hideFogArea' | 'forgetFogArea'>;
+type ShownFogActions = Pick<FogSlice, 'addFogOperation' | 'addFogOperations' | 'revealFogGround' | 'hideFogArea' | 'forgetFogArea' | 'hideRooms'>;
 
 // Los dibujos y textos se escriben con las acciones de Atlas, todas (`createAnnotationsActions`).
 export type ViewAtlasState = ShownState & ShownActions & ShownFogActions & AnnotationsSlice;

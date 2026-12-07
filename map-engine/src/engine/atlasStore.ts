@@ -2,7 +2,11 @@ import { produce } from 'immer';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { fogAreaList, isFogArea, lassoOutline, MAX_FOG_AREAS } from '../atlas/fog/fogAreas';
-import { PLAIN_FOG_LOOK } from '../atlas/fog/fogLook';
+import { fogCoverage } from '../atlas/fog/fogCoverage';
+import { PLAIN_FOG_LOOK, sameFogLook } from '../atlas/fog/fogLook';
+import { roomsToHide } from '../atlas/fog/fogRoomCover';
+import { roomsOfWalls } from '../atlas/fog/fogRooms';
+import { wallList } from '../atlas/vision/wallList';
 import { DEFAULT_FOG_TOOL, settledFogTool, type FogToolChoices } from '../atlas/fog/fogToolChoices';
 import { GENERIC_LIGHT_PRESETS } from '../atlas/gameSystems/lightPresets/generic';
 import { resolveMeasurementSettings, type MeasurementSettings } from '../atlas/grid/measurementFormat';
@@ -399,6 +403,31 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
         if (!points) return [];
         return [room-- > 0 ? { type: 'lasso', points, isErasing: true, area: {} } : { type: 'lasso', points, isErasing: true }];
       }));
+    },
+    // Como `hideRooms` de Atlas: niebla sobre cada sala que cierran los muros y todavía no está tapada, en un solo paso.
+    hideRooms: (mapRect, coverage) => {
+      const view = get();
+      if (!mapRect || !(mapRect.width > 0) || !(mapRect.height > 0)) return { rooms: 0, hidden: 0 };
+      const rooms = roomsOfWalls(wallList(view.objects.walls), mapRect, view.grid?.size ?? 0);
+      let covered = coverage ?? null;
+      if (!covered) {
+        try {
+          covered = fogCoverage(view.objects.fog).shape;
+        } catch {
+          covered = null;
+        }
+      }
+      // La niebla que no se puede calcular se dibuja como un mapa tapado: no hay nada que sumarle.
+      const open = covered ? roomsToHide(rooms, covered) : [];
+      const painted = open.flatMap((room): FogOperationInput[] => {
+        const points = lassoOutline(room);
+        return points ? [{ type: 'lasso', points, isErasing: false }] : [];
+      });
+      if (painted.length > 0) addFog(painted);
+      return { rooms: rooms.length, hidden: painted.length };
+    },
+    setFogLook: (look) => {
+      if (!sameFogLook(get().fogLook, look)) set({ fogLook: look });
     },
     // Como `hideFogArea` de Atlas: la zona vuelve a ser niebla, después de toda la que hay.
     hideFogArea: (id) => {

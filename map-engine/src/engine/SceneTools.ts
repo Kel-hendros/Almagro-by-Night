@@ -192,8 +192,14 @@ export class SceneTools {
           return () => this.audienceListeners.delete(listener);
         },
       },
-      // La niebla es lisa: no hay de dónde leerle una imagen.
-      { load: () => Promise.resolve(null), exists: () => false },
+      // La imagen de la niebla es una dirección de la web (en Atlas, un archivo de la bóveda): se lee de ahí.
+      {
+        exists: () => true,
+        load: async (url) => {
+          const answer = await fetch(url);
+          return answer.ok ? createImageBitmap(await answer.blob()) : null;
+        },
+      },
     );
     this.rooms = new RoomEditor({
       viewport,

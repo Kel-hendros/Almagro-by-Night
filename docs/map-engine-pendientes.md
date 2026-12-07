@@ -38,6 +38,22 @@ de otra pantalla llegando en vivo, y el menú.
 | **El láser rápido de un jugador** (botón del medio) también corre el mapa. | Los jugadores corren el mapa con cualquier botón (`SceneTools.applyPan`). El láser en sí les funciona y se comparte (`Laser.ts`); no tienen barra, así que solo tienen el rápido. Sin probar con un jugador real. |
 | **Quién ve el láser de quién.** Hoy todos ven el de todos los que están en la escena. | Cada pantalla cuenta el suyo por el canal de la escena (evento `laser` en `sceneDb.ts`); en Atlas lo reparte el narrador y puede callar el de un jugador. |
 
+## Niebla
+
+La barra quedó como en Atlas: el tamaño del pincel es un botón con un punto que crece y abre su
+deslizador (en casillas), y el menú de los tres puntos tiene el aspecto de la niebla, la opacidad
+para el narrador, Ajustar, Restringir y "Ocultar todas las salas". Probado como narrador: el punto
+y su deslizador, que se apaga con otra forma, la opacidad, los dos interruptores y ocultar salas
+(con deshacer).
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **La imagen de la niebla está apagada.** Lisa / Imagen, Elegir imagen, Estirar / Mosaico y el tamaño del mosaico se ven pero no se pueden usar. | Falta aplicar `sql/map_scenes_fog_look.sql` (una columna nueva `fog_look` en `map_scenes`, solo agrega) y poner `FOG_PICTURE_READY = true` en `features/map-scene/toolbar-catalog.js`. Todo lo demás está escrito y **sin probar**: `MapView.setFogLook`, la lectura de la imagen por su dirección (`SceneTools.ts`), el guardado (`updateScene({ fogLook })` en `sceneDb.ts`) y la subida (`pickFogPicture` en `index.js`, al mismo lugar que los fondos). A decidir si se quiere. |
+| **Sin probar: qué cambian "Ajustar" y "Restringir" al pintar.** | Cambian `fogSnap` y `fogConstrain` de Atlas (`MapView.setFogSnap`, `setFogConstrain`), que es lo que mira su código de niebla. Se comprobó que el valor cambia, no el trazo. No se guardan entre sesiones, como en Atlas. |
+| **La opacidad de la niebla del narrador** queda en el equipo, no en la escena. | Como en Atlas (`localStorage`, clave `abn-map-fog-opacity`). |
+| **Las formas Casillas y Sala no se apagan** en un mapa sin cuadrícula o sin muros. | En Atlas quedan apagadas con su motivo ("Este mapa no tiene cuadrícula / muros"). `MapView.hasRoomWalls` ya lo dice para los muros; "Ocultar todas las salas" sí se apaga. |
+| **El pincel de "Explorado"** sigue con el deslizador a la vista. | En Atlas esa barra no usa el botón del punto; quedó como estaba. |
+
 ## Lápiz (dibujos y textos)
 
 La tabla `map_annotations` está aplicada (`sql/map_annotations.sql`). Probado como narrador: lápiz,

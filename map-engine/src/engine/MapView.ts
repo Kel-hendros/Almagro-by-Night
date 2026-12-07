@@ -24,6 +24,10 @@ import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from 
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
 import { cssColorToHexNumber } from '../atlas/pixi/utils/colorUtils';
 import { placesFreely } from '../atlas/types/toolSwitches';
+import type { FogLook } from '../atlas/fog/fogLook';
+import { DEFAULT_GM_FOG_OPACITY, readGmFogOpacity } from '../atlas/fog/gmFogOpacity';
+import { hasRoomWalls } from '../atlas/fog/fogRooms';
+import { wallList } from '../atlas/vision/wallList';
 import { Laser, type LaserPointerSettings, type LaserState, type RemoteLaser } from './Laser';
 import { Drawing } from './Drawing';
 import type { DrawToolChoices } from '../atlas/annotations/annotationTypes';
@@ -103,6 +107,7 @@ export class MapView {
   private dragRuler: DragRuler | null = null;
   private drawing: Drawing | null = null;
   private laser: Laser | null = null;
+  private fogOpacity = DEFAULT_GM_FOG_OPACITY;
 
   private constructor(
     private readonly app: Application,
@@ -469,6 +474,56 @@ export class MapView {
   /** Quita toda la niebla del mapa. */
   clearFog(): void {
     this.store.getState().clearFog();
+  }
+
+  /** Tapa cada sala que cierran los muros y todavía no tiene niebla, en un paso (`hideRooms` de Atlas). Dice cuántas salas hay y cuántas tapó; null si no hay mapa. */
+  hideRooms(): { rooms: number; hidden: number } | null {
+    const rect = this.map.worldRect;
+    if (!rect) return null;
+    return this.atlas.store.getState().hideRooms({ x: 0, y: 0, width: rect.width, height: rect.height }, this.tools.fog.getCommittedCoverage()?.shape);
+  }
+
+  /** Si los muros del mapa cierran alguna sala: sin eso, ni la forma Sala ni "Ocultar todas las salas" tienen qué hacer. */
+  get hasRoomWalls(): boolean {
+    return hasRoomWalls(wallList(this.atlas.store.getState().objects.walls));
+  }
+
+  /** Cómo se ve la niebla de la escena: lisa, o una imagen estirada sobre el mapa o en mosaico (`fogLook` de Atlas). */
+  get fogLook(): FogLook {
+    return this.atlas.store.getState().fogLook;
+  }
+
+  setFogLook(look: FogLook): void {
+    this.atlas.store.getState().setFogLook(look);
+    this.scheduler.requestRender();
+  }
+
+  /** Cuán opaca es la niebla para el narrador, de 0.1 a 1 (`gmFogOpacity` de Atlas); la de los jugadores siempre tapa. */
+  get gmFogOpacity(): number {
+    return this.fogOpacity;
+  }
+
+  setGmFogOpacity(opacity: unknown): void {
+    this.fogOpacity = readGmFogOpacity(opacity);
+    this.tools.fog.setGmOpacity(this.fogOpacity);
+    this.scheduler.requestRender();
+  }
+
+  /** Los interruptores de la niebla: sus esquinas caen en la cuadrícula y los muros (`fogSnap`), y un rectángulo es un cuadrado (`fogConstrain`). */
+  get fogSnap(): boolean {
+    return this.atlas.store.getState().toolSwitches.fogSnap;
+  }
+
+  setFogSnap(on: boolean): void {
+    this.atlas.setToolSwitch('fogSnap', on);
+  }
+
+  get fogConstrain(): boolean {
+    return this.atlas.store.getState().toolSwitches.fogConstrain;
+  }
+
+  setFogConstrain(on: boolean): void {
+    this.atlas.setToolSwitch('fogConstrain', on);
   }
 
   /** Si el mapa tiene niebla. */

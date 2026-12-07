@@ -47,6 +47,9 @@
   let lightingSnap = true;
   /** El radio del pincel de niebla, en píxeles del mapa (el de Atlas al empezar). */
   let fogBrush = 50;
+  /** La última imagen de la niebla de esta escena: elegir "Imagen" la trae de vuelta. */
+  let lastFogPicture = null;
+  let fogLookTimer;
   /** El radio del pincel de zonas exploradas, en píxeles del mapa (el de Atlas al empezar). */
   let memoryBrush = 50;
   let toolbar = null;
@@ -402,6 +405,7 @@
 
   /** Donde este equipo guarda el color y el tamaño de su láser: en Atlas van en los ajustes del narrador, para todos sus mapas. */
   const LASER_KEY = "abn-map-laser";
+  const FOG_OPACITY_KEY = "abn-map-fog-opacity";
 
   function savedLaser() {
     try {
@@ -416,6 +420,115 @@
     current.view.setLaserLook(changes);
     localStorage.setItem(LASER_KEY, JSON.stringify(current.view.laserLook));
     toolbar?.refresh();
+  }
+
+  // --- El menú "Más" de la niebla (`MoreMenu` y `FogLookSection` de Atlas) ---
+
+  /** La opacidad de la niebla para el narrador queda en el equipo, como en Atlas. */
+  function savedFogOpacity() {
+    const saved = Number(localStorage.getItem(FOG_OPACITY_KEY));
+    return saved > 0 ? saved : undefined;
+  }
+
+  const fogLook = () => current?.view.fogLook ?? { kind: "plain" };
+
+  /** El nombre de la imagen de la niebla, sin la carpeta, la marca de cuándo se subió ni la extensión. */
+  function fogPictureName(look) {
+    if (look.kind !== "picture") return null;
+    const file = decodeURIComponent(look.path.split("/").pop() || "");
+    return file.replace(/^\d+-/, "").replace(/\.[^.]+$/, "") || null;
+  }
+
+  /** Cambia el aspecto de la niebla ya, y lo guarda en la escena cuando se deja de cambiar. */
+  function setFogLook(look) {
+    const open = current;
+    if (!open) return;
+    if (look.kind === "picture") lastFogPicture = look;
+    open.view.setFogLook(look);
+    toolbar?.refresh();
+    clearTimeout(fogLookTimer);
+    fogLookTimer = setTimeout(() => {
+      open.scene.updateScene({ fogLook: look }).catch((error) => {
+        console.error("map-scene: no se pudo guardar el aspecto de la niebla", error);
+        if (current === open) setMessage("No se pudo guardar el aspecto de la niebla.", true);
+      });
+    }, 400);
+  }
+
+  function pickFogPicture() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.addEventListener("change", async () => {
+      const open = current;
+      const file = input.files?.[0];
+      if (!open || !file) return;
+      const url = await uploadImage(open.scene.scene.chronicleId, file, "fog");
+      if (!url || current !== open) return;
+      const before = fogLook();
+      setFogLook({ kind: "picture", path: url, fit: before.kind === "picture" ? before.fit : { mode: "stretch" } });
+      setMessage("Imagen de la niebla guardada.");
+    });
+    input.click();
+  }
+
+  function fogValue(id) {
+    const look = fogLook();
+    if (id === "fog.look") return look.kind;
+    if (id === "fog.fit") return look.kind === "picture" ? look.fit.mode : "stretch";
+    if (id === "fog.tileSize") return look.kind === "picture" && look.fit.mode === "tile" ? Math.round(look.fit.scale * 100) : 100;
+    if (id === "fog.gmOpacity") return Math.round((current?.view.gmFogOpacity ?? 0.5) * 100);
+    if (id === "fog.snap") return current?.view.fogSnap ?? true;
+    if (id === "fog.constrain") return !!current?.view.fogConstrain;
+    return null;
+  }
+
+  function changeFog(id, value) {
+    const view = current?.view;
+    if (!view) return;
+    const look = fogLook();
+    if (id === "fog.look") {
+      if (value === "plain") setFogLook({ kind: "plain" });
+      // La última imagen queda a mano: volver a "Imagen" la trae; sin ninguna, se elige una.
+      else if (lastFogPicture) setFogLook(lastFogPicture);
+      else pickFogPicture();
+    } else if (id === "fog.fit" && look.kind === "picture") {
+      setFogLook({ ...look, fit: value === "tile" ? { mode: "tile", scale: 1 } : { mode: "stretch" } });
+    } else if (id === "fog.tileSize" && look.kind === "picture") {
+      setFogLook({ ...look, fit: { mode: "tile", scale: value / 100 } });
+    } else if (id === "fog.gmOpacity") {
+      view.setGmFogOpacity(value / 100);
+      localStorage.setItem(FOG_OPACITY_KEY, String(view.gmFogOpacity));
+    } else if (id === "fog.snap") view.setFogSnap(!!value);
+    else if (id === "fog.constrain") view.setFogConstrain(!!value);
+  }
+
+  function hideRooms() {
+    const result = current?.view.hideRooms();
+    if (!result) return;
+    if (result.rooms === 0) setMessage("No se encontraron salas.");
+    else if (result.hidden === 0) setMessage("Todas las salas ya están ocultas.");
+    else setMessage(result.hidden === 1 ? "1 sala oculta." : `${result.hidden} salas ocultas.`);
+  }
+
+  /** Lo que dice una fila que cambia de nombre, o nada. */
+  function menuLabel(id) {
+    return id === "fog.picture" ? fogPictureName(fogLook()) : null;
+  }
+
+  /** Por qué un botón de la barra no se puede usar ahora. */
+  function menuHint(id) {
+    return id === "fog.brushSize" ? "Solo el pincel tiene tamaño" : null;
+  }
+
+  /** Cómo se lee el valor de un deslizador, si no es su número. El pincel, en casillas: los píxeles no dicen nada en la mesa. */
+  function menuFormat(id, value) {
+    if (id !== "fog.brushSize") return null;
+    const grid = current?.view.store.getState().grid;
+    const cell = grid && grid.type !== "none" && grid.size > 0 ? grid.size : 0;
+    if (!cell) return "";
+    const count = Math.round((20 * value) / cell) / 10;
+    return `${count} ${count === 1 ? "casilla" : "casillas"}`;
   }
 
   function fogChoice() {
@@ -506,6 +619,7 @@
     if (id === "move.lasso") return current?.view.selectionMode === "lasso";
     if (id === "move.selectMore") return !!current?.view.selectMore;
     if (id === "fog.brushSize") return fogBrush;
+    if (id.startsWith("fog.")) return fogValue(id);
     if (id === "memory.brushSize") return memoryBrush;
     const light = lighting();
     if (!light) return null;
@@ -540,6 +654,9 @@
     } else if (id === "fog.brushSize") {
       fogBrush = value;
       current?.view.setFogChoice(fogChoice());
+    } else if (id.startsWith("fog.")) {
+      changeFog(id, value);
+      toolbar?.refresh();
     } else if (id === "memory.brushSize") {
       memoryBrush = value;
       current?.view.setMemoryChoice(memoryChoice());
@@ -563,6 +680,8 @@
     }
     else if (id === "fog.coverAll") current?.view.coverAllFog();
     else if (id === "fog.deleteAll") current?.view.clearFog();
+    else if (id === "fog.picture") pickFogPicture();
+    else if (id === "fog.hideRooms") hideRooms();
     else if (id === "lighting.revealAll") current?.view.revealAllExplored();
     else if (id === "undo") current?.view.undo();
     else if (id === "redo") current?.view.redo();
@@ -573,6 +692,11 @@
     if (id === "undo") return !!history?.undo;
     if (id === "redo") return !!history?.redo;
     if (id === "fog.deleteAll") return !!current?.view.hasFog;
+    // Solo el pincel tiene tamaño; lo de la imagen de la niebla, solo con una imagen.
+    if (id === "fog.brushSize") return picked.fogShape === "brush";
+    if (id === "fog.picture" || id === "fog.fit") return fogLook().kind === "picture";
+    if (id === "fog.tileSize") return fogLook().kind === "picture" && fogLook().fit.mode === "tile";
+    if (id === "fog.hideRooms") return !!current?.view.hasRoomWalls;
     if (id === "lighting.revealAll") return !!lighting()?.enabled;
     // Como en Atlas, sin clima sus deslizadores quedan en su lugar, apagados.
     if (WEATHER_ROWS.includes(id)) return !!current?.view.store.getState().weather;
@@ -674,6 +798,21 @@
   async function uploadBackground(chronicleId, file) {
     if (!current?.scene || !file) return;
     const open = current;
+    const url = await uploadImage(chronicleId, file, "map-scene");
+    if (!url) return;
+    try {
+      await open.scene.updateScene({ backgroundUrl: url });
+      setMessage("Imagen de fondo guardada.");
+    } catch (error) {
+      console.error("map-scene: no se pudo guardar el fondo", error);
+      setMessage("No se pudo subir la imagen de fondo.", true);
+    }
+  }
+
+  /** Sube una imagen de la escena (su fondo, la de su niebla) y devuelve su dirección; null si no se pudo, ya avisado. */
+  async function uploadImage(chronicleId, file, kind) {
+    if (!current?.scene || !file) return null;
+    const open = current;
     setMessage("Subiendo imagen…");
     try {
       const quota = await global.supabase.rpc("check_user_storage_quota", { p_incoming_bytes: file.size });
@@ -683,17 +822,17 @@
         const showLimit = global.ABNShared?.modal?.showChronicleStorageLimitReached;
         if (typeof showLimit === "function") await showLimit();
         else setMessage("No queda espacio para subir la imagen.", true);
-        return;
+        return null;
       }
       const bucket = global.supabase.storage.from("encounter-backgrounds");
-      const path = uploadKey(`chronicle/${chronicleId}/encounter-backgrounds/map-scene-${open.scene.scene.id}`, file.name);
+      const path = uploadKey(`chronicle/${chronicleId}/encounter-backgrounds/${kind}-${open.scene.scene.id}`, file.name);
       const upload = await bucket.upload(path, file, { upsert: false });
       if (upload.error) throw upload.error;
-      await open.scene.updateScene({ backgroundUrl: bucket.getPublicUrl(path).data.publicUrl });
-      setMessage("Imagen de fondo guardada.");
+      return bucket.getPublicUrl(path).data.publicUrl;
     } catch (error) {
-      console.error("map-scene: no se pudo subir el fondo", error);
-      setMessage("No se pudo subir la imagen de fondo.", true);
+      console.error("map-scene: no se pudo subir la imagen", error);
+      setMessage("No se pudo subir la imagen.", true);
+      return null;
     }
   }
 
@@ -889,6 +1028,8 @@
     }
     current = opening;
     opening.view.setLaserLook(savedLaser());
+    opening.view.setGmFogOpacity(savedFogOpacity());
+    lastFogPicture = opening.view.fogLook.kind === "picture" ? opening.view.fogLook : null;
     opening.view.refreshPermissions();
 
     const status = el("map-scene-status");
@@ -1040,6 +1181,9 @@
       value: menuValue,
       change: changeMenu,
       menu: barMenu,
+      label: menuLabel,
+      hint: menuHint,
+      format: menuFormat,
       narratorView: () => !playerPreview,
       setNarratorView: (on) => {
         if (!current) return;
