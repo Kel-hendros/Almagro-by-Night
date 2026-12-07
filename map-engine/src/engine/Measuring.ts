@@ -2,6 +2,7 @@ import type { FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import type { GridSystem } from '../atlas/grid/GridSystem';
 import { measureList } from '../atlas/measure/keptMeasures';
+import { followerMoves } from '../atlas/measure/measureFollowers';
 import type { KeptMeasure, MeasureMode as AtlasMeasureMode, MeasureToolOptions } from '../atlas/measure/measureTypes';
 import { MeasureRenderer, type MeasureStore } from '../atlas/pixi/measure/MeasureRenderer';
 import type { MeasurePlayersView } from '../atlas/pixi/measurePartsVisibility';
@@ -177,12 +178,17 @@ export class Measuring {
     return this.shown.state;
   }
 
-  /** El estado con los tokens que se arrastran por donde van. */
+  /** El estado con los tokens que se arrastran por donde van, y con ellos lo que los sigue. */
   private wrap(state: ViewAtlasState): ViewAtlasState {
     if (this.held.size === 0) return state;
     const tokens = { ...state.objects.tokens };
     for (const [id, at] of this.held) if (tokens[id]) tokens[id] = { ...tokens[id]!, ...at };
-    return { ...state, objects: { ...state.objects, tokens } };
+    // Lo que sigue a uno de esos tokens va con él, como quedará escrito cuando se suelte (`followTokensWithMeasures`).
+    const moves = followerMoves(state.objects.measures, tokens);
+    if (moves.length === 0) return { ...state, objects: { ...state.objects, tokens } };
+    const measures = { ...state.objects.measures };
+    for (const { id, points, anchor } of moves) measures[id] = { ...measures[id]!, points, anchor };
+    return { ...state, objects: { ...state.objects, tokens, measures } };
   }
 
   /** Cómo ven los jugadores los tokens desde los que se mide (`MeasurePlayersView` de Atlas). */
