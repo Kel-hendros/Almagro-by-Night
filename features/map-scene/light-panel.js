@@ -296,10 +296,83 @@
       segmented(field) {
         const control = controls().segmented({ label: field.label, options: field.options, onChange: (value) => fieldOf(field.id)?.set(value) });
         control.node.classList.add("atlas-segmented--fit");
+        // Con el nombre arriba, como una opción de los ajustes de la escena (`SettingChoiceRow` de Atlas).
+        let node = control.node;
+        if (field.shown) {
+          node = element("div", "map-scene__setting-choice");
+          node.append(element("span", "atlas-edit-token__label", field.label), control.node);
+        }
         return {
-          node: control.node,
+          node,
           update(next) {
-            control.update(next.value);
+            control.update(next.value, !!next.disabled);
+          },
+        };
+      },
+
+      /** Un interruptor de los ajustes de la escena, con lo que hace ahora debajo de su nombre (`SettingToggleRow` de Atlas). */
+      setting(field) {
+        const node = element("div", "atlas-edit-token__switch-row");
+        const text = element("div", "atlas-edit-token__field");
+        const label = element("span", "atlas-edit-token__label");
+        label.id = `map-scene-light-${++ids}`;
+        const hint = element("span", "atlas-edit-token__hint");
+        text.append(label, hint);
+        const toggle = controls().toggle({ labelledBy: label.id, onChange: (value) => fieldOf(field.id)?.set(value) });
+        node.append(text, toggle.node);
+        return {
+          node,
+          update(next) {
+            label.textContent = next.label;
+            hint.textContent = next.hint ?? "";
+            hint.classList.toggle("hidden", !next.hint);
+            toggle.update(next.value, next.disabled);
+          },
+        };
+      },
+
+      /** Un color del selector del sistema, con su nombre (`ColourRow` de Atlas). */
+      picker(field) {
+        const node = element("div", "atlas-edit-token__switch-row");
+        const label = element("span", "atlas-edit-token__label");
+        label.id = `map-scene-light-${++ids}`;
+        const side = element("div", "map-scene__setting-side");
+        const clear = field.clear ? element("button", "btn btn--ghost btn--sm", field.clear.label) : null;
+        if (clear) {
+          clear.type = "button";
+          clear.addEventListener("click", () => fieldOf(field.id)?.clear?.run());
+          side.append(clear);
+        }
+        const picker = element("input", "atlas-swatch atlas-swatch--picker");
+        picker.type = "color";
+        picker.setAttribute("aria-labelledby", label.id);
+        picker.addEventListener("input", () => fieldOf(field.id)?.set(picker.value));
+        side.append(picker);
+        node.append(label, side);
+        return {
+          node,
+          update(next) {
+            label.textContent = next.label;
+            picker.disabled = next.disabled;
+            const value = next.value.toLowerCase();
+            if (/^#[0-9a-f]{6}$/.test(value) && picker.value !== value) picker.value = value;
+            if (clear && next.clear) clear.disabled = next.clear.disabled;
+          },
+        };
+      },
+
+      /** Un botón que hace algo con la escena. */
+      button(field) {
+        const node = element("div", "atlas-setting-actions");
+        const button = element("button", "btn btn--ghost btn--sm");
+        button.type = "button";
+        button.append(controls().icon(field.icon), element("span", "", field.label));
+        button.addEventListener("click", () => fieldOf(field.id)?.run());
+        node.append(button);
+        return {
+          node,
+          update(next) {
+            button.disabled = next.disabled;
           },
         };
       },

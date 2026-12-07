@@ -4,7 +4,7 @@ import { withHistory } from '../atlas/stores/history';
 import { isFogArea } from '../atlas/fog/fogAreas';
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { SceneWeather } from '../atlas/lighting/sceneWeather';
-import type { LightEmission, LightZone, TokenVision } from '../atlas/types/lightingTypes';
+import type { DarkSightLook, LightEmission, LightZone, TokenVision } from '../atlas/types/lightingTypes';
 import { aurasOf } from '../atlas/measure/auraUpkeep';
 import type { KeptMeasure } from '../atlas/measure/measureTypes';
 import type { DrawingStroke, TextElement } from '../atlas/types';
@@ -136,6 +136,23 @@ export interface SceneLight {
   ambient: number;
   /** El color de esa luz (`#rrggbb`); sin él, blanca. */
   ambientColor?: string;
+  // Los ajustes de iluminación, como los guarda Atlas (`SceneLighting`); sin ellos, sus valores por defecto.
+  /** La visión de los tokens limita lo que ven los jugadores; sin esto, sí. */
+  tokenVision?: boolean;
+  /** Lo que los tokens vieron queda como explorado; sin esto, sí. */
+  exploredMemory?: boolean;
+  /** El tinte de lo recordado en la vista de los jugadores; sin él, neutro. */
+  exploredColor?: string;
+  /** El relleno de lo nunca visto en la vista de los jugadores; sin él, negro. */
+  unexploredColor?: string;
+  /** La luz ambiente (0 a 1) desde la que todo lo que se ve cuenta como iluminado; sin esto, 0,25. */
+  litThreshold?: number;
+  /** Un token que se arrastra ve y alumbra desde donde empezó hasta que se lo suelta; sin esto, no. */
+  sightOnDrop?: boolean;
+  /** Cómo se dibuja lo que muestra un sentido sin color en la oscuridad; sin esto, el del sistema. */
+  darkSightLook?: DarkSightLook;
+  /** El tinte de ese dibujo (`#rrggbb`); sin él, ninguno. */
+  darkSightTint?: string;
 }
 
 export interface SceneGrid {

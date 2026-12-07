@@ -193,6 +193,25 @@ button.map-scene__menu-row:disabled {
     min-width: 272px;
 }
 
+/* Los ajustes de iluminación: sus renglones, uno debajo del otro, y lo que va al final de uno. */
+.map-scene__settings-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.map-scene__setting-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+
+.map-scene__setting-side {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
 /* El color de una muestra lo dice quien la dibuja. */
 .map-scene__dialog-layer .atlas-swatch {
     background-color: var(--map-scene-swatch);

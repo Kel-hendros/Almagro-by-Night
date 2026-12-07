@@ -1,6 +1,7 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
+import { readSceneLighting } from '../atlas/lighting/sceneLightingOptions';
 import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
 import { readRemoteLaser, type LaserState } from './Laser';
 import type { MapView } from './MapView';
@@ -113,6 +114,8 @@ interface SceneRow {
   ambient: number;
   /** El color de la luz ambiental (`#rrggbb`); null, blanca. */
   ambient_color: string | null;
+  /** Los demás ajustes de iluminación (`LIGHTING_SETTINGS`); null, los de siempre. */
+  lighting_settings?: Record<string, unknown> | null;
   /** El clima (`SceneWeather` de Atlas); null, despejado. */
   weather: unknown;
 }
@@ -289,13 +292,27 @@ function tokenRowChanges(changes: TokenChanges): Partial<TokenRow> {
   return row;
 }
 
-const lightingFromRow = (row: SceneRow): SceneLight => ({
-  enabled: row.lighting_enabled,
-  ambient: row.ambient,
-  ...(row.ambient_color && { ambientColor: row.ambient_color }),
-});
+/** Los ajustes de iluminación que van juntos en `lighting_settings`: lo de `SceneLighting` de Atlas que no tiene columna propia. */
+const LIGHTING_SETTINGS = ['tokenVision', 'exploredMemory', 'sightOnDrop', 'litThreshold', 'exploredColor', 'unexploredColor', 'darkSightLook', 'darkSightTint'] as const;
 
-const sameLighting = (a: SceneLight, b: SceneLight): boolean => a.enabled === b.enabled && a.ambient === b.ambient && a.ambientColor === b.ambientColor;
+/** Como los lee Atlas de su archivo (`readSceneLighting`): un color o un aspecto que no entiende se descarta. */
+const lightingFromRow = (row: SceneRow): SceneLight => {
+  const read = readSceneLighting({ ...(row.lighting_settings ?? {}), enabled: row.lighting_enabled, ambient: row.ambient }) as unknown as Record<string, unknown>;
+  const lighting: Record<string, unknown> = { enabled: row.lighting_enabled, ambient: row.ambient };
+  if (row.ambient_color) lighting.ambientColor = row.ambient_color;
+  for (const field of LIGHTING_SETTINGS) if (read[field] !== undefined && read[field] !== null) lighting[field] = read[field];
+  return lighting as unknown as SceneLight;
+};
+
+/** Lo que va a `lighting_settings`: los ajustes elegidos, o nada si no hay ninguno. */
+const lightingSettingsForRow = (lighting: SceneLight): Record<string, unknown> | null => {
+  const settings: Record<string, unknown> = {};
+  for (const field of LIGHTING_SETTINGS) if (lighting[field] !== undefined) settings[field] = lighting[field];
+  return Object.keys(settings).length > 0 ? settings : null;
+};
+
+const sameLighting = (a: SceneLight, b: SceneLight): boolean =>
+  a.enabled === b.enabled && a.ambient === b.ambient && a.ambientColor === b.ambientColor && LIGHTING_SETTINGS.every((field) => a[field] === b[field]);
 
 /** El clima como lo guarda la escena: lo que no es un clima que Atlas conozca es ninguno (`readSceneWeather`). */
 const weatherFromRow = (row: SceneRow): SceneWeather | null => readSceneWeather(row.weather);
@@ -788,7 +805,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     if (sameLighting(lighting, savedLighting) && sameWeather(weather, savedWeather)) return null;
     lightingEchoes += 1;
     const { error } = await client.from('map_scenes')
-      .update({ lighting_enabled: lighting.enabled, ambient: lighting.ambient, ambient_color: lighting.ambientColor ?? null, weather })
+      .update({ lighting_enabled: lighting.enabled, ambient: lighting.ambient, ambient_color: lighting.ambientColor ?? null, lighting_settings: lightingSettingsForRow(lighting), weather })
       .eq('id', sceneId);
     if (error) {
       lightingEchoes = Math.max(0, lightingEchoes - 1);

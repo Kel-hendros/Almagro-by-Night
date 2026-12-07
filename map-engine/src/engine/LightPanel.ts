@@ -77,7 +77,13 @@ export type LightPanelField = { id: string; section: number } & (
   /** Un texto que vale al terminar de escribirlo (Enter, o salir del campo); vacío lo quita. */
   | { type: 'text'; label: string; value: string; placeholder: string; set(text: string | undefined): void }
   /** Una opción entre varias, en segmentos; con `value` que no es ninguna, ninguna va marcada. */
-  | { type: 'segmented'; label: string; value: string; options: readonly { value: string; label: string }[]; set(value: string): void }
+  | { type: 'segmented'; label: string; /** El nombre se muestra arriba de los segmentos. */ shown?: boolean; disabled?: boolean; value: string; options: readonly { value: string; label: string }[]; set(value: string): void }
+  /** Un interruptor de los ajustes de la escena, con lo que hace ahora dicho debajo de su nombre (`SettingToggleRow` de Atlas). */
+  | { type: 'setting'; label: string; hint?: string; value: boolean; disabled: boolean; set(value: boolean): void }
+  /** Un color del selector del sistema, con su nombre; `clear` es un botón al lado que lo quita (`ColourRow` de Atlas). */
+  | { type: 'picker'; label: string; value: string; disabled: boolean; set(color: string): void; clear?: { label: string; disabled: boolean; run(): void } }
+  /** Un botón que hace algo con la escena. */
+  | { type: 'button'; label: string; icon: string; disabled: boolean; run(): void }
   /** La luz ambiente de una zona: el deslizador, y al lado el color de esa luz, del selector del sistema. */
   | { type: 'ambient'; slider: LightPanelSlider; colourLabel: string; colour: string; setColour(color: string): void }
 );

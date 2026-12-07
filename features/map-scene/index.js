@@ -716,6 +716,7 @@
     else if (id === "fog.deleteAll") current?.view.clearFog();
     else if (id === "fog.hideRooms") hideRooms();
     else if (id === "lighting.revealAll") current?.view.revealAllExplored();
+    else if (id === "lighting.settings") current?.view.openLightingSettings();
     else if (id === "undo") current?.view.undo();
     else if (id === "redo") current?.view.redo();
   }
@@ -892,7 +893,7 @@
   function onKey(event) {
     if (!current || !el("map-scene-toolbar")) return;
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
-    if (ns.tokenDialog.isOpen()) return;
+    if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen()) return;
     if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
     const key = event.key.toLowerCase();
     if (event.metaKey || event.ctrlKey) {
@@ -983,6 +984,7 @@
     closeContextMenu();
     ns.lightPanel.show(null);
     ns.tokenDialog.show(null);
+    ns.lightingSettings.show(null);
     const open = current;
     current = null;
     if (!open) return;
@@ -1032,6 +1034,7 @@
         return (await opening.scene.addTokens(tokens)).map((token) => token.id);
       },
       onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
+      onLightingSettings: (settings) => ns.lightingSettings.show(settings),
     });
     try {
       opening.scene = await engine.openScene({
@@ -1276,6 +1279,7 @@
     setMessage("");
     ns.lightPanel.init();
     ns.tokenDialog.init();
+    ns.lightingSettings.init();
 
     const chronicleId = localStorage.getItem("currentChronicleId");
     if (!chronicleId) {

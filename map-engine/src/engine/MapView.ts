@@ -21,6 +21,7 @@ import { getHistoryStore } from '../atlas/stores/history';
 import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
 import { MeasurePanelHost } from './MeasurePanel';
+import { LightingSettingsHost, type LightingSettings } from './LightingSettings';
 import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
@@ -77,6 +78,8 @@ export interface MapViewOptions {
   onMenu?(entries: MapMenuEntry[], position: { x: number; y: number }, closed: () => void): boolean;
   /** El panel de la luz que se configura, para dibujarlo; null cuando ya no hay. Con el mismo de antes, la luz se movió en la pantalla. */
   onLightPanel?(panel: LightPanel | null): void;
+  /** La pantalla "Ajustes de iluminación" a mostrar, o que ya no hay. */
+  onLightingSettings?(settings: LightingSettings | null): void;
   /** Hay que sacar estos tokens de la escena (se borraron los elegidos): lo hace quien la guarda. */
   onTokensRemove?(ids: string[]): void;
   /**
@@ -105,6 +108,7 @@ export class MapView {
   private measurePanel: MeasurePanelHost | null = null;
   private dragDistance = { on: true };
   private unfollow: (() => void) | null = null;
+  private lightingSettings: LightingSettingsHost | null = null;
   private tokenDialog: TokenDialogHost | null = null;
   private clipboard: TokenClipboard | null = null;
   private weather: Weather | null = null;
@@ -374,6 +378,7 @@ export class MapView {
     view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('light', panel) });
     view.zonePanel = new LightZonePanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('zone', panel) });
     const measures = measuring.current;
+    view.lightingSettings = new LightingSettingsHost({ store, forgetExplored: () => view.resetExplored(), show: (settings) => options.onLightingSettings?.(settings) });
     view.dragDistance = dragDistance;
     // Una medición que sigue a un token se acomoda cuando el token se mueve o gira (`followTokensWithMeasures`
     // de Atlas). La escribe quien puede editar la escena, también cuando el token lo movió un jugador.
@@ -524,6 +529,11 @@ export class MapView {
   /** Marca todo el mapa como explorado. Devuelve si cambió algo (hace falta la iluminación prendida). */
   revealAllExplored(): boolean {
     return this.lighting.editExplored({ mode: 'reveal', area: 'everything' });
+  }
+
+  /** Abre la pantalla "Ajustes de iluminación" (la página Iluminación de la paleta de Atlas). */
+  openLightingSettings(): void {
+    this.lightingSettings?.open();
   }
 
   /** Hace olvidar todo lo explorado. */
@@ -868,6 +878,7 @@ export class MapView {
     this.zonePanel?.destroy();
     this.measurePanel?.destroy();
     this.unfollow?.();
+    this.lightingSettings?.destroy();
     this.tokenDialog?.destroy();
     this.clipboard?.destroy();
     this.weather?.destroy();
