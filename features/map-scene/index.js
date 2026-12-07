@@ -74,17 +74,43 @@
 
   // El menú que piden las herramientas del mapa (el de la niebla, el de un token, con clic derecho).
   let contextMenuClosed = null;
-  /** Lo que hay que soltar al cerrarlo: los submenús que siguen a la escena mientras están abiertos. */
-  let contextMenuFollows = [];
+  /** Los submenús abiertos, del de más afuera al de más adentro: cada uno al lado de la fila que lo abrió. */
+  let contextSubmenus = [];
+  /** Lo que el puntero dejó pendiente al pasar por una fila: abrir su submenú, o cerrar el que estaba abierto. */
+  let contextHoverTimer = null;
+  /** Lo que tarda un submenú en abrirse bajo el puntero (el de Radix, que usa Atlas). */
+  const SUBMENU_DELAY_MS = 100;
+  /** Lo que tarda en cerrarse cuando el puntero pasa a otra fila: da tiempo a cruzar en diagonal hasta él. */
+  const SUBMENU_GRACE_MS = 300;
+  /** A cuánto queda un submenú de su fila, y cuánto sube para que su primera fila quede a la altura de ella (`FittedSubmenu` de Atlas). */
+  const SUBMENU_SIDE_OFFSET = 4;
+  const SUBMENU_ALIGN_OFFSET = -4;
+  const MENU_WINDOW_PADDING = 8;
+
+  function cancelContextHover() {
+    if (contextHoverTimer !== null) global.clearTimeout(contextHoverTimer);
+    contextHoverTimer = null;
+  }
+
+  /** Cierra los submenús desde el nivel `depth` (1 es el primero al lado del menú). */
+  function closeContextSubmenus(depth) {
+    while (contextSubmenus.length >= depth && contextSubmenus.length > 0) {
+      const sub = contextSubmenus.pop();
+      sub.unfollow?.();
+      sub.trigger.setAttribute("aria-expanded", "false");
+      delete sub.trigger.dataset.state;
+      sub.node.remove();
+    }
+  }
 
   function closeContextMenu() {
+    cancelContextHover();
+    closeContextSubmenus(1);
     const menu = el("map-scene-context-menu");
     if (menu) {
       menu.classList.add("hidden");
       menu.replaceChildren();
     }
-    for (const unfollow of contextMenuFollows) unfollow();
-    contextMenuFollows = [];
     const closed = contextMenuClosed;
     contextMenuClosed = null;
     closed?.();
@@ -120,10 +146,10 @@
   }
 
   /** Una fila del menú, con el marcado de AtlasContextMenu: su ícono, su texto y, al final, su valor, su tilde o su flecha. */
-  function contextMenuRow(entry) {
+  function contextMenuRow(entry, depth) {
     const ui = ns.atlasControls;
     // Una fila con − y + lleva botones adentro: no puede ser ella misma un botón.
-    const row = ui.element(entry.stepper ? "div" : "button", `atlas-ctx-item${entry.destructive ? " atlas-ctx-item--destructive" : ""}`);
+    const row = ui.element(entry.stepper ? "div" : "button", `atlas-ctx-item${entry.destructive ? " atlas-ctx-item--destructive" : ""}${entry.type === "submenu" ? " atlas-ctx-submenu-trigger" : ""}`);
     if (entry.stepper) row.tabIndex = 0;
     else row.type = "button";
     row.setAttribute("role", entry.checked === undefined ? "menuitem" : "menuitemcheckbox");
@@ -154,7 +180,10 @@
       row.append(trailing);
     }
     // Como Radix en Atlas: la fila bajo el puntero o con el foco se ilumina.
-    row.addEventListener("pointerenter", () => row.focus({ preventScroll: true }));
+    row.addEventListener("pointerenter", () => {
+      row.focus({ preventScroll: true });
+      contextRowPointed(row, entry, depth);
+    });
     row.addEventListener("focus", () => (row.dataset.highlighted = ""));
     row.addEventListener("blur", () => delete row.dataset.highlighted);
     if (entry.stepper) {
@@ -173,46 +202,118 @@
         if (!entry.keepOpen) closeContextMenu();
         entry.onClick();
       });
+    } else {
+      row.setAttribute("aria-haspopup", "menu");
+      row.setAttribute("aria-expanded", "false");
+      row.addEventListener("click", () => {
+        cancelContextHover();
+        openContextSubmenu(row, entry, depth + 1);
+      });
+      row.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowRight") return;
+        event.preventDefault();
+        event.stopPropagation();
+        openContextSubmenu(row, entry, depth + 1).querySelector(MENU_ROWS)?.focus({ preventScroll: true });
+      });
     }
     return row;
   }
 
+  /** Las filas a las que llegan las flechas: las que se pueden elegir. */
+  const MENU_ROWS = ".atlas-ctx-item:not([data-disabled])";
+
+  /** El submenú que abrió esa fila, si está abierto. */
+  const contextSubmenuOf = (row) => contextSubmenus.find((sub) => sub.trigger === row);
+
   /**
-   * Las filas de un submenú, debajo de su fila. Si las da una función, se leen de nuevo cada vez
-   * que el submenú avisa de un cambio, y el foco queda en la fila en que estaba.
+   * El puntero llegó a una fila del nivel `depth`. Como en Atlas (Radix): si abre un submenú, se
+   * abre enseguida; si no, se cierra el que hubiera abierto al lado.
    */
-  function fillContextGroup(group, entry) {
+  function contextRowPointed(row, entry, depth) {
+    cancelContextHover();
+    if (contextSubmenuOf(row)) return;
+    const opens = entry.type === "submenu";
+    if (!opens && contextSubmenus.length <= depth) return;
+    contextHoverTimer = global.setTimeout(() => {
+      contextHoverTimer = null;
+      if (opens) openContextSubmenu(row, entry, depth + 1);
+      else closeContextSubmenus(depth + 1);
+    }, opens && contextSubmenus.length <= depth ? SUBMENU_DELAY_MS : SUBMENU_GRACE_MS);
+  }
+
+  /** Pone un submenú al lado de su fila; del otro lado si no entra, y sin salirse de la ventana. */
+  function placeContextSubmenu(node, trigger) {
+    const row = trigger.getBoundingClientRect();
+    const fits = row.right + SUBMENU_SIDE_OFFSET + node.offsetWidth <= global.innerWidth - MENU_WINDOW_PADDING;
+    const x = fits ? row.right + SUBMENU_SIDE_OFFSET : row.left - SUBMENU_SIDE_OFFSET - node.offsetWidth;
+    const y = Math.min(row.top + SUBMENU_ALIGN_OFFSET, global.innerHeight - node.offsetHeight - MENU_WINDOW_PADDING);
+    node.style.setProperty("--map-scene-menu-x", `${Math.max(MENU_WINDOW_PADDING, x)}px`);
+    node.style.setProperty("--map-scene-menu-y", `${Math.max(MENU_WINDOW_PADDING, y)}px`);
+  }
+
+  /**
+   * Abre el submenú de una fila, en el nivel `depth`, al lado de ella. Si sus filas las da una
+   * función, se leen de nuevo cada vez que avisa de un cambio, y el foco queda en la fila en que estaba.
+   */
+  function openContextSubmenu(trigger, entry, depth) {
+    const open = contextSubmenuOf(trigger);
+    if (open) return open.node;
+    closeContextSubmenus(depth);
+    const node = document.createElement("div");
+    node.className = "atlas-ctx-menu map-scene__ctx";
+    node.setAttribute("role", "menu");
     const draw = () => {
-      const focused = [...group.children].indexOf(document.activeElement);
+      const focused = [...node.children].indexOf(document.activeElement);
+      closeContextSubmenus(depth + 1);
       const children = typeof entry.children === "function" ? entry.children() : entry.children;
-      group.replaceChildren(...children.map(contextMenuRow));
+      node.replaceChildren(...children.map((child) => contextMenuRow(child, depth)));
       ns.atlasControls.drawIcons();
-      if (focused >= 0) group.children[focused]?.focus({ preventScroll: true });
+      placeContextSubmenu(node, trigger);
+      if (focused >= 0) node.children[focused]?.focus({ preventScroll: true });
     };
+    node.addEventListener("pointerenter", cancelContextHover);
+    node.addEventListener("keydown", (event) => contextMenuKeys(event, node, depth));
+    el("map-scene-context-menu").parentNode.append(node);
     draw();
-    if (typeof entry.children === "function" && entry.subscribe) contextMenuFollows.push(entry.subscribe(draw));
+    const unfollow = typeof entry.children === "function" && entry.subscribe ? entry.subscribe(draw) : null;
+    trigger.setAttribute("aria-expanded", "true");
+    trigger.dataset.state = "open";
+    contextSubmenus.push({ node, trigger, unfollow });
+    return node;
+  }
+
+  /** Las flechas recorren las filas de un menú; la izquierda cierra un submenú y vuelve a su fila. */
+  function contextMenuKeys(event, node, depth) {
+    const rows = [...node.querySelectorAll(`:scope > ${MENU_ROWS}`)];
+    const at = rows.indexOf(document.activeElement);
+    const target = {
+      ArrowDown: rows[(at + 1) % rows.length],
+      ArrowUp: rows[(at - 1 + rows.length) % rows.length],
+      Home: rows[0],
+      End: rows[rows.length - 1],
+    }[event.key];
+    if (target) {
+      cancelContextHover();
+      closeContextSubmenus(depth + 1);
+      target.focus({ preventScroll: true });
+    } else if (event.key === "ArrowLeft" && depth > 0) {
+      const trigger = contextSubmenus[depth - 1]?.trigger;
+      closeContextSubmenus(depth);
+      trigger?.focus({ preventScroll: true });
+    } else if ((event.key === "Enter" || event.key === " ") && document.activeElement?.matches?.("div.atlas-ctx-item")) {
+      // Una fila con − y + no es un botón: Enter la elige igual.
+      document.activeElement.click();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   function openContextMenu(entries, position, closed) {
     const menu = el("map-scene-context-menu");
     if (!menu || entries.length === 0) return false;
     closeContextMenu();
-    for (const entry of entries) {
-      const row = contextMenuRow(entry);
-      menu.append(row);
-      if (entry.type !== "submenu") continue;
-      // Un submenú se despliega ahí mismo, debajo de su fila.
-      const group = document.createElement("div");
-      group.className = "map-scene__ctx-group hidden";
-      group.setAttribute("role", "group");
-      fillContextGroup(group, entry);
-      row.setAttribute("aria-expanded", "false");
-      row.addEventListener("click", () => {
-        const opened = group.classList.toggle("hidden") === false;
-        row.setAttribute("aria-expanded", String(opened));
-      });
-      menu.append(group);
-    }
+    menu.append(...entries.map((entry) => contextMenuRow(entry, 0)));
+    menu.onkeydown = (event) => contextMenuKeys(event, menu, 0);
     ns.atlasControls.drawIcons();
     menu.classList.remove("hidden");
     // Donde se hizo clic, sin salirse de la ventana.
@@ -861,7 +962,7 @@
       });
       // Apretar fuera del menú del mapa lo cierra (también el clic derecho que abre otro).
       document.addEventListener("pointerdown", (event) => {
-        if (!event.target.closest?.("#map-scene-context-menu")) closeContextMenu();
+        if (!event.target.closest?.(".map-scene__ctx")) closeContextMenu();
       }, true);
     }
   }

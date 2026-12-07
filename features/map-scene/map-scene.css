@@ -124,20 +124,12 @@ body {
     box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
 }
 
-/* El menú de clic derecho de Atlas: donde se hizo clic, lo dice quien lo abre. */
+/* El menú de clic derecho de Atlas y sus submenús: dónde va cada uno lo dice quien lo abre. */
 .map-scene__ctx {
     position: fixed;
     top: var(--map-scene-menu-y, 0);
     left: var(--map-scene-menu-x, 0);
     pointer-events: auto;
-}
-
-/* Un submenú se despliega debajo de su fila, corrido hacia adentro. */
-.map-scene__ctx-group {
-    display: flex;
-    flex-direction: column;
-    gap: inherit;
-    padding-left: 14px;
 }
 
 .map-scene__menu-row {
