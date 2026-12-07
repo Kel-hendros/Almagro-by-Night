@@ -450,6 +450,20 @@ export class MapView {
     this.tools.setLightingSnap(on);
   }
 
+  /** Cómo se dibuja un muro: de esquina en esquina, o a mano alzada. */
+  setWallDraw(mode: 'point-to-point' | 'freeform'): void {
+    this.tools.setWallDraw(mode);
+  }
+
+  /** El pincel del modo salas (el menú "Más" de su barra: `RoomMoreMenu` de Atlas). */
+  get roomBrush(): { size: number; stabilize: boolean } {
+    return this.tools.roomBrush;
+  }
+
+  setRoomBrush(changes: { size?: number; stabilize?: boolean }): void {
+    this.tools.setRoomBrush(changes);
+  }
+
   /** Qué hace el modo salas y con qué forma; `snap` es su imán: las esquinas caen en la cuadrícula (Mayús hace lo contrario). */
   setRoomChoice(choice: RoomChoice): void {
     this.tools.setRoomChoice(choice);

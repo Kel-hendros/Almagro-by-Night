@@ -19,7 +19,7 @@ import { DEFAULT_LIGHTING_TOOL, type LightingToolOptions } from '../atlas/lighti
 import { unitScaleOf } from '../atlas/lighting/lightingUnits';
 import type { ViewAtlasState, ViewAtlasStore } from '../atlas/storeFactory';
 import type { HistoryState } from '../atlas/stores/history';
-import { DEFAULT_ROOM_TOOL, type RoomToolOptions } from '../atlas/stores/roomsSlice';
+import { DEFAULT_ROOM_TOOL, roomSizesOf, type RoomSizes, type RoomToolOptions } from '../atlas/stores/roomsSlice';
 import type { GridState } from '../atlas/types/gridTypes';
 import type { LightPresetDefinition } from '../atlas/types/lightPresetTypes';
 import type { LightInput, LightSource, LightZoneInput } from '../atlas/types/lightingTypes';
@@ -221,7 +221,7 @@ export interface AtlasStore {
   /** Con qué forma tapa y destapa la herramienta de niebla, y el tamaño de su pincel: en Atlas, `setFogTool`. */
   setFogTool(changes: Partial<FogToolChoices>): void;
   /** Qué hace el modo salas y con qué forma: en Atlas, `setRoomTool`. */
-  setRoomTool(changes: Partial<RoomToolOptions>): void;
+  setRoomTool(changes: Partial<RoomToolOptions & RoomSizes>): void;
   /** Un interruptor de las herramientas (el ajuste que en el teclado es una tecla): en Atlas, `setToolSwitch`. */
   setToolSwitch(id: ToolSwitchId, on: boolean): void;
   /** Con qué modo, color y tamaño dibuja el lápiz: en Atlas, `setDrawTool`. */
@@ -551,7 +551,14 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     },
     setLightingTool: (changes) => store.setState((state) => ({ lightingTool: { ...state.lightingTool, ...changes } })),
     setFogTool: (changes) => store.setState((state) => ({ fogTool: settledFogTool({ ...state.fogTool, ...changes }) })),
-    setRoomTool: (changes) => store.setState((state) => ({ roomTool: { ...state.roomTool, ...changes } })),
+    // Como `setRoomTool` de Atlas (`roomsSlice`): los tamaños son de la escena, lo demás de la herramienta.
+    setRoomTool: ({ brushSize, bucketRadius, ...tool }) => store.setState((state) => {
+      const roomTool = Object.keys(tool).length > 0 ? { ...state.roomTool, ...tool } : state.roomTool;
+      if (brushSize === undefined && bucketRadius === undefined) return { roomTool };
+      const now = roomSizesOf(state);
+      const size = brushSize ?? now.brushSize;
+      return { roomTool, roomSizes: { brushSize: size, bucketRadius: Math.max(bucketRadius ?? now.bucketRadius, size) } };
+    }),
     setToolSwitch: (id, on) => {
       if (store.getState().toolSwitches[id] !== on) store.setState((state) => ({ toolSwitches: { ...state.toolSwitches, [id]: on } }));
     },

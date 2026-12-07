@@ -29,6 +29,7 @@ import type { MapToken, SceneStore, TokenChanges } from './sceneStore';
 import { speedTokenOf } from './Movement';
 import { tokenMenuEntries, type TokenAura } from './TokenMenu';
 import { aurasOf } from '../atlas/measure/auraUpkeep';
+import { roomSizesOf } from '../atlas/stores/roomsSlice';
 import { isAura, readMeasure } from '../atlas/measure/keptMeasures';
 import { MAX_MEASURES, type KeptAura } from '../atlas/measure/measureTypes';
 import { showMeasuresFullNotice } from '../atlas/pixi/measure/measureNotices';
@@ -310,6 +311,21 @@ export class SceneTools {
   setRoomChoice(choice: RoomChoice): void {
     this.deps.atlas.setRoomTool({ action: choice.action, shape: choice.shape });
     this.deps.atlas.setToolSwitch('roomSnap', choice.snap);
+  }
+
+  /** Cómo se dibuja un muro: de esquina en esquina, o a mano alzada (`drawMode` de Atlas). */
+  setWallDraw(mode: 'point-to-point' | 'freeform'): void {
+    this.deps.atlas.setLightingTool({ drawMode: mode });
+  }
+
+  /** El pincel del modo salas: su tamaño (de la escena) y si estabiliza el trazo. */
+  get roomBrush(): { size: number; stabilize: boolean } {
+    const state = this.deps.atlas.store.getState();
+    return { size: roomSizesOf(state).brushSize, stabilize: state.roomTool.stabilize };
+  }
+
+  setRoomBrush(changes: { size?: number; stabilize?: boolean }): void {
+    this.deps.atlas.setRoomTool({ ...(changes.size !== undefined && { brushSize: changes.size }), ...(changes.stabilize !== undefined && { stabilize: changes.stabilize }) });
   }
 
   /** Qué hace la herramienta de niebla y con qué forma. */

@@ -60,6 +60,22 @@ conservado sin manijas.
 | **Un área que sigue a un token no queda centrada en él si se la empezó en su borde.** | Así es Atlas: el origen de un área se pega al centro, las esquinas o el medio de los lados de una celda (`snapAreaOrigin`), y "Sigue al token" la lleva como se dibujó. Centrada: empezarla en el centro del token, o usar un aura. |
 | **Lo que mide un jugador.** | En Atlas un jugador mide con la regla y los demás lo ven (`liveMeasure` en línea). Acá la regla solo la usa el narrador y lo que se mide sin conservar no se comparte. |
 
+## Iluminación
+
+La barra quedó como `LightingToolBar` de Atlas: muros a mano alzada, y en las salas el menú "Más"
+con el tamaño del pincel y Estabilización (`RoomMoreMenu`). Probado como narrador: un muro a mano
+alzada (y deshacerlo), y que el menú abre y sus valores llegan a la herramienta. Se sacaron dos
+botones que Atlas no muestra: la luz "Personalizada" (en Atlas se hace desde el panel de una luz,
+"A medida") y el Cubo de las salas (en Atlas es experimental y viene apagado).
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **"Ajustes de iluminación…"** (`LightingSettingsPanel` de Atlas): visión por token, memoria de lo explorado, ver al soltar, desde qué luz se ve, colores de lo explorado y lo no explorado, cómo se ve la visión en la oscuridad, y olvidar lo explorado. | El motor de luz ya lee todo eso de `lighting` (`tokenVisionOn`, `exploredMemoryOn`, `litThresholdOf`…). `SceneLight` hoy solo tiene `enabled`, `ambient` y `ambientColor`: falta dónde guardarlo en `map_scenes` (una columna nueva, a aprobar) y la pantalla. |
+| **Aberturas** (`level-surface`). | Son de los mapas con plantas, que el mapa nuevo no tiene. |
+| **El Cubo de las salas** (`roomBucket`). | El código está traído (`roomBucketTool.ts`); el botón y sus dos filas de "Más" (radio y sensibilidad) no se muestran, como en Atlas sin la función experimental. |
+| **El tamaño del pincel de las salas no se guarda.** | En Atlas es de la escena y va en su archivo (`roomSizes`). Acá vive en `atlasStore` mientras la escena está abierta; después vuelve al que da la cuadrícula (`roomSizesOf`). |
+| **Sin probar:** pintar una sala con el pincel más grande y con Estabilización, y un muro a mano alzada con curvas. | `MapView.setRoomBrush` y `setWallDraw` solo le pasan lo elegido a Atlas (`setRoomTool`, `setLightingTool({ drawMode })`). |
+
 ## Niebla
 
 La barra quedó como en Atlas: el tamaño del pincel es un botón con un punto que crece y abre su

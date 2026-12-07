@@ -431,17 +431,35 @@
                 { value: "polygon", icon: "pen-tool", label: "Puntos", ready: true },
                 { value: "lasso", icon: "lasso", label: "Lazo", ready: true },
                 { value: "brush", icon: "brush", label: "Pincel", ready: true },
-                { value: "bucket", icon: "droplets", label: "Cubo", tip: "Hacé clic o arrastrá dentro de una sala para excavar su suelo hasta los muros dibujados" },
               ],
             },
-            { actions: [{ id: "rooms.more", icon: "more-horizontal", label: "Más", tip: "Tamaño del pincel, radio del cubo, sensibilidad de bordes, estabilización" }] },
+            {
+              actions: [
+                {
+                  // El menú "Más" de las salas (`RoomMoreMenu` de Atlas), sin lo del cubo, que en Atlas es experimental.
+                  id: "rooms.more",
+                  icon: "more-horizontal",
+                  label: "Más",
+                  align: "right",
+                  ready: true,
+                  menu: [
+                    {
+                      rows: [
+                        { slider: "rooms.brushSize", label: "Tamaño del pincel", min: 10, max: 300, ready: true },
+                        { toggle: "rooms.stabilize", label: "Estabilización", ready: true },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
           ],
           draw: [
             {
               pick: "wallDraw",
               choices: [
                 { value: "point", icon: "mouse-pointer-2", label: "Punto a punto", ready: true },
-                { value: "freeform", icon: "pencil", label: "A mano alzada" },
+                { value: "freeform", icon: "pencil", label: "A mano alzada", ready: true },
               ],
             },
           ],
@@ -454,7 +472,6 @@
                 { value: "lantern", icon: "lamp", label: "Linterna", ready: true },
                 { value: "magical", icon: "sparkles", label: "Luz mágica", ready: true },
                 { value: "darkness", icon: "moon", label: "Oscuridad", ready: true },
-                { value: "custom", icon: "lightbulb", label: "Personalizada" },
               ],
             },
           ],

@@ -10,6 +10,7 @@
     laser: "Mové el puntero para señalar; con el botón apretado deja un trazo que se apaga solo. Los demás lo ven en vivo. El botón del medio hace lo mismo con cualquier herramienta.",
     move: "Arrastrá un token para moverlo, o el mapa vacío para elegir varios (Mayús suma); Suprimir borra lo elegido. Con el botón derecho se corre el mapa. Clic en una puerta para abrirla o cerrarla.",
     wall: "Clic pone una esquina y el siguiente el muro; con Mayús sigue de esquina en esquina. Doble clic termina, Escape deshace. Clic sobre un muro lo selecciona (Ctrl suma), arrastrá un extremo para moverlo y Suprimir lo borra. Mayús sobre un muro lo parte.",
+    freeform: "Arrastrá para dibujar el muro a mano alzada: al soltar queda hecho de tramos rectos.",
     carve: "Arrastrá para excavar una sala en la roca; sobre otra sala, se abre hacia ella. Con Alt, rellena.",
     fill: "Arrastrá para rellenar: los muros de adentro se van y el borde queda cerrado. Con Alt, excava.",
     points: " Clic en cada esquina; doble clic, Enter o clic en la primera la cierra. Escape la deja.",
@@ -370,8 +371,8 @@
     if (picked.tool === "draw") return "draw";
     if (picked.tool === "measure") return "measure";
     if (picked.tool !== "lighting") return null;
-    if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
-    if (picked.lightingMode === "rooms") return picked.roomAction === "door" || picked.roomShape !== "bucket" ? "room" : null;
+    if (picked.lightingMode === "draw") return "wall";
+    if (picked.lightingMode === "rooms") return "room";
     if (picked.lightingMode === "place-light") return LIGHT_KINDS.includes(picked.lightKind) ? "light" : null;
     if (picked.lightingMode === "light-zone") return "zone";
     // Como en Atlas: lo explorado se edita a mano solo en una escena iluminada.
@@ -384,6 +385,7 @@
     if (!current) return;
     const tool = engineTool();
     if (LIGHT_KINDS.includes(picked.lightKind)) current.view.setLightKind(picked.lightKind);
+    if (tool === "wall") current.view.setWallDraw(picked.wallDraw === "freeform" ? "freeform" : "point-to-point");
     if (tool === "room") current.view.setRoomChoice({ action: picked.roomAction, shape: picked.roomShape, snap: roomSnap });
     current.view.setLightingSnap(lightingSnap);
     if (tool === "fog") current.view.setFogChoice(fogChoice());
@@ -393,7 +395,8 @@
     current.view.setTool(tool || "move");
     toolbar?.refresh();
     let hint = PENDING_HINT;
-    if (tool === "room") hint = TOOL_HINTS[picked.roomAction] + (picked.roomAction !== "door" && picked.roomShape === "polygon" ? TOOL_HINTS.points : "");
+    if (tool === "wall" && picked.wallDraw === "freeform") hint = TOOL_HINTS.freeform;
+    else if (tool === "room") hint = TOOL_HINTS[picked.roomAction] + (picked.roomAction !== "door" && picked.roomShape === "polygon" ? TOOL_HINTS.points : "");
     else if (tool === "fog") {
       const extra = { polygon: TOOL_HINTS.points, room: TOOL_HINTS.fogRoom, cells: TOOL_HINTS.fogCells, rectangle: TOOL_HINTS.fogSquare };
       hint = TOOL_HINTS[picked.fogMode] + (extra[picked.fogShape] || "");
@@ -637,6 +640,8 @@
     if (id === "move.laserSize") return current?.view.laserLook.size;
     if (id === "move.lasso") return current?.view.selectionMode === "lasso";
     if (id === "move.selectMore") return !!current?.view.selectMore;
+    if (id === "rooms.brushSize") return current?.view.roomBrush.size;
+    if (id === "rooms.stabilize") return !!current?.view.roomBrush.stabilize;
     if (id === "fog.brushSize") return fogBrush;
     if (id.startsWith("fog.")) return fogValue(id);
     if (id === "memory.brushSize") return memoryBrush;
@@ -671,6 +676,10 @@
       if (picked.lightingMode === "rooms") roomSnap = !!value;
       else lightingSnap = !!value;
       applyTool();
+    } else if (id === "rooms.brushSize") current?.view.setRoomBrush({ size: value });
+    else if (id === "rooms.stabilize") {
+      current?.view.setRoomBrush({ stabilize: !!value });
+      toolbar?.refresh();
     } else if (id === "fog.brushSize") {
       fogBrush = value;
       current?.view.setFogChoice(fogChoice());
@@ -719,6 +728,8 @@
     if (id === "measure.clear") return !!current?.view.hasKeptMeasures;
     // Solo el pincel tiene tamaño, y solo una textura el suyo.
     if (id === "fog.brushSize") return picked.fogShape === "brush";
+    // Como en Atlas, las filas quedan en su lugar, apagadas, cuando no dicen nada: sin pincel, o con una puerta.
+    if (id === "rooms.brushSize" || id === "rooms.stabilize") return picked.roomShape === "brush" && picked.roomAction !== "door";
     if (id === "fog.tileSize") return fogLook().kind === "picture";
     if (id === "fog.hideRooms") return !!current?.view.hasRoomWalls;
     if (id === "lighting.revealAll") return !!lighting()?.enabled;
