@@ -23,7 +23,7 @@ import type { RoomToolOptions } from '../atlas/stores/roomsSlice';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { AtlasStore } from './atlasStore';
 import { openContextMenuGlobal } from '../atlas/react/root/ContextMenuContext';
-import type { SceneStore, TokenChanges } from './sceneStore';
+import type { MapToken, SceneStore, TokenChanges } from './sceneStore';
 import { tokenMenuEntries } from './TokenMenu';
 
 /** Qué hace un trazo sobre lo explorado (revelar u olvidar), con qué forma y con qué pincel. */
@@ -74,6 +74,9 @@ export interface SceneToolsDeps {
   changeTokens(ids: string[], changes: TokenChanges): void;
   /** Abre el diálogo "Editar token". */
   editToken(id: string): void;
+  /** Duplica esos tokens, o los copia, con todo lo elegido con ellos. */
+  duplicateTokens(ids: string[]): void;
+  copyTokens(ids: string[]): void;
   /** Aplica un trazo a lo explorado. Devuelve si cambió algo. */
   editExplored(edit: ExploredEdit): boolean;
   requestRender(): void;
@@ -465,8 +468,20 @@ export class SceneTools {
       const atlas = deps.atlas.store.getState();
       if (!atlas.selectedIds.includes(id)) atlas.setSelection([id]);
       const targets = deps.atlas.store.getState().selectedIds.filter((target) => deps.store.getState().tokens[target]);
+      const tokensNow = (): MapToken[] => targets.flatMap((target) => deps.store.getState().tokens[target] ?? []);
       openContextMenuGlobal(tokenMenuEntries(token, {
         change: (changes) => deps.changeTokens(targets, changes),
+        changeEach: (changes) => {
+          for (const each of tokensNow()) deps.changeTokens([each.id], changes(each));
+        },
+        targets: tokensNow,
+        follow: (onChange) => deps.store.subscribe((state, previous) => {
+          if (state.tokens !== previous.tokens) onChange();
+        }),
+        measurement: () => deps.atlas.measurement(),
+        lightPresets: () => deps.atlas.lightPresets(),
+        duplicate: () => deps.duplicateTokens(targets),
+        copy: () => deps.copyTokens(targets),
         edit: () => deps.editToken(id),
         remove: () => deps.atlas.store.getState().removeObjects(targets),
       }), { x: up.clientX, y: up.clientY });

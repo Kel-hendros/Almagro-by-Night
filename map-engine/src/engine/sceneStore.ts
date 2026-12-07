@@ -31,10 +31,17 @@ export interface MapToken {
   hidden?: boolean;
   /** Se muestra su nombre debajo. */
   showNameplate?: boolean;
+  /** A qué altura del piso está, en metros (`elevation` de Atlas): un volador, o bajo 0 uno en un pozo. Sin dato, en el piso. */
+  elevation?: number;
+  /** Hacia dónde está girado, en grados (`rotation` de Atlas): su arte gira con él, y su cono de visión y su haz de luz miran hacia ahí. */
+  rotation?: number;
 }
 
+/** Un token que todavía no está en la escena: una copia de otro, con todo lo suyo. */
+export type TokenCopy = Omit<MapToken, 'id'>;
+
 /** Lo que se le puede cambiar a un token desde su menú o su diálogo; un campo dado como `undefined` se quita. */
-export type TokenChanges = { [Field in 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate']?: MapToken[Field] | undefined };
+export type TokenChanges = { [Field in 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'rotation']?: MapToken[Field] | undefined };
 
 /** Cómo ve el token: lo que tiene dicho, o que ve si representa una ficha. */
 export function visionOf(token: MapToken): TokenVision {

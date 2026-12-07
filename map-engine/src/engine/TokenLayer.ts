@@ -1,6 +1,11 @@
 import { CanvasSource, Circle, Container, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import type { GridSystem } from '../atlas/grid/GridSystem';
+import type { MeasurementSettings } from '../atlas/grid/measurementFormat';
+import { heightChipText } from '../atlas/measure/tokenHeight';
+import { HeightChip } from '../atlas/pixi/token-renderer/HeightChip';
+import { facingMark } from '../atlas/pixi/tokenPlacement/facingMark';
+import { facingTowards, handCentre } from '../atlas/pixi/tokenPlacement/placementLayout';
 import type { ArtHold } from '../atlas/pixi/token-renderer/art/artHold';
 import { SpriteFactory } from '../atlas/pixi/token-renderer/SpriteFactory';
 import { HIDDEN_TOKEN_ALPHA } from '../atlas/pixi/playerSafeFrame';
@@ -41,6 +46,29 @@ export interface TokenLayerDeps {
    * Mayús o "Seleccionar más" (`more`) suma o saca, y arrastrar uno elegido lleva a todo el grupo.
    */
   selection?: TokenSelection;
+  /** Cómo mide distancias la escena: con eso se escribe la altura de un token. */
+  measurement(): MeasurementSettings;
+  /** Girar tokens con Mayús y arrastrar: lo tiene quien edita la escena. */
+  turning?: TokenTurning;
+}
+
+export interface TokenTurning {
+  allowed(): boolean;
+  /** Si el giro es libre o de a 15° (el imán de la selección; `alt` hace lo contrario). */
+  free(alt: boolean): boolean;
+  /** El color de la marca que muestra hacia dónde miran. */
+  accent(): number;
+  /** El giro terminó: esos tokens quedaron mirando hacia `rotation` (grados). */
+  done(ids: string[], rotation: number): void;
+}
+
+/** Un giro en curso (`TokenTurnDrag` de Atlas): todos miran hacia el puntero desde el medio del grupo, y ninguno se mueve. */
+interface Turn {
+  centre: { x: number; y: number };
+  /** Hacia dónde miraba cada uno antes. */
+  before: Map<string, number | undefined>;
+  marks: Graphics[];
+  facing: number | null;
 }
 
 export interface TokenSelection {
@@ -62,6 +90,9 @@ interface Drag {
   /** Un clic en el lugar elige el token, o lo saca de lo elegido. */
   selectsOnRelease: boolean;
   deselectsOnRelease: boolean;
+  /** Se apretó con Mayús: arrastrar gira los tokens en vez de moverlos. */
+  turns: boolean;
+  turn?: Turn;
 }
 
 /** Cuánto (en píxeles de la pantalla) tiene que correrse el puntero para que el clic sea un arrastre. */
@@ -77,6 +108,8 @@ interface TokenView {
   drawing: number;
   /** A dónde va el token cuando no está donde debe: lo que dice el estado, o un arrastre ajeno. */
   target: { x: number; y: number };
+  /** El cartel de su altura, si no está en el piso. */
+  chip?: HeightChip;
 }
 
 /** El nombre de un token debajo de él, como lo dibuja Atlas (`TokenUIRenderer`): un cartel redondeado contra su borde de abajo. */
@@ -148,6 +181,8 @@ export class TokenLayer {
   private destroyed = false;
   private hidden: ReadonlySet<string> = new Set();
   private readonly hiddenIcon = new HiddenTokenIcon();
+  /** El zoom con que se pusieron los carteles de altura: tienen un tamaño fijo en la pantalla. */
+  private chipZoom = 0;
 
   constructor(private readonly deps: TokenLayerDeps) {
     this.factory = new SpriteFactory(deps.grid);
@@ -248,6 +283,7 @@ export class TokenLayer {
         && view.drawn.color === token.color && view.drawn.imageUrl === token.imageUrl && view.drawnGridSize === gridSize
         && !view.drawn.hidden === !token.hidden && !view.drawn.showNameplate === !token.showNameplate;
       if (!sameLook) this.draw(view, token, gridSize);
+      else if (view.drawn.rotation !== token.rotation || view.drawn.elevation !== token.elevation) this.dress(view, token);
       view.drawn = token;
       if (!this.remoteDrags.has(token.id) && !this.dragging?.starts.has(token.id)) view.target = { x: token.x, y: token.y };
     }
@@ -289,12 +325,41 @@ export class TokenLayer {
       if (token.showNameplate && token.name.trim()) view.root.addChild(nameplate(token.name.trim(), group.tokenSize));
       // El grupo de Atlas no atiende al puntero: el token se agarra de todo su círculo, anillo incluido.
       view.root.hitArea = new Circle(0, 0, getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2);
-      this.deps.requestRender();
+      this.dress(view, view.drawn);
     });
+  }
+
+  /** Lo que cambia sin dibujar el token de nuevo: hacia dónde está girado y el cartel de su altura. */
+  private dress(view: TokenView, token: MapToken): void {
+    const { group } = view;
+    if (!group) return;
+    // Gira el arte y el anillo, no el token: su nombre y su cartel quedan derechos (`updateTokenRotation` de Atlas).
+    this.factory.updateTokenRotation(group, token.rotation ?? 0);
+    const text = heightChipText(token, this.deps.measurement());
+    if (text) {
+      view.chip ??= new HeightChip();
+      if (!view.chip.view.parent) view.root.addChild(view.chip.view);
+      view.chip.write(text);
+      view.chip.view.visible = true;
+      this.placeChip(view);
+    } else if (view.chip) {
+      view.chip.write('');
+      view.chip.view.visible = false;
+    }
+    this.deps.requestRender();
+  }
+
+  /** El cartel de la altura va sobre el anillo, del mismo tamaño en la pantalla con cualquier zoom. */
+  private placeChip(view: TokenView): void {
+    if (!view.chip || !view.group) return;
+    const zoom = this.deps.viewport.scale.x || 1;
+    view.chip.place(getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2, 1 / zoom, 0);
   }
 
   private clearView(view: TokenView): void {
     view.root.getChildByLabel('nameplate')?.destroy({ children: true });
+    view.chip?.destroy();
+    delete view.chip;
     if (!view.group) return;
     this.factory.destroyTokenSprite(view.group);
     view.group = null;
@@ -365,6 +430,8 @@ export class TokenLayer {
     }
     this.dragging = {
       id, grabX: world.x - view.root.x, grabY: world.y - view.root.y, starts, moved: false, selectsOnRelease, deselectsOnRelease: leaves,
+      // Con Mayús, arrastrar gira lo que se lleva en vez de moverlo (`turnsOnDrag` de Atlas).
+      turns: event.shiftKey && !!this.deps.turning?.allowed(),
     };
     for (const each of starts.keys()) this.remoteDrags.delete(each);
     view.root.cursor = 'grabbing';
@@ -385,6 +452,11 @@ export class TokenLayer {
       const scale = this.deps.viewport.scale.x || 1;
       if (Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
       drag.moved = true;
+      if (drag.turns) this.beginTurn(drag);
+    }
+    if (drag.turn) {
+      this.turnTo(drag.turn, world, event.altKey);
+      return;
     }
     const dx = x - start.x;
     const dy = y - start.y;
@@ -415,6 +487,10 @@ export class TokenLayer {
       }
       return;
     }
+    if (drag.turns) {
+      if (drag.turn) this.endTurn(drag.turn);
+      return;
+    }
     for (const each of drag.starts.keys()) {
       const other = this.views.get(each);
       if (!other) continue;
@@ -425,8 +501,54 @@ export class TokenLayer {
     }
   }
 
+  private beginTurn(drag: Drag): void {
+    const { tokens } = this.deps.store.getState();
+    const colour = this.deps.turning!.accent();
+    const marks: Graphics[] = [];
+    for (const [id, at] of drag.starts) {
+      const mark = facingMark((this.views.get(id)?.group?.tokenSize ?? this.deps.store.getState().grid.size) / 2, colour);
+      mark.position.set(at.x, at.y);
+      mark.visible = false;
+      this.container.addChild(mark);
+      marks.push(mark);
+    }
+    drag.turn = {
+      centre: handCentre([...drag.starts.values()].map((home) => ({ home, size: 1 }))),
+      before: new Map([...drag.starts.keys()].map((id) => [id, tokens[id]?.rotation])),
+      marks,
+      facing: null,
+    };
+  }
+
+  /** El puntero está en `world`: todos miran hacia ahí, y lo que ven y alumbran los sigue. */
+  private turnTo(turn: Turn, world: { x: number; y: number }, alt: boolean): void {
+    const facing = facingTowards(turn.centre, world, this.deps.turning!.free(alt));
+    if (facing === turn.facing) return;
+    turn.facing = facing;
+    for (const mark of turn.marks) {
+      mark.rotation = (facing * Math.PI) / 180;
+      mark.visible = true;
+    }
+    for (const id of turn.before.keys()) this.deps.store.getState().patchToken(id, { rotation: facing });
+    this.deps.requestRender();
+  }
+
+  private endTurn(turn: Turn): void {
+    for (const mark of turn.marks) mark.destroy();
+    this.deps.requestRender();
+    if (turn.facing === null) return;
+    // Vuelven a como estaban y el giro se hace de una vez: así, si no se puede guardar, quedan como antes.
+    for (const [id, rotation] of turn.before) this.deps.store.getState().patchToken(id, { rotation });
+    this.deps.turning!.done([...turn.before.keys()], turn.facing);
+  }
+
   /** Cada cuadro, los tokens que no están en su lugar se acercan a él. */
   private readonly follow = (ticker: Ticker): void => {
+    const zoom = this.deps.viewport.scale.x;
+    if (zoom !== this.chipZoom) {
+      this.chipZoom = zoom;
+      for (const view of this.views.values()) this.placeChip(view);
+    }
     const share = 1 - Math.exp(-ticker.deltaMS / FOLLOW_TIME_CONSTANT_MS);
     for (const [id, view] of this.views) {
       if (this.dragging?.moved && this.dragging.starts.has(id)) continue;

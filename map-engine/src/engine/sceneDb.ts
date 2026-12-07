@@ -33,6 +33,13 @@ export interface NewToken {
   color?: number;
   imageUrl?: string | null;
   characterSheetId?: string | null;
+  /** Lo demás de un token, para una copia de otro: cómo ve, la luz que lleva, si está oculto, su placa, su altura y su giro. */
+  vision?: TokenVision;
+  light?: LightEmission;
+  hidden?: boolean;
+  showNameplate?: boolean;
+  elevation?: number;
+  rotation?: number;
 }
 
 export interface ScenePatch {
@@ -72,6 +79,8 @@ export interface OpenScene {
   /** Guardar que el token `id` quedó en `x`, `y`. */
   dropToken(id: string, x: number, y: number): Promise<void>;
   addToken(token: NewToken): Promise<MapToken>;
+  /** Suma varios tokens de una vez (las copias de un pegado o un duplicado), en el orden dado. */
+  addTokens(tokens: NewToken[]): Promise<MapToken[]>;
   removeToken(id: string): Promise<void>;
   /** Cambia lo mismo en esos tokens (su tamaño, su anillo, su visión…) y lo guarda; si no se puede, vuelven a como estaban. */
   updateTokens(ids: string[], changes: TokenChanges): Promise<void>;
@@ -176,6 +185,10 @@ interface TokenRow {
   light: LightEmission | null;
   hidden: boolean;
   show_nameplate: boolean;
+  /** Altura sobre el piso, en metros; null es en el piso. */
+  elevation: number | null;
+  /** Giro, en grados; null es sin girar. */
+  rotation: number | null;
 }
 
 const sceneFromRow = (row: SceneRow): SceneInfo => ({
@@ -206,6 +219,26 @@ const tokenFromRow = (row: TokenRow): MapToken => ({
   ...(row.light && { light: row.light }),
   ...(row.hidden && { hidden: true }),
   ...(row.show_nameplate && { showNameplate: true }),
+  ...(typeof row.elevation === 'number' && row.elevation !== 0 && { elevation: row.elevation }),
+  ...(typeof row.rotation === 'number' && { rotation: row.rotation }),
+});
+
+/** La fila de un token nuevo. */
+const tokenRowOf = (sceneId: string, token: NewToken): Omit<TokenRow, 'id'> => ({
+  scene_id: sceneId,
+  name: token.name,
+  x: token.x,
+  y: token.y,
+  size: token.size ?? 1,
+  color: token.color ?? 0x808080,
+  image_url: token.imageUrl ?? null,
+  character_sheet_id: token.characterSheetId ?? null,
+  vision: token.vision ?? null,
+  light: token.light ?? null,
+  hidden: !!token.hidden,
+  show_nameplate: !!token.showNameplate,
+  elevation: token.elevation ?? null,
+  rotation: token.rotation ?? null,
 });
 
 /** Lo que cambia en la fila de un token; lo que se quita vuelve a su valor de fábrica. */
@@ -218,6 +251,8 @@ function tokenRowChanges(changes: TokenChanges): Partial<TokenRow> {
   if ('light' in changes) row.light = changes.light ?? null;
   if ('hidden' in changes) row.hidden = !!changes.hidden;
   if ('showNameplate' in changes) row.show_nameplate = !!changes.showNameplate;
+  if ('elevation' in changes) row.elevation = changes.elevation ?? null;
+  if ('rotation' in changes) row.rotation = changes.rotation ?? null;
   return row;
 }
 
@@ -463,6 +498,9 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
 
   let scene = sceneFromRow(sceneRow);
   const mySheets = new Set<string>((sheetsResult.data as string[] | null) ?? []);
+  /** Cuántos cambios de acá tiene cada token guardándose todavía, y la fila en que se guardan. */
+  const tokenWrites = new Map<string, number>();
+  let tokenWriteQueue: Promise<void> = Promise.resolve();
   /** Dónde está cada token según lo guardado: a donde vuelve si un movimiento se rechaza. */
   const saved = new Map<string, { x: number; y: number }>();
   const remoteDragTimers = new Map<string, number>();
@@ -713,7 +751,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_tokens', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
       const token = tokenFromRow(row as TokenRow);
       saved.set(token.id, { x: token.x, y: token.y });
-      store.getState().putToken(token);
+      // Con un cambio de acá todavía guardándose, lo que llega puede ser de uno anterior: del token
+      // solo se toma dónde está, y lo demás queda como se lo dejó acá.
+      const mine = tokenWrites.has(token.id) ? store.getState().tokens[token.id] : undefined;
+      store.getState().putToken(mine ? { ...mine, x: token.x, y: token.y } : token);
       endRemoteDrag(token.id);
     })
     // Un borrado solo trae el id de la fila, así que no se puede filtrar por escena.
@@ -807,20 +848,22 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       options.onError?.('No se pudo mover el token.', error);
     },
     async addToken(token) {
-      const { data, error } = await client.from('map_tokens').insert({
-        scene_id: sceneId,
-        name: token.name,
-        x: token.x,
-        y: token.y,
-        size: token.size ?? 1,
-        color: token.color ?? 0x808080,
-        image_url: token.imageUrl ?? null,
-        character_sheet_id: token.characterSheetId ?? null,
-      }).select().single();
+      const { data, error } = await client.from('map_tokens').insert(tokenRowOf(sceneId, token)).select().single();
       if (error) throw error;
       const added = tokenFromRow(data as TokenRow);
       saved.set(added.id, { x: added.x, y: added.y });
       store.getState().putToken(added);
+      return added;
+    },
+    async addTokens(tokens) {
+      if (tokens.length === 0) return [];
+      const { data, error } = await client.from('map_tokens').insert(tokens.map((token) => tokenRowOf(sceneId, token))).select();
+      if (error) throw error;
+      const added = ((data as TokenRow[] | null) ?? []).map(tokenFromRow);
+      for (const token of added) {
+        saved.set(token.id, { x: token.x, y: token.y });
+        store.getState().putToken(token);
+      }
       return added;
     },
     async removeToken(id) {
@@ -834,7 +877,22 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       const before = ids.flatMap((id) => (state.tokens[id] ? [state.tokens[id]] : []));
       if (before.length === 0) return;
       for (const token of before) state.patchToken(token.id, changes);
-      const { error } = await client.from('map_tokens').update(tokenRowChanges(changes)).in('id', before.map((token) => token.id));
+      const ids_ = before.map((token) => token.id);
+      for (const id of ids_) tokenWrites.set(id, (tokenWrites.get(id) ?? 0) + 1);
+      // De a uno y en orden: dos cambios seguidos del mismo token (dos pasos de su altura) no se pisan al guardarse.
+      const write = tokenWriteQueue.then(() => client.from('map_tokens').update(tokenRowChanges(changes)).in('id', ids_));
+      tokenWriteQueue = write.then(() => undefined, () => undefined);
+      let error: unknown;
+      try {
+        ({ error } = await write);
+      } catch (failure) {
+        error = failure;
+      }
+      for (const id of ids_) {
+        const left = (tokenWrites.get(id) ?? 1) - 1;
+        if (left > 0) tokenWrites.set(id, left);
+        else tokenWrites.delete(id);
+      }
       if (!error) return;
       // Vuelven a como estaban, donde estén ahora.
       for (const token of before) {

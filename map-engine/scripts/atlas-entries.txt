@@ -98,3 +98,10 @@ pixi/lighting/LightZoneEditor.ts
 pixi/token-renderer/HiddenTokenIcon.ts
 pixi/token-renderer/tokenSizeOptions.ts
 pixi/token-renderer/nameplateStyle.ts
+
+# Tokens: copiar, pegar y duplicar (dónde caen las copias), el cartel de la altura y la marca de hacia dónde miran
+clipboard/mapClipboard.ts
+clipboard/mapObjectPlacement.ts
+pixi/token-renderer/HeightChip.ts
+pixi/tokenPlacement/facingMark.ts
+pixi/tokenPlacement/placementLayout.ts

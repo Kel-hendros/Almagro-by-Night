@@ -16,7 +16,25 @@ export interface ContextMenuItem {
   destructive?: boolean;
   /** Es la opción que está en uso. */
   checked?: boolean;
+  /** No se puede elegir ahora. */
+  disabled?: boolean;
+  /** Elegirla no cierra el menú. */
+  keepOpen?: boolean;
+  /** Un dato al final de la fila (la velocidad de un movimiento). */
+  detail?: string;
+  /** Un valor con su − y su + después del texto; las teclas + y - también lo cambian. */
+  stepper?: MenuStepper;
   onClick: () => void;
+}
+
+/** Un valor que sube y baja de a pasos en una fila del menú (`MenuStepper` de Atlas). */
+export interface MenuStepper {
+  value: string;
+  /** Qué es lo que sube y baja, para quien no ve la pantalla. */
+  label: string;
+  onDecrement: () => unknown;
+  onIncrement: () => unknown;
+  canDecrement: boolean;
 }
 
 /** Un grupo de opciones bajo un nombre. */
@@ -24,7 +42,9 @@ export interface ContextMenuSubmenu {
   type: 'submenu';
   label: string;
   icon?: string;
-  children: ContextMenuEntry[];
+  /** Una función se lee de nuevo cada vez que `subscribe` avisa de un cambio: el submenú abierto se mantiene al día. */
+  children: ContextMenuEntry[] | (() => ContextMenuEntry[]);
+  subscribe?: (onChange: () => void) => () => void;
 }
 
 /** Una entrada de un menú de Atlas: lo que usan las piezas que se traen (de `AtlasContextMenu`). */

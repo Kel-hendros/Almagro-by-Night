@@ -72,8 +72,10 @@
     return ns.enginePromise;
   }
 
-  // El menú que piden las herramientas del mapa (el de la niebla, con clic derecho).
+  // El menú que piden las herramientas del mapa (el de la niebla, el de un token, con clic derecho).
   let contextMenuClosed = null;
+  /** Lo que hay que soltar al cerrarlo: los submenús que siguen a la escena mientras están abiertos. */
+  let contextMenuFollows = [];
 
   function closeContextMenu() {
     const menu = el("map-scene-context-menu");
@@ -81,20 +83,55 @@
       menu.classList.add("hidden");
       menu.replaceChildren();
     }
+    for (const unfollow of contextMenuFollows) unfollow();
+    contextMenuFollows = [];
     const closed = contextMenuClosed;
     contextMenuClosed = null;
     closed?.();
     return !!closed;
   }
 
-  /** Una fila del menú, con el marcado de AtlasContextMenu: su ícono, su texto y, al final, su tilde o su flecha. */
+  /** El − valor + de una fila (`Stepper` de AtlasContextMenu): los botones son para el puntero. */
+  function contextMenuStepper(stepper) {
+    const ui = ns.atlasControls;
+    const node = ui.element("span", "atlas-ctx-stepper");
+    const button = (icon, enabled, step) => {
+      const made = ui.element("button", "atlas-ctx-stepper__button");
+      made.type = "button";
+      made.tabIndex = -1;
+      made.setAttribute("aria-hidden", "true");
+      made.disabled = !enabled;
+      const holder = ui.element("span", "atlas-ctx-icon");
+      holder.append(ui.icon(icon));
+      made.append(holder);
+      made.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        step();
+      });
+      return made;
+    };
+    node.append(
+      button("minus", stepper.canDecrement, stepper.onDecrement),
+      ui.element("span", "atlas-ctx-stepper__value", stepper.value),
+      button("plus", true, stepper.onIncrement),
+    );
+    return node;
+  }
+
+  /** Una fila del menú, con el marcado de AtlasContextMenu: su ícono, su texto y, al final, su valor, su tilde o su flecha. */
   function contextMenuRow(entry) {
     const ui = ns.atlasControls;
-    const row = ui.element("button", `atlas-ctx-item${entry.destructive ? " atlas-ctx-item--destructive" : ""}`);
-    row.type = "button";
+    // Una fila con − y + lleva botones adentro: no puede ser ella misma un botón.
+    const row = ui.element(entry.stepper ? "div" : "button", `atlas-ctx-item${entry.destructive ? " atlas-ctx-item--destructive" : ""}`);
+    if (entry.stepper) row.tabIndex = 0;
+    else row.type = "button";
     row.setAttribute("role", entry.checked === undefined ? "menuitem" : "menuitemcheckbox");
     if (entry.checked !== undefined) row.setAttribute("aria-checked", String(entry.checked));
-    if (entry.disabled) row.dataset.disabled = "";
+    if (entry.disabled) {
+      row.dataset.disabled = "";
+      row.setAttribute("aria-disabled", "true");
+    }
     const leading = ui.element("span", "atlas-ctx-item__leading");
     if (entry.icon) {
       const holder = ui.element("span", "atlas-ctx-icon");
@@ -103,26 +140,57 @@
     } else leading.append(ui.element("span", "atlas-ctx-icon-spacer"));
     leading.append(ui.element("span", "atlas-ctx-item__label", entry.label));
     row.append(leading);
+    if (entry.detail !== undefined) row.append(ui.element("span", "atlas-ctx-item__detail", entry.detail));
     const mark = entry.type === "submenu" ? "chevron-right" : entry.checked !== undefined ? "check" : null;
-    if (mark) {
+    if (mark || entry.stepper) {
       const trailing = ui.element("span", "atlas-ctx-item__trailing");
-      const holder = ui.element("span", `atlas-ctx-icon${mark === "check" ? " atlas-ctx-item__check" : ""}`);
-      if (mark === "check") holder.dataset.state = entry.checked ? "checked" : "unchecked";
-      holder.append(ui.icon(mark));
-      trailing.append(holder);
+      if (entry.stepper) trailing.append(contextMenuStepper(entry.stepper));
+      if (mark) {
+        const holder = ui.element("span", `atlas-ctx-icon${mark === "check" ? " atlas-ctx-item__check" : ""}`);
+        if (mark === "check") holder.dataset.state = entry.checked ? "checked" : "unchecked";
+        holder.append(ui.icon(mark));
+        trailing.append(holder);
+      }
       row.append(trailing);
     }
     // Como Radix en Atlas: la fila bajo el puntero o con el foco se ilumina.
     row.addEventListener("pointerenter", () => row.focus({ preventScroll: true }));
     row.addEventListener("focus", () => (row.dataset.highlighted = ""));
     row.addEventListener("blur", () => delete row.dataset.highlighted);
+    if (entry.stepper) {
+      // Las teclas + y - cambian el valor de la fila que tiene el foco (`stepperKeys` de Atlas).
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "+" || event.key === "=") entry.stepper.onIncrement();
+        else if (event.key === "-" && entry.stepper.canDecrement) entry.stepper.onDecrement();
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+      });
+    }
     if (entry.type !== "submenu") {
       row.addEventListener("click", () => {
-        closeContextMenu();
+        if (entry.disabled) return;
+        if (!entry.keepOpen) closeContextMenu();
         entry.onClick();
       });
     }
     return row;
+  }
+
+  /**
+   * Las filas de un submenú, debajo de su fila. Si las da una función, se leen de nuevo cada vez
+   * que el submenú avisa de un cambio, y el foco queda en la fila en que estaba.
+   */
+  function fillContextGroup(group, entry) {
+    const draw = () => {
+      const focused = [...group.children].indexOf(document.activeElement);
+      const children = typeof entry.children === "function" ? entry.children() : entry.children;
+      group.replaceChildren(...children.map(contextMenuRow));
+      ns.atlasControls.drawIcons();
+      if (focused >= 0) group.children[focused]?.focus({ preventScroll: true });
+    };
+    draw();
+    if (typeof entry.children === "function" && entry.subscribe) contextMenuFollows.push(entry.subscribe(draw));
   }
 
   function openContextMenu(entries, position, closed) {
@@ -137,7 +205,7 @@
       const group = document.createElement("div");
       group.className = "map-scene__ctx-group hidden";
       group.setAttribute("role", "group");
-      group.append(...entry.children.map(contextMenuRow));
+      fillContextGroup(group, entry);
       row.setAttribute("aria-expanded", "false");
       row.addEventListener("click", () => {
         const opened = group.classList.toggle("hidden") === false;
@@ -153,7 +221,7 @@
     menu.style.setProperty("--map-scene-menu-x", `${x}px`);
     menu.style.setProperty("--map-scene-menu-y", `${y}px`);
     contextMenuClosed = closed;
-    menu.querySelector("button")?.focus({ preventScroll: true });
+    menu.querySelector(".atlas-ctx-item")?.focus({ preventScroll: true });
     return true;
   }
 
@@ -459,6 +527,16 @@
         current.view.selectAllTokens();
         return;
       }
+      // Copiar, cortar, pegar y duplicar los tokens elegidos, con las teclas de Atlas (keyboard/mapHotkeys.ts).
+      if (!event.shiftKey && !event.altKey && "cxvd".includes(key) && key.length === 1) {
+        // Copiar y cortar son del texto elegido en la página, si lo hay.
+        const pageText = (key === "c" || key === "x") && !!global.getSelection?.()?.toString();
+        if (pageText || picked.tool !== "move") return;
+        if (key === "v") current.view.pasteClipboard();
+        else if (key === "c" ? !current.view.copySelection() : key === "x" ? !current.view.cutSelection() : !current.view.duplicateSelection()) return;
+        event.preventDefault();
+        return;
+      }
       if (key !== "z" && key !== "y") return;
       event.preventDefault();
       if (key === "y" || event.shiftKey) current.view.redo();
@@ -558,6 +636,10 @@
       onTokensRemove: (ids) => removeTokens(opening, ids),
       onTokensChange: (ids, changes) => {
         if (opening.scene?.role === "narrator") void opening.scene.updateTokens(ids, changes);
+      },
+      onTokensAdd: async (tokens) => {
+        if (opening.scene?.role !== "narrator") return [];
+        return (await opening.scene.addTokens(tokens)).map((token) => token.id);
       },
       onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
     });

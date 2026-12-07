@@ -136,7 +136,7 @@ const tokenRecords = new WeakMap<SceneState['tokens'], Record<string, TokenEntit
 
 /**
  * Los tokens de la escena como los lee Atlas (`Token`): dónde están, su tamaño, su retrato, cómo
- * ven, la luz que llevan y si están ocultos.
+ * ven, la luz que llevan, si están ocultos, a qué altura están y hacia dónde miran.
  * El mismo objeto mientras no cambien. Los dibuja nuestra capa de tokens, no Atlas: acá
  * están para lo que Atlas hace con ellos sin dibujarlos (elegirlos con un recuadro o un lazo).
  */
@@ -149,6 +149,8 @@ export function tokensOf(tokens: SceneState['tokens']): Record<string, TokenEnti
       ...(token.light && { light: token.light }),
       ...(token.hidden && { isHidden: true }),
       ...(token.showNameplate && { showNameplate: true }),
+      ...(token.elevation !== undefined && { elevation: token.elevation }),
+      ...(token.rotation !== undefined && { rotation: token.rotation }),
     } satisfies TokenEntity]));
     tokenRecords.set(tokens, record);
   }

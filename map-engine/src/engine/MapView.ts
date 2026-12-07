@@ -10,14 +10,18 @@ import { fitMapRect, refitZoomRange } from '../atlas/pixi/fitMapRect';
 import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
 import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
-import { createSceneStore, squareGrid, type MapToken, type SceneStore, type TokenChanges } from './sceneStore';
+import { createSceneStore, squareGrid, type MapToken, type SceneStore, type TokenChanges, type TokenCopy } from './sceneStore';
+import { TokenClipboard } from './TokenClipboard';
 import { TokenDialogHost, type TokenDialog } from './TokenDialog';
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
 import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
-import { createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
+import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
+import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
+import { cssColorToHexNumber } from '../atlas/pixi/utils/colorUtils';
+import { placesFreely } from '../atlas/types/toolSwitches';
 import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
@@ -60,6 +64,11 @@ export interface MapViewOptions {
    * guarda quien guarda la escena. Sin esto, cambia solo acá.
    */
   onTokensChange?(ids: string[], changes: TokenChanges): void;
+  /**
+   * Hay que sumar estos tokens a la escena (las copias de un pegado o un duplicado): lo hace quien
+   * la guarda, y devuelve sus ids en el mismo orden. Sin esto, se suman solo acá.
+   */
+  onTokensAdd?(tokens: TokenCopy[]): Promise<string[]>;
   /** El diálogo "Editar token" para dibujarlo; null cuando ya no hay. Con cada cambio en él llega uno nuevo. */
   onTokenDialog?(dialog: TokenDialog | null): void;
 }
@@ -74,6 +83,7 @@ export class MapView {
   private lightPanel: LightPanelHost | null = null;
   private zonePanel: LightZonePanelHost | null = null;
   private tokenDialog: TokenDialogHost | null = null;
+  private clipboard: TokenClipboard | null = null;
   private weather: Weather | null = null;
   private selection: SelectionManager | null = null;
   private canEdit: () => boolean = () => true;
@@ -149,6 +159,10 @@ export class MapView {
     store.subscribe((state, previous) => {
       if (state.grid !== previous.grid) grid.updateOptions(state.grid);
     });
+    const changeTokens = (ids: string[], changes: TokenChanges): void => {
+      if (options.onTokensChange) options.onTokensChange(ids, changes);
+      else for (const id of ids) store.getState().patchToken(id, changes);
+    };
     const tokens = new TokenLayer({
       viewport,
       ticker: app.ticker,
@@ -172,6 +186,14 @@ export class MapView {
           if (options.canEdit?.() ?? true) atlas.store.getState().setSelection(ids);
         },
         more: (event) => picksMore(atlas.store.getState(), event),
+      },
+      measurement: () => resolveMeasurementSettings(undefined, atlasGrid(store.getState().grid)),
+      // Girar es editar la escena: lo guarda quien la edita.
+      turning: {
+        allowed: () => options.canEdit?.() ?? true,
+        free: (alt) => placesFreely(atlas.store.getState(), 'selectSnap', alt),
+        accent: () => cssColorToHexNumber(getComputedStyle(document.body).getPropertyValue('--theme-accent').trim() || '#00ffff'),
+        done: (ids, rotation) => changeTokens(ids, { rotation }),
       },
     });
     viewport.addChild(tokens.container);
@@ -208,15 +230,29 @@ export class MapView {
       removeTokens: (ids) => options.onTokensRemove?.(ids),
     });
 
-    const changeTokens = (ids: string[], changes: TokenChanges): void => {
-      if (options.onTokensChange) options.onTokensChange(ids, changes);
-      else for (const id of ids) store.getState().patchToken(id, changes);
-    };
     const tokenDialog = new TokenDialogHost({
       atlas,
       store,
       show: (dialog) => options.onTokenDialog?.(dialog),
       change: (id, changes) => changeTokens([id], changes),
+    });
+
+    const clipboard = new TokenClipboard({
+      atlas,
+      store,
+      viewport,
+      canvas: app.canvas,
+      canEdit: options.canEdit ?? (() => true),
+      add: async (copies) => {
+        if (options.onTokensAdd) return options.onTokensAdd(copies);
+        const added = copies.map((copy) => ({ ...copy, id: crypto.randomUUID() }));
+        for (const token of added) store.getState().putToken(token);
+        return added.map((token) => token.id);
+      },
+      failed: (error) => {
+        console.warn('map-engine: no se pudieron sumar las copias', error);
+        options.onNotice?.('No se pudieron copiar los tokens.');
+      },
     });
 
     const tools = new SceneTools({
@@ -231,6 +267,8 @@ export class MapView {
       tokenAt: (x, y) => tokens.hitTest(x, y),
       changeTokens,
       editToken: (id) => tokenDialog.edit(id),
+      duplicateTokens: (ids) => void clipboard.duplicate(ids),
+      copyTokens: (ids) => void clipboard.copy(ids),
       editExplored: (edit) => lighting.editExplored(edit),
       requestRender: () => scheduler.requestRender(),
       setMeasuring: (on) => measuring.setActive(on),
@@ -248,6 +286,7 @@ export class MapView {
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
     view.weather = weather;
     view.tokenDialog = tokenDialog;
+    view.clipboard = clipboard;
     view.canEdit = options.canEdit ?? (() => true);
     view.syncSelection();
     // El panel de una luz y el de una zona de luz van en el mismo lugar: se muestra el de la zona si hay uno abierto.
@@ -412,6 +451,33 @@ export class MapView {
     return true;
   }
 
+  /**
+   * Copiar, cortar, pegar y duplicar los tokens elegidos con la herramienta Mover, como las teclas
+   * de Atlas (`useMapClipboardHotkeys`). Copiar y cortar devuelven si había algo elegido.
+   */
+  copySelection(): boolean {
+    if (this.tools.tool !== 'move' || !this.canEdit() || this.selectedTokens.length === 0) return false;
+    void this.clipboard?.copy();
+    return true;
+  }
+
+  cutSelection(): boolean {
+    if (this.tools.tool !== 'move' || !this.canEdit() || this.selectedTokens.length === 0) return false;
+    void this.clipboard?.cut();
+    return true;
+  }
+
+  /** Pega lo copiado donde está el puntero, o en el medio de lo que se ve. */
+  pasteClipboard(): void {
+    if (this.tools.tool === 'move') void this.clipboard?.paste();
+  }
+
+  duplicateSelection(): boolean {
+    if (this.tools.tool !== 'move' || !this.canEdit() || this.selectedTokens.length === 0) return false;
+    void this.clipboard?.duplicate();
+    return true;
+  }
+
   /** Enter: cierra lo que la herramienta tenía a medio trazar. Devuelve si había algo. */
   confirmTool(): boolean {
     return this.tools.confirm();
@@ -536,6 +602,7 @@ export class MapView {
     this.lightPanel?.destroy();
     this.zonePanel?.destroy();
     this.tokenDialog?.destroy();
+    this.clipboard?.destroy();
     this.weather?.destroy();
     this.selection?.destroy();
     this.tools.destroy();
