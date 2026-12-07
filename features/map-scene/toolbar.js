@@ -24,6 +24,7 @@
    * @param host.enabled(id)     si una acción suelta tiene algo que hacer ahora (opcional)
    * @param host.value(id)       el valor de una fila de menú (interruptor, deslizador, segmentos)
    * @param host.change(id, value)   cambió una fila de menú
+   * @param host.menu(id)        las secciones de un menú que arma la pantalla (`menuFrom`)
    * @param host.narratorView()  si se mira como narrador (y no como lo ven los jugadores)
    * @param host.setNarratorView(on)
    */
@@ -60,12 +61,32 @@
       openMenu = null;
     }
 
+    /** Lo que va antes del nombre de una fila: su ícono, su color (`swatch`), su símbolo (`path`, una silueta de 512×512) o nada. */
+    function rowMark(row) {
+      if (row.swatch) {
+        const dot = node("span", "atlas-tool-bar__dot map-scene__dot");
+        dot.style.setProperty("--map-scene-dot", row.swatch);
+        return dot;
+      }
+      if (row.path) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 512 512");
+        svg.setAttribute("aria-hidden", "true");
+        svg.classList.add("map-scene__glyph");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", row.path);
+        svg.append(path);
+        return svg;
+      }
+      return row.icon ? ui.icon(row.icon) : node("span");
+    }
+
     function itemRow(row) {
       const id = row.item;
       const button = node("button", "btn btn--ghost btn--sm atlas-dropdown-menu-item");
       button.type = "button";
       const check = node("span", "atlas-dropdown-menu-item__check");
-      button.append(check, ui.icon(row.icon), node("span", "", row.label));
+      button.append(check, rowMark(row), node("span", "", row.label));
       if (row.key) button.append(node("span", "atlas-dropdown-menu-item__shortcut", row.key));
       button.addEventListener("click", () => {
         closeMenu();
@@ -159,10 +180,11 @@
       const wasOpen = openMenu?.tool === tool;
       closeMenu();
       if (wasOpen) return;
-      const panel = node("div", "atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--left");
+      const panel = node("div", `atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--left${tool.menuFrom ? " map-scene__bar-menu--long" : ""}`);
       const rows = [];
-      for (const section of tool.menu) {
+      for (const section of tool.menuFrom ? host.menu(tool.menuFrom) : tool.menu) {
         const block = node("div", `atlas-dropdown-section${section.look ? ` ${section.look}` : ""}`);
+        if (section.title) block.append(node("div", "atlas-dropdown-label", section.title));
         for (const spec of section.rows) {
           const row = menuRow(spec);
           rows.push(row);
@@ -286,8 +308,22 @@
       return [holder];
     }
 
+    /** Un botón de la barra que abre sus opciones encima (`BarMenu` de Atlas). */
+    function barMenu(spec) {
+      const holder = node("div", "atlas-dropdown-menu");
+      holder.dataset.state = "closed";
+      const face = faceOf(spec, () => toggleMenu(spec, holder, face.node), CHOICE_CLASS);
+      face.node.setAttribute("aria-haspopup", "menu");
+      face.node.setAttribute("aria-expanded", "false");
+      face.update({ disabled: !spec.ready });
+      holder.append(face.node);
+      return holder;
+    }
+
     function actionButtons(spec) {
       return (spec.actions || []).map((action) => {
+        if (action.toggle) return switchButton(action);
+        if (action.menu || action.menuFrom) return barMenu(action);
         const face = faceOf(action, () => host.act(action.id), CHOICE_CLASS);
         face.update({ disabled: !action.ready || host.enabled?.(action.id) === false });
         return face.node;
@@ -302,6 +338,8 @@
 
     function renderSub() {
       if (dragging) return;
+      // El menú de un botón de estas barras se va con ellas.
+      if (openMenu && host.sub.contains(openMenu.holder)) closeMenu();
       const tool = catalog.tools.find((candidate) => candidate.id === host.state.tool);
       const bars = [];
       if (tool?.modes) {

@@ -24,6 +24,12 @@
     forget: "Pintá para que los jugadores olviden esa parte del mapa: vuelve a quedar sin explorar.",
     ruler: "Arrastrá para medir de un punto a otro. Con clics, punto a punto: Espacio suma una esquina, Enter termina, Retroceso quita la última. Con Alt, sin ajustar a la cuadrícula.",
     area: "Arrastrá desde el origen para medir el área: se corta en los muros y cuenta los tokens que alcanza. Con Alt, sin ajustar a la cuadrícula.",
+    draw: "Arrastrá para dibujar. Con Mover, o con el lápiz sobre algo ya dibujado, un clic lo elige: se arrastra, se cambia de tamaño por sus manijas y Suprimir lo borra. Clic derecho abre su menú.",
+    drawLine: "Arrastrá para una línea, o hacé clic punto a punto: Enter o doble clic termina, Escape la deja. Con Mayús, derecha.",
+    drawText: "Hacé clic y escribí; Enter termina, Mayús+Enter baja de renglón. Doble clic en un texto lo vuelve a abrir.",
+    drawStamp: "Clic para poner el símbolo elegido.",
+    drawCells: "Arrastrá sobre las casillas para colorearlas.",
+    drawEraser: "Pasá la goma por lo que quieras borrar.",
     memoryNeeded: "Las zonas exploradas necesitan la iluminación dinámica: prendela en el menú de Iluminación.",
   };
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
@@ -148,6 +154,12 @@
   /** Una fila del menú, con el marcado de AtlasContextMenu: su ícono, su texto y, al final, su valor, su tilde o su flecha. */
   function contextMenuRow(entry, depth) {
     const ui = ns.atlasControls;
+    // Una fila que no es una opción: la línea entre dos grupos.
+    if (entry.type === "custom") {
+      const line = ui.element("div", "atlas-ctx-separator");
+      line.setAttribute("role", "separator");
+      return line;
+    }
     // Una fila con − y + lleva botones adentro: no puede ser ella misma un botón.
     const row = ui.element(entry.stepper ? "div" : "button", `atlas-ctx-item${entry.destructive ? " atlas-ctx-item--destructive" : ""}${entry.type === "submenu" ? " atlas-ctx-submenu-trigger" : ""}`);
     if (entry.stepper) row.tabIndex = 0;
@@ -159,7 +171,11 @@
       row.setAttribute("aria-disabled", "true");
     }
     const leading = ui.element("span", "atlas-ctx-item__leading");
-    if (entry.icon) {
+    if (entry.swatch) {
+      const dot = ui.element("span", "atlas-tool-bar__dot map-scene__dot");
+      dot.style.setProperty("--map-scene-dot", entry.swatch);
+      leading.append(dot);
+    } else if (entry.icon) {
       const holder = ui.element("span", "atlas-ctx-icon");
       holder.append(ui.icon(entry.icon));
       leading.append(holder);
@@ -345,6 +361,7 @@
   function engineTool() {
     if (picked.tool === "move") return "move";
     if (picked.tool === "fog") return "fog";
+    if (picked.tool === "draw") return "draw";
     if (picked.tool === "measure") return picked.measureMode === "ranges" ? null : "measure";
     if (picked.tool !== "lighting") return null;
     if (picked.lightingMode === "draw") return picked.wallDraw === "point" ? "wall" : null;
@@ -366,6 +383,7 @@
     if (tool === "fog") current.view.setFogChoice(fogChoice());
     if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
     if (tool === "measure") current.view.setMeasureMode(picked.measureMode);
+    if (tool === "draw") current.view.setDrawTool({ mode: picked.drawMode });
     current.view.setTool(tool || "move");
     toolbar?.refresh();
     let hint = PENDING_HINT;
@@ -375,6 +393,7 @@
       hint = TOOL_HINTS[picked.fogMode] + (extra[picked.fogShape] || "");
     } else if (tool === "memory") hint = TOOL_HINTS[picked.memoryAction];
     else if (tool === "measure") hint = picked.measureMode === "ruler" ? TOOL_HINTS.ruler : TOOL_HINTS.area;
+    else if (tool === "draw") hint = { line: TOOL_HINTS.drawLine, text: TOOL_HINTS.drawText, stamp: TOOL_HINTS.drawStamp, cells: TOOL_HINTS.drawCells, eraser: TOOL_HINTS.drawEraser }[picked.drawMode] ?? TOOL_HINTS.draw;
     else if (tool) hint = TOOL_HINTS[tool];
     else if (picked.tool === "lighting" && picked.lightingMode === "explored-memory") hint = TOOL_HINTS.memoryNeeded;
     el("map-scene-hint").textContent = current.scene?.role === "narrator" ? hint : "";
@@ -405,8 +424,60 @@
     return current?.view.store.getState().lighting;
   }
 
+  /**
+   * Lo que muestra un botón o una fila de la barra del lápiz, `draw.<campo>` o `draw.<campo>.<opción>`:
+   * si está prendido o es la opción elegida. Sale del estilo de lo dibujado que está elegido y, si no
+   * hay, del lápiz (`shownStyle` de Atlas).
+   */
+  function drawValue(id) {
+    const view = current?.view;
+    if (!view) return null;
+    const [, field, option] = id.split(".");
+    const tool = view.drawTool;
+    if (field === "cellsLayer") return tool.cellsLayer === "map";
+    if (field === "cellsFill") return !tool.cellsUnfill;
+    if (field === "cellsUnfill") return tool.cellsUnfill;
+    if (field === "eraseWhole") return tool.eraseWhole;
+    if (field === "clear") return false;
+    const shown = view.drawStyle[field];
+    if (option === undefined) return field === "layer" ? shown === "map" : shown === true;
+    return shown === (option === "none" ? null : option);
+  }
+
+  /** Se prendió o se apagó un interruptor de la barra del lápiz. */
+  function changeDraw(id, value) {
+    const view = current?.view;
+    if (!view) return;
+    const field = id.split(".")[1];
+    if (field === "cellsLayer") view.setDrawTool({ cellsLayer: value ? "map" : "above" });
+    else if (field === "cellsFill") view.setDrawTool({ cellsUnfill: false });
+    else if (field === "cellsUnfill") view.setDrawTool({ cellsUnfill: true });
+    else if (field === "eraseWhole") view.setDrawTool({ eraseWhole: !!value });
+    else if (field === "layer") view.pickDrawStyle("layer", value ? "map" : "above");
+    else view.pickDrawStyle(field, !!value);
+  }
+
+  /** Se eligió una opción de un menú de la barra del lápiz. */
+  function pickDraw(id) {
+    const view = current?.view;
+    if (!view) return;
+    const [, field, option] = id.split(".");
+    if (field === "clear") view.clearDrawings(option);
+    else view.pickDrawStyle(field, option === "none" ? null : option);
+  }
+
+  /** Las secciones de un menú que no está escrito en el catálogo: los símbolos del sello, en sus grupos. */
+  function barMenu(id) {
+    if (id !== "draw.icon" || !current) return [];
+    return current.view.stampIcons.map((group) => ({
+      title: group.name,
+      rows: group.icons.map((icon) => ({ item: `draw.icon.${icon.id}`, label: icon.name, path: icon.path, ready: true })),
+    }));
+  }
+
   /** El valor de una fila de los menús de la barra. */
   function menuValue(id) {
+    if (id.startsWith("draw.")) return drawValue(id);
     if (id === "lighting.snap") return picked.lightingMode === "rooms" ? roomSnap : lightingSnap;
     if (id === "move.select") return picked.tool === "move";
     if (id === "move.lasso") return current?.view.selectionMode === "lasso";
@@ -430,7 +501,8 @@
   }
 
   function changeMenu(id, value) {
-    if (id === "move.lasso") current?.view.setSelectionMode(value ? "lasso" : "box");
+    if (id.startsWith("draw.")) changeDraw(id, value);
+    else if (id === "move.lasso") current?.view.setSelectionMode(value ? "lasso" : "box");
     else if (id === "move.selectMore") current?.view.setSelectMore(!!value);
     else if (id === "lighting.snap") {
       // Como en Atlas, el imán es otro en el modo salas (la cuadrícula) que en los demás (los extremos de los muros).
@@ -454,7 +526,8 @@
   }
 
   function menuAction(id) {
-    if (id === "move.select") choose({ tool: "move" });
+    if (id.startsWith("draw.")) pickDraw(id);
+    else if (id === "move.select") choose({ tool: "move" });
     else if (id === "move.selectAll") {
       choose({ tool: "move" });
       current?.view.selectAllTokens();
@@ -652,7 +725,7 @@
     // Escape primero deja lo que se estaba trazando; sin nada a medio hacer, vuelve a mover.
     if (key === "escape" && current.view.cancelTool()) return;
     // Después suelta lo elegido con la herramienta Mover.
-    if (key === "escape" && picked.tool === "move" && current.view.clearSelection()) return;
+    if (key === "escape" && (picked.tool === "move" || picked.tool === "draw") && current.view.clearSelection()) return;
     if (key === "enter" && current.view.confirmTool()) return;
     if ((key === "delete" || key === "backspace") && current.scene?.role === "narrator" && current.view.deleteSelection()) {
       event.preventDefault();
@@ -673,6 +746,12 @@
       const modes = toolSpec("measure").modes.choices.filter((choice) => choice.ready);
       const at = modes.findIndex((choice) => choice.value === picked.measureMode);
       choose({ measureMode: modes[(at + 1) % modes.length].value });
+    } else if (key === "b") {
+      // Otra vez la tecla del lápiz pasa al modo siguiente (`nextDrawMode` de Atlas).
+      if (picked.tool !== "draw") return choose({ tool: "draw" });
+      const modes = toolSpec("draw").modes.choices.filter((choice) => choice.ready);
+      const at = modes.findIndex((choice) => choice.value === picked.drawMode);
+      choose({ drawMode: modes[(at + 1) % modes.length].value });
     } else if (key === "w") choose({ tool: "lighting" });
     // La vista del narrador o la de los jugadores.
     else if (key === "d" && current?.scene?.role === "narrator") {
@@ -802,6 +881,10 @@
     opening.view.onSelectionChange(() => {
       if (current === opening) toolbar?.refresh();
     });
+    // La barra del lápiz muestra el estilo de lo dibujado que está elegido, o el del lápiz.
+    opening.view.onDrawToolChange(() => {
+      if (current === opening && picked.tool === "draw") toolbar?.refresh();
+    });
     setMessage(opening.scene.role === "narrator" ? "Sos el narrador de esta escena." : "Podés mover tu personaje.");
   }
 
@@ -923,6 +1006,7 @@
       enabled: actionEnabled,
       value: menuValue,
       change: changeMenu,
+      menu: barMenu,
       narratorView: () => !playerPreview,
       setNarratorView: (on) => {
         if (!current) return;

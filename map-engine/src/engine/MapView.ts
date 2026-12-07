@@ -24,6 +24,12 @@ import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from 
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
 import { cssColorToHexNumber } from '../atlas/pixi/utils/colorUtils';
 import { placesFreely } from '../atlas/types/toolSwitches';
+import { Drawing } from './Drawing';
+import type { DrawToolChoices } from '../atlas/annotations/annotationTypes';
+import { drawCell } from '../atlas/annotations/drawSizes';
+import { shownStyle, type DrawStyle, type ShownStyle, type StyleField } from '../atlas/packages/components/toolbar/drawStyle';
+import { pickDrawStyle, selectedAnnotations } from '../atlas/packages/components/toolbar/drawStyleStore';
+import { PIN_ICON_GROUPS, PIN_ICON_PATHS } from '../atlas/types/pinIcons';
 import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
@@ -92,6 +98,7 @@ export class MapView {
 
   /** La regla que mide el arrastre de un token. */
   private dragRuler: DragRuler | null = null;
+  private drawing: Drawing | null = null;
 
   private constructor(
     private readonly app: Application,
@@ -278,6 +285,18 @@ export class MapView {
       },
     });
 
+    // El lápiz, antes que las herramientas: su clic se reparte primero.
+    const drawing = new Drawing({
+      viewport,
+      atlas,
+      grid,
+      bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
+      canEdit: options.canEdit ?? (() => true),
+      playerView,
+      tokenAt: (x, y) => tokens.hitTest(x, y),
+      requestRender: () => scheduler.requestRender(),
+    });
+
     const tools = new SceneTools({
       app,
       viewport,
@@ -287,6 +306,7 @@ export class MapView {
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       playerView,
       atlas,
+      drawing,
       tokenAt: (x, y) => tokens.hitTest(x, y),
       changeTokens,
       editToken: (id) => tokenDialog.edit(id),
@@ -305,11 +325,14 @@ export class MapView {
       tools.mapChanged();
     });
 
+    // Antes que el clima, que se pone justo debajo de la iluminación: queda encima de lo dibujado.
+    drawing.place({ map: map.layer, lighting: lighting.layer, fog: tools.fog.layer });
     const weather = new Weather({ app, viewport, store, map, lightingLayer: lighting.layer });
     // Como en Atlas (`TokenRenderer`): mide con las reglas de movimiento del mapa y la velocidad del token.
     ruler.current = new DragRuler(new DragRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => true, atlas.movement);
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring, atlas, store, container);
     view.dragRuler = ruler.current;
+    view.drawing = drawing;
     view.weather = weather;
     view.tokenDialog = tokenDialog;
     view.clipboard = clipboard;
@@ -357,6 +380,7 @@ export class MapView {
       hitTestTokens: (x, y) => this.tokens.hitTest(x, y),
       tokensNear: () => Object.keys(this.store.getState().tokens),
     });
+    if (this.drawing) selection.setAnnotationHost(this.drawing.selectionHost);
     this.selection = selection;
   }
 
@@ -365,6 +389,7 @@ export class MapView {
     this.syncSelection();
     this.tokens.refreshPermissions();
     this.tools.refresh();
+    this.drawing?.refresh();
     this.lighting.refresh();
     this.measuring.refresh();
   }
@@ -472,7 +497,9 @@ export class MapView {
    */
   deleteSelection(): boolean {
     if (this.tools.deleteSelection()) return true;
-    if (this.tools.tool !== 'move') return false;
+    // Sobre el punto de una línea dibujada, Suprimir saca ese punto.
+    if (this.drawing?.handleDelete()) return true;
+    if (this.tools.tool !== 'move' && this.tools.tool !== 'draw') return false;
     const { selectedIds, removeObjects } = this.atlas.store.getState();
     if (selectedIds.length === 0) return false;
     removeObjects([...selectedIds]);
@@ -559,7 +586,51 @@ export class MapView {
 
   /** Los tokens elegidos con la herramienta Mover (`selectedIds` de Atlas). */
   get selectedTokens(): readonly string[] {
-    return this.atlas.store.getState().selectedIds;
+    const { tokens } = this.store.getState();
+    return this.atlas.store.getState().selectedIds.filter((id) => tokens[id]);
+  }
+
+  /**
+   * Lo que muestra la barra del lápiz (`shownStyle` de Atlas): el estilo de los dibujos y textos
+   * elegidos, y si no hay, el del lápiz. Donde los elegidos difieren, el campo vale `'mixed'`.
+   */
+  get drawStyle(): ShownStyle {
+    const state = this.atlas.store.getState();
+    return shownStyle(state.drawTool, selectedAnnotations(state), drawCell(state.grid));
+  }
+
+  /**
+   * Se eligió algo en la barra del lápiz (`pickDrawStyle` de Atlas): lo toman los dibujos y textos
+   * elegidos, en un paso de deshacer, y con el lápiz en la mano pasa a ser con lo que se dibuja.
+   */
+  pickDrawStyle<Field extends StyleField>(field: Field, value: DrawStyle[Field]): void {
+    pickDrawStyle(this.atlas.store, field, value);
+  }
+
+  /** Los símbolos que pone el modo Sello, en sus grupos (`PIN_ICON_GROUPS` de Atlas), cada uno con su silueta sobre un lienzo de 512×512. */
+  get stampIcons(): { name: string; icons: { id: string; name: string; path: string }[] }[] {
+    return PIN_ICON_GROUPS.map((group) => ({ name: group.name, icons: group.places.map((place) => ({ id: place.id, name: place.name, path: PIN_ICON_PATHS[place.id] })) }));
+  }
+
+  /** Con qué dibuja el lápiz: su modo, su color, su tamaño y lo demás que elige su barra (`DrawToolChoices` de Atlas). */
+  get drawTool(): DrawToolChoices {
+    return this.atlas.store.getState().drawTool;
+  }
+
+  setDrawTool(changes: Partial<DrawToolChoices>): void {
+    this.atlas.setDrawTool(changes);
+  }
+
+  /** Avisa cuando cambia lo que muestra la barra del lápiz (lo que eligió, o lo dibujado que está elegido); devuelve cómo dejar de avisar. */
+  onDrawToolChange(listener: () => void): () => void {
+    return this.atlas.store.subscribe((state, before) => {
+      if (state.drawTool !== before.drawTool || state.selectedIds !== before.selectedIds || state.objects.drawings !== before.objects.drawings || state.objects.texts !== before.objects.texts) listener();
+    });
+  }
+
+  /** Saca dibujos y textos de la escena, los trabados también (`clearAnnotations` de Atlas): los de arriba de los tokens, o todos. */
+  clearDrawings(scope: 'above' | 'level'): void {
+    this.atlas.store.getState().clearAnnotations(scope);
   }
 
   /** Avisa cuando cambia lo elegido, el modo de elegir o "Seleccionar más"; devuelve cómo dejar de avisar. */
@@ -635,6 +706,7 @@ export class MapView {
     this.tokenDialog?.destroy();
     this.clipboard?.destroy();
     this.weather?.destroy();
+    this.drawing?.destroy();
     this.selection?.destroy();
     this.tools.destroy();
     this.measuring.destroy();

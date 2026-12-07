@@ -10,3 +10,23 @@ interface Node {
   /** `instanceof` que funciona entre ventanas. */
   instanceOf<T>(type: { new (): T }): this is T;
 }
+
+/** Con qué se arma un elemento con los atajos de Obsidian (`DomElementInfo`): sus clases, su texto y sus atributos. */
+interface ObsidianElementInfo {
+  cls?: string;
+  text?: string;
+  attr?: Record<string, string>;
+}
+
+interface HTMLElement {
+  /** Crea un elemento adentro de este y lo devuelve. */
+  createEl<K extends keyof HTMLElementTagNameMap>(tag: K, info?: ObsidianElementInfo): HTMLElementTagNameMap[K];
+  createDiv(info?: ObsidianElementInfo): HTMLDivElement;
+  createSpan(info?: ObsidianElementInfo): HTMLSpanElement;
+  /** Pone o saca una clase. */
+  toggleClass(cls: string, on: boolean): void;
+  /** Pone propiedades de CSS (`--nombre`) en el elemento. */
+  setCssProps(props: Record<string, string>): void;
+  /** La ventana del elemento. */
+  readonly win: Window;
+}

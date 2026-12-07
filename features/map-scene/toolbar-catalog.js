@@ -21,25 +21,39 @@
   const ARROWS = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
   const windText = (degrees) => `${degrees}° ${ARROWS[Math.round(degrees / 45) % 8]}`;
 
-  // Lo que tiene todo dibujo, primero en la barra de cada modo; después, lo propio del modo.
+  // Lo que tiene todo dibujo, primero en la barra de cada modo; después, lo propio del modo
+  // (`drawToolChoices.ts` y `DrawModeTools.tsx` de Atlas). Un interruptor (`toggle`) se prende y se
+  // apaga; un botón con `menu` abre sus opciones, y uno con `menuFrom` las pide a la pantalla.
+  const choiceRows = (id, choices) => [{ rows: choices.map(([value, label, icon]) => ({ item: `${id}.${value}`, label, icon, ready: true })) }];
+  // Los colores de lo que se pone en el mapa (`MAP_COLOR_SWATCHES` de Atlas).
+  const DRAW_COLOURS = [
+    ["#ffffff", "Blanco"],
+    ["#000000", "Negro"],
+    ["#e93147", "Rojo"],
+    ["#ec7500", "Naranja"],
+    ["#e0ac00", "Amarillo"],
+    ["#08b94e", "Verde"],
+    ["#086ddd", "Azul"],
+    ["#7852ee", "Morado"],
+  ];
   const DRAW_TOOLS = {
-    color: { icon: "palette", label: "Color" },
-    size: { icon: "circle", label: "Tamaño" },
-    players: { icon: "eye", label: "Los jugadores lo ven" },
-    layer: { icon: "layers", label: "Bajo los tokens", tip: "Dibujado en el suelo: bajo la cuadrícula y los tokens" },
-    seeThrough: { icon: "waves", label: "Translúcido" },
-    dash: { icon: "minus", label: "Línea" },
-    ends: { icon: "navigation", label: "Extremos" },
-    curved: { icon: "spline", label: "Curva" },
-    fill: { icon: "paint-bucket", label: "Relleno" },
-    font: { icon: "type", label: "Fuente" },
-    look: { icon: "sliders-horizontal", label: "Aspecto" },
-    icon: { icon: "stamp", label: "Símbolo" },
-    cellsLayer: { icon: "layers", label: "Bajo los tokens" },
-    cellsFill: { icon: "grid", label: "Rellenar" },
-    cellsUnfill: { icon: "eraser", label: "Vaciar", tip: "Vacía casillas de cualquier color" },
-    eraseWhole: { icon: "shapes", label: "Dibujos enteros", tip: "Quita cada dibujo que toca" },
-    clear: { icon: "trash-2", label: "Borrar" },
+    color: { icon: "palette", label: "Color", ready: true, menu: [{ rows: DRAW_COLOURS.map(([value, label]) => ({ item: `draw.color.${value}`, swatch: value, label, ready: true })) }] },
+    size: { icon: "circle", label: "Tamaño", ready: true, menu: choiceRows("draw.size", [["s", "Pequeño"], ["m", "Mediano"], ["l", "Grande"], ["xl", "Muy grande"]]) },
+    players: { toggle: "draw.players", icon: "eye", label: "Los jugadores lo ven", ready: true },
+    layer: { toggle: "draw.layer", icon: "layers-2", label: "Bajo los tokens", tip: "Dibujado en el suelo: bajo la cuadrícula y los tokens", ready: true },
+    seeThrough: { toggle: "draw.seeThrough", icon: "blend", label: "Translúcido", ready: true },
+    dash: { icon: "minus", label: "Línea", ready: true, menu: choiceRows("draw.dash", [["none", "Continua", "minus"], ["dashed", "Discontinua", "ellipsis"], ["dotted", "Punteada", "grip-horizontal"]]) },
+    ends: { icon: "move-up-right", label: "Extremos", ready: true, menu: choiceRows("draw.ends", [["none", "Sin flecha", "slash"], ["end", "Flecha", "move-up-right"], ["both", "Flechas en ambos extremos", "move-diagonal"]]) },
+    curved: { toggle: "draw.curved", icon: "spline", label: "Curva", ready: true },
+    fill: { icon: "paint-bucket", label: "Relleno", ready: true, menu: choiceRows("draw.fill", [["none", "Sin relleno", "square"], ["soft", "Suave", "square-dashed"], ["solid", "Sólido", "square-stack"]]) },
+    font: { icon: "type", label: "Fuente", ready: true, menu: choiceRows("draw.font", [["medieval", "Medieval", "type"], ["scifi", "Ciencia ficción", "type"], ["mono", "Monoespaciada", "type"]]) },
+    look: { icon: "type-outline", label: "Aspecto", ready: true, menu: choiceRows("draw.look", [["outline", "Contorno", "type-outline"], ["plate", "Placa", "captions"], ["plain", "Simple", "type"]]) },
+    icon: { icon: "stamp", label: "Símbolo", ready: true, menuFrom: "draw.icon" },
+    cellsLayer: { toggle: "draw.cellsLayer", icon: "layers-2", label: "Bajo los tokens", tip: "Dibujado en el suelo: bajo la cuadrícula y los tokens", ready: true },
+    cellsFill: { toggle: "draw.cellsFill", icon: "grid-2x2-plus", label: "Rellenar", ready: true },
+    cellsUnfill: { toggle: "draw.cellsUnfill", icon: "grid-2x2-x", label: "Vaciar", tip: "Vacía casillas de cualquier color", ready: true },
+    eraseWhole: { toggle: "draw.eraseWhole", icon: "shapes", label: "Dibujos enteros", tip: "Quita cada dibujo que toca", ready: true },
+    clear: { icon: "trash-2", label: "Borrar", ready: true, menu: choiceRows("draw.clear", [["above", "Dibujos sobre los tokens", "trash-2"], ["level", "Todo en este mapa", "trash-2"]]) },
   };
   const COMMON_DRAW = ["color", "size", "players", "layer"];
   const drawBar = (...groups) => groups.map((ids) => ({ actions: ids.map((id) => ({ id: `draw.${id}`, ...DRAW_TOOLS[id] })) }));
@@ -148,18 +162,19 @@
         label: "Lápiz",
         key: "B",
         face: "drawMode",
+        ready: true,
         modes: {
           label: "Modos de dibujo",
           pick: "drawMode",
           choices: [
-            { value: "pen", icon: "pencil", label: "Lápiz" },
-            { value: "line", icon: "slash", label: "Línea", tip: "Arrastrá para una línea, o haz clic punto a punto" },
-            { value: "rectangle", icon: "square", label: "Rectángulo" },
-            { value: "ellipse", icon: "circle", label: "Elipse" },
-            { value: "text", icon: "type", label: "Texto", tip: "Hacé clic y escribe, o arrastrá para fijar un ancho" },
-            { value: "stamp", icon: "stamp", label: "Sello" },
-            { value: "cells", icon: "paint-bucket", label: "Casillas", tip: "Arrastrá para colorear las casillas de la cuadrícula" },
-            { value: "eraser", icon: "eraser", label: "Borrador" },
+            { value: "pen", icon: "pencil", label: "Lápiz", ready: true },
+            { value: "line", icon: "slash", label: "Línea", tip: "Arrastrá para una línea, o hacé clic punto a punto", ready: true },
+            { value: "rectangle", icon: "square", label: "Rectángulo", ready: true },
+            { value: "ellipse", icon: "circle", label: "Elipse", ready: true },
+            { value: "text", icon: "type", label: "Texto", tip: "Hacé clic y escribí, o arrastrá para fijar un ancho", ready: true },
+            { value: "stamp", icon: "stamp", label: "Sello", ready: true },
+            { value: "cells", icon: "paint-bucket", label: "Casillas", tip: "Arrastrá para colorear las casillas de la cuadrícula", ready: true },
+            { value: "eraser", icon: "eraser", label: "Borrador", ready: true },
           ],
         },
         bars: {

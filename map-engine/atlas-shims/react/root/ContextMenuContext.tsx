@@ -12,6 +12,8 @@ export interface ContextMenuItem {
   label: string;
   /** El nombre de un ícono de Lucide. */
   icon?: string;
+  /** Un color que se muestra como un punto antes del texto (en Atlas, `leading`). */
+  swatch?: string;
   /** Borra algo: se muestra distinta. */
   destructive?: boolean;
   /** Es la opción que está en uso. */
@@ -24,7 +26,11 @@ export interface ContextMenuItem {
   detail?: string;
   /** Un valor con su − y su + después del texto; las teclas + y - también lo cambian. */
   stepper?: MenuStepper;
-  onClick: () => void;
+  /** Qué hace elegirla, en una o dos oraciones. */
+  description?: string;
+  /** En Atlas, un elemento de React antes del texto: acá no hay (el punto de color es `swatch`). */
+  leading?: never;
+  onClick: () => unknown;
 }
 
 /** Un valor que sube y baja de a pasos en una fila del menú (`MenuStepper` de Atlas). */
@@ -47,8 +53,14 @@ export interface ContextMenuSubmenu {
   subscribe?: (onChange: () => void) => () => void;
 }
 
+/** Una fila que no es una opción (en Atlas, una hecha con React): acá, solo la línea entre dos grupos. */
+export interface ContextMenuCustom {
+  type: 'custom';
+  separator: true;
+}
+
 /** Una entrada de un menú de Atlas: lo que usan las piezas que se traen (de `AtlasContextMenu`). */
-export type ContextMenuEntry = ContextMenuItem | ContextMenuSubmenu;
+export type ContextMenuEntry = ContextMenuItem | ContextMenuSubmenu | ContextMenuCustom;
 
 export interface GlobalContextMenuOptions {
   /** Se llama cuando el menú se cierra, como sea que se cierre. */

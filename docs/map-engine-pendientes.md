@@ -25,6 +25,24 @@ atarlo. Se va sumando a medida que se trae cada parte de Atlas. Cuando algo se a
 | **Probar que el aura se va al borrar su token**, y cómo la ve un jugador. | El store la saca con el token (`removeToken`), y en la tabla `map_measures.token_id` borra en cascada. |
 | **Mediciones de la regla que quedan en el mapa.** Hoy solo se guardan auras. | La tabla `map_measures` guarda cualquier `KeptMeasure` de Atlas, no solo auras (`sql/map_measures.sql`), y `sceneDb.ts` ya las lee, las guarda y las recibe en vivo. Falta que la herramienta de medir las conserve: en `engine/Measuring.ts`, `full: () => undefined` con el comentario "Todavía no se conservan mediciones". |
 
+## Lápiz (dibujos y textos)
+
+La tabla `map_annotations` está aplicada (`sql/map_annotations.sql`). Probado como narrador: lápiz,
+línea con flecha, rectángulo, elipse, texto, sello, casillas, goma, elegir, mover, menú, color,
+suprimir, deshacer y volver a abrir la escena.
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **Las fuentes de los textos** (Medieval, Ciencia ficción, Monoespaciada) no están: el texto sale con la letra del equipo. | El texto ya guarda la fuente de Atlas (`Atlas Fantaisie Artistique`, `Atlas Oxanium`, `Atlas Courier Prime`). Faltan los `@font-face` de `styles/main.scss` de Atlas y sus `.ttf` (`src/app/assets/fonts/`): `scripts/lift_atlas.py` hoy no copia archivos que no sean código o estilos. |
+| **Lo dibujado casi no se ve en la parte oscura del mapa**, tampoco para el narrador. | Está como en Atlas: debajo de la iluminación, que lo ilumina como al piso (`MAP_LAYER_Z.annotations`, `Drawing.place`). Es lo mismo que pasa con la línea del arrastre. A decidir junto con esa. |
+| **Sin probar: cómo lo ve un jugador**, y que un dibujo llegue en vivo a otra pantalla. | Los jugadores leen la tabla y reciben los avisos (`sceneDb.ts`); lo oculto (`hidden`) no se les dibuja (`audience.showsPlayers` en `Drawing.ts`). Ojo: lo oculto igual les llega, solo no se dibuja; si importa, el permiso de lectura de `map_annotations` tiene que mirar `data->>'hidden'`. |
+| **Los jugadores no dibujan.** | Los permisos de escritura son del narrador, y `Drawing.works()` pide `canEdit`. |
+| **Copiar y pegar dibujos con el teclado**, y duplicar dibujos y tokens juntos. | `insertMapObjects` y `duplicateMapObjects` de `atlasStore.ts` ya copian dibujos y textos (el menú "Duplicar" los usa); los tokens quedan afuera, y Ctrl+C / Ctrl+V siguen siendo solo de tokens (`TokenClipboard.ts`). |
+| **Arrastrar tokens y dibujos elegidos juntos tomándolos de un dibujo.** | Tomándolos de un token ya van juntos (`dragAlong` en `Drawing.onPress`). Al revés falta pasarle `dragTokens` a `AnnotationsRenderer`. |
+| **Una manija de un dibujo que cae sobre un token.** | El token toma el clic antes (`Drawing.onPress` mira las manijas primero, pero el arrastre del token también arranca). Sin probar. |
+| **Filas del menú lado a lado.** En Atlas "Agrupar / Desagrupar" y "Traer al frente / Enviar al fondo" van de a dos por fila. | Acá cada una es una fila (`atlas-shims/selection/selectionMenu.tsx`): el menú de la pantalla no dibuja filas partidas. |
+| **Sin probar:** agrupar, bloquear, girar y cambiar de tamaño por las manijas, la línea punto a punto, el relleno, y "Borrar → Todo en este mapa". | Es todo código de Atlas sin tocar (`AnnotationsRenderer`); faltó la prueba. |
+
 ## Tokens
 
 | Falta | Cómo quedó listo |

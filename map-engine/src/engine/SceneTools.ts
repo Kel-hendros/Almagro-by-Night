@@ -1,3 +1,4 @@
+import { takenByDrawing, type Drawing } from './Drawing';
 import { MouseDrag } from '../atlas/pixi/input/MouseDrag';
 import type { Application, Container, FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
@@ -52,7 +53,7 @@ export interface FogChoice {
   brushSize: number;
 }
 
-export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'zone' | 'fog' | 'memory' | 'measure';
+export type SceneTool = 'move' | 'wall' | 'room' | 'light' | 'zone' | 'fog' | 'memory' | 'measure' | 'draw';
 
 export interface SceneToolsDeps {
   app: Application;
@@ -82,12 +83,15 @@ export interface SceneToolsDeps {
   /** Duplica esos tokens, o los copia, con todo lo elegido con ellos. */
   duplicateTokens(ids: string[]): void;
   copyTokens(ids: string[]): void;
+  /** Los dibujos y textos del mapa: toman el puntero ellos mismos, y acá se les pregunta por su cursor y su menú. */
+  drawing: Pick<Drawing, 'cursorAt' | 'leave' | 'menuAt' | 'openMenu' | 'handleEscape' | 'busy'>;
   /** Aplica un trazo a lo explorado. Devuelve si cambió algo. */
   editExplored(edit: ExploredEdit): boolean;
   requestRender(): void;
 }
 
 interface Point { x: number; y: number }
+
 
 /** El puntero cayó sobre un token. */
 function onToken(event: FederatedPointerEvent): boolean {
@@ -248,7 +252,7 @@ export class SceneTools {
     else if (tool === 'room') atlas.setLightingTool({ mode: 'rooms' });
     else if (tool === 'zone') atlas.setLightingTool({ mode: 'light-zone' });
     else if (tool === 'memory') atlas.setLightingTool({ mode: 'explored-memory' });
-    atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'move' ? 'move' : 'wall');
+    atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'draw' ? 'draw' : tool === 'move' ? 'move' : 'wall');
     this.deps.setMeasuring(tool === 'measure');
     const editing = tool !== 'move';
     this.applyPan();
@@ -324,7 +328,7 @@ export class SceneTools {
       this.lights.cancel();
       return true;
     }
-    if (this.rooms.handleEscape() || this.memory.handleEscape() || this.zones.handleEscape() || this.deps.cancelMeasuring()) return true;
+    if (this.rooms.handleEscape() || this.memory.handleEscape() || this.zones.handleEscape() || this.deps.cancelMeasuring() || this.deps.drawing.handleEscape()) return true;
     if (this.editor.handleEscape()) return true;
     const { store } = this.deps.atlas;
     if (store.getState().lightPopover === null) return false;
@@ -454,6 +458,9 @@ export class SceneTools {
     if (doorId) return (up) => showDoorMenu(store, doorId, up.clientX, up.clientY);
     const token = this.current === 'move' ? this.tokenMenuAt(at) : null;
     if (token) return token;
+    // Lo dibujado, con Mover y con el lápiz (`MAP_POINTER_ROWS` de Atlas: después de los tokens).
+    const { drawing } = this.deps;
+    if ((this.current === 'move' || this.current === 'draw') && drawing.menuAt(at)) return (up) => void drawing.openMenu(at, up);
     const fog = this.fog.menuPointer();
     if ((this.current !== 'move' && this.current !== 'fog') || !fog.menuAt(at.x, at.y)) return null;
     return (up) => fog.openMenu(at.x, at.y, up.clientX, up.clientY);
@@ -527,8 +534,8 @@ export class SceneTools {
   }
 
   private readonly onDown = (event: FederatedPointerEvent): void => {
-    // La regla y la niebla escuchan el puntero ellas mismas, como en Atlas.
-    if (event.button !== 0 || this.current === 'measure' || this.current === 'fog' || !this.deps.canEdit()) return;
+    // La regla, la niebla y el lápiz escuchan el puntero ellos mismos, como en Atlas; y un clic que tomó algo dibujado ya no es de nadie más.
+    if (event.button !== 0 || this.current === 'measure' || this.current === 'fog' || this.current === 'draw' || !this.deps.canEdit() || takenByDrawing(event)) return;
     const point = this.world(event);
     if (this.current === 'memory') {
       this.memory.pointerDown(point);
@@ -582,6 +589,11 @@ export class SceneTools {
       return;
     }
     const { canvas } = this.deps.app;
+    if (this.current === 'draw') {
+      // Sobre una manija o algo dibujado, su cursor; si no, el del lápiz.
+      canvas.style.cursor = this.deps.drawing.cursorAt(point, event.altKey) ?? 'crosshair';
+      return;
+    }
     if (this.current === 'zone') {
       this.zones.pointerMove(point, event);
       canvas.style.cursor = this.zones.cursorAt(point);
@@ -596,8 +608,11 @@ export class SceneTools {
       return;
     }
     if (this.current === 'move') {
-      const over = this.lights.cursorAt(point) ?? (this.doors.hitTest(point.x, point.y) ? 'pointer' : null);
-      canvas.style.cursor = over ?? '';
+      const mark = this.lights.cursorAt(point) ?? (this.doors.hitTest(point.x, point.y) ? 'pointer' : null);
+      if (mark) this.deps.drawing.leave();
+      // Mientras se mueve o se cambia algo dibujado, el cursor es el de ese gesto.
+      const over = mark ?? this.deps.drawing.cursorAt(point, event.altKey);
+      if (over !== null || !this.deps.drawing.busy) canvas.style.cursor = over ?? '';
       return;
     }
     this.editor.pointerMove(point, event.altKey);
@@ -606,7 +621,7 @@ export class SceneTools {
   };
 
   private readonly onUp = (): void => {
-    if (this.current === 'measure' || this.current === 'fog') return;
+    if (this.current === 'measure' || this.current === 'fog' || this.current === 'draw') return;
     if (this.current === 'memory') {
       this.memory.pointerUp();
       return;
@@ -633,6 +648,7 @@ export class SceneTools {
   private readonly onLeave = (): void => {
     this.memory.pointerLeft();
     this.rooms.pointerLeft();
+    this.deps.drawing.leave();
     this.lights.clearHover();
   };
 

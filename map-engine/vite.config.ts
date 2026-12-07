@@ -17,6 +17,8 @@ export default defineConfig({
       { find: /^obsidian$/, replacement: decodeURIComponent(new URL('./atlas-modules/obsidian.ts', import.meta.url).pathname) },
     ],
   },
+  // Al compilar como biblioteca Vite no reemplaza esto, y en el navegador no existe `process` (lo lee immer).
+  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   server: { port: 5173, strictPort: true },
   build: {
     target: 'es2022',

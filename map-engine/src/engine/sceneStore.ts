@@ -7,8 +7,9 @@ import type { SceneWeather } from '../atlas/lighting/sceneWeather';
 import type { LightEmission, LightZone, TokenVision } from '../atlas/types/lightingTypes';
 import { aurasOf } from '../atlas/measure/auraUpkeep';
 import type { KeptMeasure } from '../atlas/measure/measureTypes';
+import type { DrawingStroke, TextElement } from '../atlas/types';
 
-export type { FogOperation, FogOperationInput, KeptMeasure, LightEmission, LightZone, TokenVision };
+export type { DrawingStroke, FogOperation, FogOperationInput, KeptMeasure, LightEmission, LightZone, TextElement, TokenVision };
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
@@ -165,6 +166,13 @@ export interface SceneState {
    * hicieron. Hoy, las auras de los tokens: un círculo que sigue a su token.
    */
   measures: Record<string, KeptMeasure>;
+  /**
+   * Lo que se dibuja con el lápiz (`DrawingStroke` de Atlas, tal cual): trazos, líneas, formas,
+   * sellos y celdas pintadas. Su lugar entre ellos y los textos lo dice su `order`.
+   */
+  drawings: Record<string, DrawingStroke>;
+  /** Los textos escritos sobre el mapa (`TextElement` de Atlas, tal cual). */
+  texts: Record<string, TextElement>;
   /** El clima de la escena (`SceneWeather` de Atlas), o null si no hay. Se guarda con la escena y no se deshace. */
   weather: SceneWeather | null;
   /**
@@ -184,7 +192,7 @@ export interface SceneState {
   isMapLoading: boolean;
   setExploredMask(mask: string | null, level?: string | null): void;
   setExploredEdits(count: number): void;
-  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lightZones?: LightZone[]; measures?: KeptMeasure[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
+  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lightZones?: LightZone[]; measures?: KeptMeasure[]; drawings?: DrawingStroke[]; texts?: TextElement[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
   setGrid(grid: SceneGrid): void;
   setLighting(lighting: SceneLight): void;
   setWeather(weather: SceneWeather | null): void;
@@ -198,6 +206,12 @@ export interface SceneState {
   removeLightZone(id: string): void;
   putMeasure(measure: KeptMeasure): void;
   removeMeasure(id: string): void;
+  /** Los dibujos y textos como quedan después de un cambio de Atlas, de una vez (un paso de deshacer). */
+  setAnnotations(drawings: Record<string, DrawingStroke>, texts: Record<string, TextElement>): void;
+  putDrawing(drawing: DrawingStroke): void;
+  removeDrawing(id: string): void;
+  putText(text: TextElement): void;
+  removeText(id: string): void;
   /** Suma trazos de niebla, después de todos los que hay. */
   addFog(strokes: readonly FogOperationInput[]): void;
   /** Tapa `rect` entero (el mapa). */
@@ -226,10 +240,10 @@ function without<T>(items: Record<string, T>, id: string): Record<string, T> {
 
 /**
  * Lo que deshacer y rehacer recuerdan, entrada por entrada (`UndoDepths` de Atlas): los muros, las
- * luces, las zonas de luz y la niebla. Un paso solo toca lo que él cambió, así lo que otro
+ * luces, las zonas de luz, la niebla, y los dibujos y textos. Un paso solo toca lo que él cambió, así lo que otro
  * narrador hizo mientras tanto queda.
  */
-const UNDO_DEPTHS = { walls: 1, lights: 1, lightZones: 1, fog: 1, exploredEdits: 0 } as const;
+const UNDO_DEPTHS = { walls: 1, lights: 1, lightZones: 1, fog: 1, drawings: 1, texts: 1, exploredEdits: 0 } as const;
 
 /** Un momento posterior al de todos los trazos de niebla, también los de un reloj adelantado (`timeAfterAll` de Atlas). */
 export function timeAfterAll(fog: Record<string, FogOperation>): number {
@@ -259,6 +273,8 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     lights: {},
     lightZones: {},
     measures: {},
+    drawings: {},
+    texts: {},
     lighting: { enabled: false, ambient: 0.1 },
     weather: null,
     fog: {},
@@ -278,6 +294,8 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       lights: scene.lights ? byId(scene.lights) : state.lights,
       lightZones: scene.lightZones ? byId(scene.lightZones) : state.lightZones,
       measures: scene.measures ? byId(scene.measures) : state.measures,
+      drawings: scene.drawings ? byId(scene.drawings) : state.drawings,
+      texts: scene.texts ? byId(scene.texts) : state.texts,
       lighting: scene.lighting ?? state.lighting,
       weather: scene.weather !== undefined ? scene.weather : state.weather,
       fog: scene.fog ? byId(scene.fog) : state.fog,
@@ -296,6 +314,11 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     removeLightZone: (id) => set((state) => ({ lightZones: without(state.lightZones, id) })),
     putMeasure: (measure) => set((state) => ({ measures: { ...state.measures, [measure.id]: measure } })),
     removeMeasure: (id) => set((state) => ({ measures: without(state.measures, id) })),
+    setAnnotations: (drawings, texts) => set((state) => (state.drawings === drawings && state.texts === texts ? state : { drawings, texts })),
+    putDrawing: (drawing) => set((state) => ({ drawings: { ...state.drawings, [drawing.id]: drawing } })),
+    removeDrawing: (id) => set((state) => ({ drawings: without(state.drawings, id) })),
+    putText: (text) => set((state) => ({ texts: { ...state.texts, [text.id]: text } })),
+    removeText: (id) => set((state) => ({ texts: without(state.texts, id) })),
     addFog: (strokes) => set((state) => (strokes.length ? { fog: appended(state.fog, strokes) } : state)),
     coverAllFog: ({ x, y, width, height }) => set((state) => {
       // Como en Atlas: lo destapado que estaba marcado como zona deja de estarlo, y un rectángulo tapa todo.

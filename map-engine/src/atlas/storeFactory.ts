@@ -19,6 +19,9 @@ import type { ViewState } from './types/viewState';
 import type { WallInput } from './types/wallTypes';
 import type { TokenPlace } from './stores/tokenStacking';
 import type { ArtFloors } from './levels/levelSurfaces';
+import type { AnnotationsSlice } from './stores/annotationsSlice';
+import type { DrawToolChoices } from './annotations/annotationTypes';
+import type { MapObjectContent } from './clipboard/mapObjectContent';
 
 /** Lo que nuestro motor le muestra a las piezas de Atlas de su estado (`engine/atlasStore.ts` lo arma). */
 type ShownState = Pick<
@@ -33,6 +36,12 @@ type ShownState = Pick<
   | 'selectedIds' | 'selectionMode' | 'isDragging' | 'selectMore' | 'heldTokens'
   // Los pisos de la escena: acá hay uno solo, y nunca se dice
   | 'levels'
+  // El lápiz: con qué modo, color y tamaño dibuja
+  | 'drawTool'
+  // Lo que en Atlas se abre encima del mapa y corta un dibujo en curso (su pantalla del narrador, su buscador): acá nunca hay
+  | 'isDMScreenOpen' | 'isCommandPaletteOpen' | 'isAssetManagerOpen'
+  // El panel de una escalera entre pisos: acá nunca hay
+  | 'levelLinkPopover'
 >
   // El piso que se mira: acá hay uno solo, y nunca se dice cuál
   & Pick<LevelView, 'viewedLevel'>
@@ -63,12 +72,19 @@ interface ShownActions {
   setTokenPositions(positions: Array<{ id: string; x: number; y: number }>): void;
   dropTokens(positions: readonly TokenPlace[], art?: ArtFloors): void;
   countTurnMove(tokenIds: readonly string[], distance: number): void;
+  /** Lo que eligió el lápiz (`uiSlice` de Atlas). */
+  setDrawTool(changes: Partial<DrawToolChoices>): void;
+  /** Suma copias a la escena, las deja elegidas y devuelve sus ids (`mapObjectsSlice` de Atlas). Acá, las de dibujos y textos. */
+  insertMapObjects(content: MapObjectContent): string[];
+  /** Copia esos objetos una celda más allá (`mapObjectsSlice` de Atlas). Acá, los dibujos y textos. */
+  duplicateMapObjects(ids: string[]): string[];
 }
 
 /** Las acciones de Atlas sobre la niebla (`FogSlice`) que nuestro motor sabe hacer. */
 type ShownFogActions = Pick<FogSlice, 'addFogOperation' | 'addFogOperations' | 'revealFogGround' | 'hideFogArea' | 'forgetFogArea'>;
 
-export type ViewAtlasState = ShownState & ShownActions & ShownFogActions;
+// Los dibujos y textos se escriben con las acciones de Atlas, todas (`createAnnotationsActions`).
+export type ViewAtlasState = ShownState & ShownActions & ShownFogActions & AnnotationsSlice;
 
 /**
  * El estado como lo leen las piezas de Atlas: leerlo, seguir sus cambios (enteros o de una parte),

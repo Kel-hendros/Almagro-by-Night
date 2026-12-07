@@ -1,3 +1,4 @@
+import { produce } from 'immer';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { fogAreaList, isFogArea, lassoOutline, MAX_FOG_AREAS } from '../atlas/fog/fogAreas';
@@ -27,6 +28,16 @@ import { timeAfterAll, visionOf, type MapLight, type SceneGrid, type SceneState,
 import { fromSegment, segmentsOf } from './wallSegments';
 import { sceneMovement, speedTokenOf } from './Movement';
 import type { TokenMovement } from '../atlas/pixi/token-renderer/tokenMovement';
+import { placedAnnotationCopies } from '../atlas/annotations/annotationCopies';
+import { annotationRoom } from '../atlas/annotations/annotationList';
+import { isLocked } from '../atlas/annotations/annotationLock';
+import { orderOnTop } from '../atlas/annotations/annotationStack';
+import { DEFAULT_DRAW_TOOL, type DrawToolChoices } from '../atlas/annotations/annotationTypes';
+import { collectMapObjects, type MapObjectContent } from '../atlas/clipboard/mapObjectContent';
+import { duplicateStep, placeMapObjects } from '../atlas/clipboard/mapObjectPlacement';
+import { createAnnotationsActions } from '../atlas/stores/annotationsSlice';
+import type { AnnotationsDraft } from '../atlas/stores/annotationWrites';
+import { newId } from '../atlas/utils/ids';
 
 /** Cuánto mide una celda del mapa: 1,5 metros. */
 export const METERS_PER_CELL = 1.5;
@@ -132,7 +143,7 @@ export function lightSourcesOf(lights: SceneState['lights']): Record<string, Lig
 }
 
 /** Lo que Atlas tiene en una escena y nosotros no le damos (todavía): vacío, siempre el mismo. */
-const NONE = { pins: {}, texts: {}, drawings: {}, audios: {} } as const;
+const NONE = { pins: {}, audios: {} } as const;
 
 const tokenRecords = new WeakMap<SceneState['tokens'], Record<string, TokenEntity>>();
 
@@ -165,11 +176,12 @@ function objectsOf(state: SceneState, before?: AtlasObjects): AtlasObjects {
   const lights = lightSourcesOf(state.lights);
   const tokens = tokensOf(state.tokens);
   // La niebla de la escena ya son las operaciones de Atlas, tal cual.
-  // Las zonas de luz también son las de Atlas, tal cual.
-  const { fog, lightZones } = state;
+  // Las zonas de luz también son las de Atlas, tal cual. Y los dibujos y textos.
+  const { fog, lightZones, drawings, texts } = state;
   return before && before.walls === walls && before.lights === lights && before.fog === fog && before.tokens === tokens && before.lightZones === lightZones
+    && before.drawings === drawings && before.texts === texts
     ? before
-    : { ...NONE, tokens, walls, lights, lightZones, fog };
+    : { ...NONE, tokens, walls, lights, lightZones, fog, drawings, texts };
 }
 
 /** `changes` sobre `object`, como escribe Atlas (`patchObjectIn`): un campo dado como `undefined` se quita. */
@@ -187,7 +199,7 @@ function patched<T extends object>(object: T, changes: object): T {
  * traen enteras (sus "directores", que piden `ViewAtlasStore`). Qué partes tiene lo dice
  * `atlas-shims/storeFactory.ts`; acá se arma cada una desde lo nuestro y se mantiene al día.
  *
- * - Lo que es de la escena (muros, luces, niebla, cuadrícula, iluminación) sale de nuestro estado,
+ * - Lo que es de la escena (muros, luces, niebla, dibujos y textos, cuadrícula, iluminación) sale de nuestro estado,
  *   que es el que se guarda y se comparte. Las acciones de Atlas sobre eso (`addObject`,
  *   `patchObject`, `removeObjects`, `editWalls`, `toggleDoor`, las de la niebla) escriben en
  *   nuestro estado, y la vista lo sigue.
@@ -206,6 +218,8 @@ export interface AtlasStore {
   setRoomTool(changes: Partial<RoomToolOptions>): void;
   /** Un interruptor de las herramientas (el ajuste que en el teclado es una tecla): en Atlas, `setToolSwitch`. */
   setToolSwitch(id: ToolSwitchId, on: boolean): void;
+  /** Con qué modo, color y tamaño dibuja el lápiz: en Atlas, `setDrawTool`. */
+  setDrawTool(changes: Partial<DrawToolChoices>): void;
   /** Qué hace el modo de zonas exploradas: en Atlas, `setExploredBrush`. */
   setExploredBrush(changes: Partial<ExploredBrushOptions>): void;
   /** Cómo se miden las distancias de la escena: en metros. */
@@ -246,11 +260,46 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
   const unhost = setNoticeHost((message) => host.notice(message));
   const unhostMenus = setContextMenuHost((entries, position, options) => {
     const notKept = new Set(NOT_KEPT.map((key) => t(key)));
-    const kept = entries.filter((entry) => !notKept.has(entry.label));
+    const kept = entries.filter((entry) => entry.type === 'custom' || !notKept.has(entry.label));
     return kept.length > 0 && host.menu(kept, position, () => options?.onClose?.());
   });
   const wallOf = (id: string): WallSegment | undefined => store.getState().objects.walls[id];
   const lightOf = (id: string): LightSource | undefined => store.getState().objects.lights[id];
+
+  /**
+   * Un cambio de Atlas a los dibujos y textos (sus acciones escriben sobre un borrador, con immer):
+   * lo que queda va a la escena de una vez, así es un solo paso de deshacer y lo que no cambió sigue
+   * siendo el mismo objeto (solo eso se guarda y se vuelve a dibujar).
+   */
+  const annotate = (write: (draft: AnnotationsDraft) => void): void => {
+    const state = store.getState();
+    const before = { objects: { drawings: state.objects.drawings, texts: state.objects.texts }, selectedIds: state.selectedIds };
+    const after = produce(before, write);
+    if (after === before) return;
+    scene.getState().setAnnotations(after.objects.drawings, after.objects.texts);
+    if (after.selectedIds !== before.selectedIds) store.setState({ selectedIds: after.selectedIds });
+  };
+  /** Suma copias de dibujos y textos como `insertMapObjects` de Atlas: hasta donde la escena tiene lugar, arriba de todo, y quedan elegidas. */
+  const insertCopies = (copied: MapObjectContent): string[] => {
+    const state = store.getState();
+    const room = annotationRoom(state.objects);
+    const copies = placedAnnotationCopies(copied.drawings.slice(0, Math.max(0, room.drawings)), copied.texts.slice(0, Math.max(0, room.texts)), orderOnTop(state));
+    const ids: string[] = [];
+    annotate((draft) => {
+      for (const drawing of copies.drawings) {
+        const id = newId('drawing');
+        draft.objects.drawings[id] = { ...drawing, id, timestamp: Date.now() };
+        ids.push(id);
+      }
+      for (const text of copies.texts) {
+        const id = newId('text');
+        draft.objects.texts[id] = { ...text, id };
+        ids.push(id);
+      }
+      if (ids.length > 0) draft.selectedIds = ids;
+    });
+    return ids;
+  };
 
   const store: ViewAtlasStore = createStore<ViewAtlasState>()(subscribeWithSelector((set, get) => ({
     objects: objectsOf(scene.getState()),
@@ -266,6 +315,12 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     isGMView: true,
     isPlayerView: false,
     activeTool: 'move',
+    drawTool: DEFAULT_DRAW_TOOL,
+    // Lo que en Atlas se abre encima del mapa: acá nunca hay.
+    isDMScreenOpen: false,
+    isCommandPaletteOpen: false,
+    isAssetManagerOpen: false,
+    levelLinkPopover: null,
     fogTool: DEFAULT_FOG_TOOL,
     lightingTool: DEFAULT_LIGHTING_TOOL,
     roomTool: DEFAULT_ROOM_TOOL,
@@ -307,8 +362,21 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       for (const id of ids) if (state.lightZones[id]) scene.getState().removeLightZone(id);
       const tokens = ids.filter((id) => state.tokens[id]);
       if (tokens.length > 0) host.removeTokens(tokens);
+      // Un dibujo o un texto trabado se queda, como en Atlas (`removeObjectsIn`).
+      const drawn = ids.filter((id) => {
+        const annotation = state.drawings[id] ?? state.texts[id];
+        return annotation !== undefined && !isLocked(annotation);
+      });
+      if (drawn.length > 0) {
+        annotate((draft) => {
+          for (const id of drawn) {
+            delete draft.objects.drawings[id];
+            delete draft.objects.texts[id];
+          }
+        });
+      }
       // Lo que se sacó deja de estar elegido, como en Atlas.
-      const gone = new Set(ids);
+      const gone = new Set(ids.filter((id) => !state.drawings[id] && !state.texts[id] ? true : drawn.includes(id)));
       if (get().selectedIds.some((id) => gone.has(id))) set({ selectedIds: get().selectedIds.filter((id) => !gone.has(id)) });
     },
     editWalls: (remove, add) => {
@@ -385,6 +453,16 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       if (Object.keys(get().heldTokens).length > 0) set({ heldTokens: {} });
     },
     countTurnMove: () => undefined,
+    setDrawTool: (changes) => set((state) => ({ drawTool: { ...state.drawTool, ...changes } })),
+    // Las acciones de Atlas sobre dibujos y textos, tal cual.
+    ...createAnnotationsActions(annotate, () => get()),
+    insertMapObjects: insertCopies,
+    duplicateMapObjects: (ids) => {
+      const state = get();
+      const content = collectMapObjects(state.objects, ids, state);
+      // Los tokens se copian por otro lado (`TokenClipboard`): acá, solo los dibujos y textos.
+      return insertCopies(placeMapObjects({ ...content, tokens: [] }, duplicateStep(state.grid), state.grid, state.objects));
+    },
   })));
   // Los gestos de Atlas abren y cierran sus pasos de deshacer en el historial de la escena.
   store.temporal = (scene as SceneStore & { temporal?: StoreApi<HistoryState> }).temporal!;
@@ -397,7 +475,8 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     const lightPopover = shown.lightPopover !== null && !objects.lights[shown.lightPopover] ? null : shown.lightPopover;
     const lightZonePopover = shown.lightZonePopover !== null && !objects.lightZones?.[shown.lightZonePopover] ? null : shown.lightZonePopover;
     // Lo elegido que ya no está en la escena (otro lo borró) deja de estar elegido.
-    const selectedIds = shown.selectedIds.every((id) => objects.tokens[id]) ? shown.selectedIds : shown.selectedIds.filter((id) => objects.tokens[id]);
+    const there = (id: string): boolean => !!(objects.tokens[id] ?? objects.drawings[id] ?? objects.texts[id]);
+    const selectedIds = shown.selectedIds.every(there) ? shown.selectedIds : shown.selectedIds.filter(there);
     if (objects === shown.objects && grid === shown.grid && state.lighting === shown.lighting && lightPopover === shown.lightPopover && lightZonePopover === shown.lightZonePopover && selectedIds === shown.selectedIds) return;
     store.setState({ objects, grid, lighting: state.lighting, lightPopover, lightZonePopover, selectedIds });
   });
@@ -418,6 +497,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       if (store.getState().toolSwitches[id] !== on) store.setState((state) => ({ toolSwitches: { ...state.toolSwitches, [id]: on } }));
     },
     setExploredBrush: (changes) => store.setState((state) => ({ exploredBrush: { ...state.exploredBrush, ...changes } })),
+    setDrawTool: (changes) => store.getState().setDrawTool(changes),
     measurement,
     movement: moving.movement,
     lightPresets: () => {

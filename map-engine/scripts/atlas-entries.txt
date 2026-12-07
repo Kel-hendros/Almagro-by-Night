@@ -113,3 +113,7 @@ pixi/measure/measureNotices.ts
 pixi/token-renderer/DragRuler.ts
 pixi/token-renderer/DragRulerView.ts
 creatures/statblockSpeeds.ts
+
+# Lápiz: los dibujos y textos del mapa, la herramienta que los hace y la selección que los cambia
+pixi/annotations/AnnotationsRenderer.ts
+stores/annotationsSlice.ts
