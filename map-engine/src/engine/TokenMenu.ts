@@ -1,7 +1,9 @@
-import type { MeasurementSettings } from '../atlas/grid/measurementFormat';
+import { formatDistance, type MeasurementSettings } from '../atlas/grid/measurementFormat';
 import { t } from '../atlas/i18n';
 import { emissionOf, lightPresetOf } from '../atlas/lighting/lightPresetChoice';
 import { lightPresetName } from '../atlas/lighting/lightPresetNames';
+import { auraCells, auraDirection, auraPoints, steppedAura } from '../atlas/measure/auraArea';
+import type { KeptAura } from '../atlas/measure/measureTypes';
 import { countsHeight, heightField, MAX_TOKEN_HEIGHT, signedHeight, steppedHeight, tokenHeight } from '../atlas/measure/tokenHeight';
 import { TOKEN_SIZE_OPTIONS } from '../atlas/pixi/token-renderer/tokenSizeOptions';
 import type { MenuStepper } from '../atlas/react/root/ContextMenuContext';
@@ -31,12 +33,18 @@ export interface TokenMenuActions {
   changeEach(changes: (token: MapToken) => TokenChanges): void;
   /** Los tokens del menú, como están ahora. */
   targets(): MapToken[];
-  /** Avisa cuando cambia algún token de la escena; devuelve cómo dejar de avisar. */
+  /** Avisa cuando cambia algún token de la escena, o un aura; devuelve cómo dejar de avisar. */
   follow(onChange: () => void): () => void;
   /** Cómo mide distancias la escena. */
   measurement(): MeasurementSettings;
   /** Las luces que un token puede llevar: las predefinidas del mapa. */
   lightPresets(): readonly LightPresetDefinition[];
+  /** El aura del token (la primera que tenga), o null. */
+  auraOf(tokenId: string): KeptAura | null;
+  /** Les da a los tokens sus auras: la de cada uno pasa a llegar hasta donde se dice, o se va si es 0. */
+  setAuras(auras: TokenAura[]): void;
+  /** Lado de una celda, en unidades de mundo. */
+  cellSize(): number;
   duplicate(): void;
   copy(): void;
   /** Abre el diálogo "Editar token" del token sobre el que se abrió el menú. */
@@ -72,6 +80,56 @@ function heightStepper(heights: readonly number[], settings: MeasurementSettings
     value: low === high ? signedHeight(low, settings) : `${signedHeight(low, settings)}–${signedHeight(high, settings)}`,
     label: t('token.height'),
     canDecrement: heights.some((height) => height > -MAX_TOKEN_HEIGHT),
+    onDecrement: () => step(-1),
+    onIncrement: () => step(1),
+  };
+}
+
+/** El aura que un token pasa a tener (`TokenAura` de Atlas): hasta dónde llega, en metros (0 es ninguna), y sus dos puntos. */
+export interface TokenAura {
+  tokenId: string;
+  aura: number;
+  points: { x: number; y: number }[];
+}
+
+/**
+ * "Aura" (`tokenAuraSubmenu` de Atlas): − valor + de a una celda, cada token desde la suya, y una
+ * fila que se las saca a todos. El primer paso hacia arriba le da su aura a un token; bajar hasta
+ * nada se la saca. El submenú queda abierto y sigue a los tokens.
+ */
+function auraSubmenu(actions: TokenMenuActions): MapMenuEntry | null {
+  if (!countsHeight(actions.measurement())) return null;
+  const aurasNow = (): number[] => actions.targets().map((token) => actions.auraOf(token.id)?.aura ?? 0);
+  const setAuras = (next: (aura: number) => number): void => {
+    const { unitDistance } = actions.measurement();
+    const grid = { size: actions.cellSize() };
+    actions.setAuras(actions.targets().map((token) => {
+      const known = actions.auraOf(token.id);
+      const aura = next(known?.aura ?? 0);
+      return { tokenId: token.id, aura, points: auraPoints(token, auraCells(aura, unitDistance), grid, known ? auraDirection(known) : undefined) };
+    }));
+  };
+  const children = (): MapMenuEntry[] => {
+    const settings = actions.measurement();
+    const auras = aurasNow();
+    const step = (steps: number): void => setAuras((aura) => steppedAura(aura, steps, settings));
+    return [
+      { type: 'item', label: t('token.aura'), keepOpen: true, onClick: () => undefined, stepper: auraStepper(auras, settings, step) },
+      { type: 'item', label: t('token.noAura'), keepOpen: true, disabled: auras.every((aura) => aura === 0), onClick: () => setAuras(() => 0) },
+    ];
+  };
+  return { type: 'submenu', label: t('token.aura'), icon: 'circle-dot', children, subscribe: actions.follow };
+}
+
+/** Hasta dónde llegan, o entre cuánto y cuánto si difieren ("1,5 m–3 m"). */
+function auraStepper(auras: readonly number[], settings: MeasurementSettings, step: (steps: number) => void): MenuStepper {
+  const low = auras.length > 0 ? Math.min(...auras) : 0;
+  const high = auras.length > 0 ? Math.max(...auras) : 0;
+  const written = (aura: number): string => (aura === 0 && settings.mode === 'abstract' ? '–' : formatDistance(auraCells(aura, settings.unitDistance), settings));
+  return {
+    value: low === high ? written(low) : `${written(low)}–${written(high)}`,
+    label: t('token.aura'),
+    canDecrement: high > 0,
     onDecrement: () => step(-1),
     onIncrement: () => step(1),
   };
@@ -116,6 +174,7 @@ function lightingEntries(token: MapToken, actions: TokenMenuActions): MapMenuEnt
  */
 export function tokenMenuEntries(token: MapToken, actions: TokenMenuActions): MapMenuEntry[] {
   const height = heightSubmenu(actions);
+  const aura = auraSubmenu(actions);
   return [
     {
       type: 'submenu',
@@ -129,6 +188,7 @@ export function tokenMenuEntries(token: MapToken, actions: TokenMenuActions): Ma
       })),
     },
     ...(height ? [height] : []),
+    ...(aura ? [aura] : []),
     {
       type: 'item',
       label: token.hidden ? t('token.show') : t('token.hide'),

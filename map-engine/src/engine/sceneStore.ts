@@ -5,8 +5,10 @@ import { isFogArea } from '../atlas/fog/fogAreas';
 import type { FogOperation, FogOperationInput } from '../atlas/types/fogTypes';
 import type { SceneWeather } from '../atlas/lighting/sceneWeather';
 import type { LightEmission, LightZone, TokenVision } from '../atlas/types/lightingTypes';
+import { aurasOf } from '../atlas/measure/auraUpkeep';
+import type { KeptMeasure } from '../atlas/measure/measureTypes';
 
-export type { FogOperation, FogOperationInput, LightEmission, LightZone, TokenVision };
+export type { FogOperation, FogOperationInput, KeptMeasure, LightEmission, LightZone, TokenVision };
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
@@ -141,6 +143,11 @@ export interface SceneState {
    * esquinas en unidades de mundo. Van en el orden en que se dibujaron.
    */
   lightZones: Record<string, LightZone>;
+  /**
+   * Las mediciones que quedan en el mapa (`KeptMeasure` de Atlas, tal cual), en el orden en que se
+   * hicieron. Hoy, las auras de los tokens: un círculo que sigue a su token.
+   */
+  measures: Record<string, KeptMeasure>;
   /** El clima de la escena (`SceneWeather` de Atlas), o null si no hay. Se guarda con la escena y no se deshace. */
   weather: SceneWeather | null;
   /**
@@ -160,7 +167,7 @@ export interface SceneState {
   isMapLoading: boolean;
   setExploredMask(mask: string | null, level?: string | null): void;
   setExploredEdits(count: number): void;
-  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lightZones?: LightZone[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
+  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lightZones?: LightZone[]; measures?: KeptMeasure[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
   setGrid(grid: SceneGrid): void;
   setLighting(lighting: SceneLight): void;
   setWeather(weather: SceneWeather | null): void;
@@ -172,6 +179,8 @@ export interface SceneState {
   removeLight(id: string): void;
   putLightZone(zone: LightZone): void;
   removeLightZone(id: string): void;
+  putMeasure(measure: KeptMeasure): void;
+  removeMeasure(id: string): void;
   /** Suma trazos de niebla, después de todos los que hay. */
   addFog(strokes: readonly FogOperationInput[]): void;
   /** Tapa `rect` entero (el mapa). */
@@ -232,6 +241,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     walls: {},
     lights: {},
     lightZones: {},
+    measures: {},
     lighting: { enabled: false, ambient: 0.1 },
     weather: null,
     fog: {},
@@ -250,6 +260,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       walls: scene.walls ? byId(scene.walls) : state.walls,
       lights: scene.lights ? byId(scene.lights) : state.lights,
       lightZones: scene.lightZones ? byId(scene.lightZones) : state.lightZones,
+      measures: scene.measures ? byId(scene.measures) : state.measures,
       lighting: scene.lighting ?? state.lighting,
       weather: scene.weather !== undefined ? scene.weather : state.weather,
       fog: scene.fog ? byId(scene.fog) : state.fog,
@@ -266,6 +277,8 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     removeLight: (id) => set((state) => ({ lights: without(state.lights, id) })),
     putLightZone: (zone) => set((state) => ({ lightZones: { ...state.lightZones, [zone.id]: zone } })),
     removeLightZone: (id) => set((state) => ({ lightZones: without(state.lightZones, id) })),
+    putMeasure: (measure) => set((state) => ({ measures: { ...state.measures, [measure.id]: measure } })),
+    removeMeasure: (id) => set((state) => ({ measures: without(state.measures, id) })),
     addFog: (strokes) => set((state) => (strokes.length ? { fog: appended(state.fog, strokes) } : state)),
     coverAllFog: ({ x, y, width, height }) => set((state) => {
       // Como en Atlas: lo destapado que estaba marcado como zona deja de estarlo, y un rectángulo tapa todo.
@@ -300,7 +313,12 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     removeToken: (id) => set((state) => {
       if (!(id in state.tokens)) return state;
       const { [id]: _removed, ...tokens } = state.tokens;
-      return { tokens };
+      // Su aura se va con él (`dropAurasOf` de Atlas).
+      const gone = aurasOf(state.measures, new Set([id]), true);
+      if (gone.length === 0) return { tokens };
+      const measures = { ...state.measures };
+      for (const measure of gone) delete measures[measure];
+      return { tokens, measures };
     }),
   })));
 }

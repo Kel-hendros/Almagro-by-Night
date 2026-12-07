@@ -175,10 +175,12 @@ export class MapView {
       canMove: options.canMove ?? (() => true),
       onDrag: (id, x, y) => {
         lighting.hold(id, { x, y });
+        measuring.hold(id, { x, y });
         options.onTokenDrag?.(id, x, y);
       },
       onDrop: (id, x, y) => {
         lighting.hold(id, null);
+        measuring.hold(id, null);
         options.onTokenDrop?.(id, x, y);
       },
       // La selección de Atlas: solo la tiene quien edita la escena.
@@ -201,6 +203,8 @@ export class MapView {
     });
     viewport.addChild(tokens.container);
     const playerView = options.playerView ?? (() => false);
+    /** Las auras de los tokens que quien mira no ve tampoco se muestran: lo arma la regla, que todavía no existe. */
+    const hidden = { changed: (_ids: ReadonlySet<string>): void => undefined };
     const canMove = options.canMove ?? (() => true);
     const lighting = new Lighting({
       app,
@@ -212,7 +216,10 @@ export class MapView {
       seesFor: (token) => !playerView() || canMove(token),
       playerView,
       onExploredTexture: (texture) => tools.memory.setTexture(texture),
-      onHidden: (ids) => tokens.setHidden(ids),
+      onHidden: (ids) => {
+        tokens.setHidden(ids);
+        hidden.changed(ids);
+      },
     });
     // La niebla tapa el mapa, sus tokens y sus luces.
     const fogIndex = viewport.children.length;
@@ -227,6 +234,7 @@ export class MapView {
       playerView,
       requestRender: () => scheduler.requestRender(),
     });
+    hidden.changed = (ids) => measuring.setHiddenTokens(ids);
     const atlas = createAtlasStore(store, {
       notice: (message) => options.onNotice?.(message),
       menu: (entries, position, closed) => options.onMenu?.(entries, position, closed) ?? false,
@@ -581,6 +589,7 @@ export class MapView {
   /** Encuadra el mapa entero. */
   fit(): void {
     if (this.map.worldRect) fitMapRect(this.viewport, this.map.worldRect);
+    this.measuring.zoomed();
   }
 
   /** Dónde queda, ajustado a la grilla, un token de `tokenSize` puesto en el centro de lo que se ve. */
@@ -593,12 +602,14 @@ export class MapView {
   showRemoteDrag(id: string, x: number, y: number): void {
     this.tokens.showRemoteDrag(id, x, y);
     this.lighting.hold(id, { x, y });
+    this.measuring.hold(id, { x, y });
   }
 
   /** El arrastre ajeno de `id` terminó. */
   endRemoteDrag(id: string): void {
     this.tokens.endRemoteDrag(id);
     this.lighting.hold(id, null);
+    this.measuring.hold(id, null);
   }
 
   destroy(): void {

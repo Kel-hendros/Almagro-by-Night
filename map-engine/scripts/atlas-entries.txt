@@ -105,3 +105,6 @@ clipboard/mapObjectPlacement.ts
 pixi/token-renderer/HeightChip.ts
 pixi/tokenPlacement/facingMark.ts
 pixi/tokenPlacement/placementLayout.ts
+
+# Auras: el aviso de que la escena ya no guarda más mediciones
+pixi/measure/measureNotices.ts

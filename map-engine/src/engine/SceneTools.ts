@@ -24,7 +24,11 @@ import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { AtlasStore } from './atlasStore';
 import { openContextMenuGlobal } from '../atlas/react/root/ContextMenuContext';
 import type { MapToken, SceneStore, TokenChanges } from './sceneStore';
-import { tokenMenuEntries } from './TokenMenu';
+import { tokenMenuEntries, type TokenAura } from './TokenMenu';
+import { aurasOf } from '../atlas/measure/auraUpkeep';
+import { isAura, readMeasure } from '../atlas/measure/keptMeasures';
+import { MAX_MEASURES, type KeptAura } from '../atlas/measure/measureTypes';
+import { showMeasuresFullNotice } from '../atlas/pixi/measure/measureNotices';
 
 /** Qué hace un trazo sobre lo explorado (revelar u olvidar), con qué forma y con qué pincel. */
 export type MemoryChoice = ExploredBrushOptions;
@@ -476,8 +480,11 @@ export class SceneTools {
         },
         targets: tokensNow,
         follow: (onChange) => deps.store.subscribe((state, previous) => {
-          if (state.tokens !== previous.tokens) onChange();
+          if (state.tokens !== previous.tokens || state.measures !== previous.measures) onChange();
         }),
+        auraOf: (tokenId) => this.auraOf(tokenId),
+        setAuras: (auras) => this.setTokenAuras(auras),
+        cellSize: () => deps.store.getState().grid.size,
         measurement: () => deps.atlas.measurement(),
         lightPresets: () => deps.atlas.lightPresets(),
         duplicate: () => deps.duplicateTokens(targets),
@@ -486,6 +493,35 @@ export class SceneTools {
         remove: () => deps.atlas.store.getState().removeObjects(targets),
       }), { x: up.clientX, y: up.clientY });
     };
+  }
+
+  /** El aura de un token: la primera medición guardada que lo sigue (`auraOf` de Atlas). */
+  private auraOf(tokenId: string): KeptAura | null {
+    const { measures } = this.deps.store.getState();
+    const id = aurasOf(measures, new Set([tokenId]))[0];
+    const measure = id === undefined ? null : readMeasure(id, measures[id]);
+    return measure && isAura(measure) ? measure : null;
+  }
+
+  /**
+   * Les da a los tokens sus auras (`setTokenAuras` de Atlas): la primera de cada uno pasa a llegar
+   * hasta donde se dice, se va si es 0, y se hace si el token no tenía. Avisa si la escena ya no
+   * guarda más mediciones.
+   */
+  private setTokenAuras(auras: readonly TokenAura[]): void {
+    const store = this.deps.store;
+    let all = true;
+    for (const { tokenId, aura, points } of auras) {
+      const state = store.getState();
+      if (!state.tokens[tokenId]) continue;
+      const known = this.auraOf(tokenId);
+      if (!(aura > 0)) {
+        if (known) state.removeMeasure(known.id);
+      } else if (known) state.putMeasure({ ...known, aura, points });
+      else if (Object.keys(state.measures).length >= MAX_MEASURES) all = false;
+      else state.putMeasure({ id: crypto.randomUUID(), kind: 'measure', shape: 'circle', points, follows: tokenId, aura });
+    }
+    if (!all) showMeasuresFullNotice();
   }
 
   private readonly onDown = (event: FederatedPointerEvent): void => {

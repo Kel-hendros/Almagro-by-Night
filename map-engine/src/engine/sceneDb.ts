@@ -3,7 +3,8 @@ import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
 import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
 import type { MapView } from './MapView';
-import type { FogOperation, LightEmission, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight, TokenChanges, TokenVision } from './sceneStore';
+import type { FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight, TokenChanges, TokenVision } from './sceneStore';
+import { readMeasure } from '../atlas/measure/keptMeasures';
 
 /** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
 const DRAG_SEND_INTERVAL_MS = 33;
@@ -375,6 +376,23 @@ const zoneToRow = (zone: LightZone, sceneId: string): LightZoneRow => ({
   name: zone.name ?? null,
 });
 
+interface MeasureRow {
+  id: string;
+  scene_id: string;
+  /** El token al que sigue (un aura): se va con él. */
+  token_id: string | null;
+  /** La medición como la guarda Atlas (`KeptMeasure`), sin su id. */
+  data: Record<string, unknown>;
+}
+
+/** Una medición guardada, o null si lo guardado no es una que Atlas sepa leer (`readMeasure`). */
+const measureFromRow = (row: MeasureRow): KeptMeasure | null => readMeasure(row.id, { ...row.data, id: row.id, kind: 'measure' });
+
+const measureToRow = (measure: KeptMeasure, sceneId: string): MeasureRow => {
+  const { id, kind: _kind, ...data } = measure;
+  return { id, scene_id: sceneId, token_id: measure.follows ?? null, data };
+};
+
 interface SyncedRows<T, R> {
   /** Lo guardado pasa a ser `rows`. Devuelve los elementos, para ponerlos en la escena. */
   load(rows: R[]): T[];
@@ -478,7 +496,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
   const store = view.store;
 
-  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, exploredResult, zonesResult] = await Promise.all([
+  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, exploredResult, zonesResult, measuresResult] = await Promise.all([
     client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
     client.rpc('map_scene_role', { p_scene_id: sceneId }),
     client.from('map_tokens').select('*').eq('scene_id', sceneId),
@@ -488,9 +506,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client.from('map_fog').select('*').eq('scene_id', sceneId),
     client.from('map_explored').select('mask').eq('scene_id', sceneId).maybeSingle(),
     client.from('map_light_zones').select('*').eq('scene_id', sceneId).order('created_at'),
+    client.from('map_measures').select('*').eq('scene_id', sceneId).order('created_at'),
   ]);
   const failed = sceneResult.error ?? roleResult.error ?? tokensResult.error ?? sheetsResult.error
-    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? exploredResult.error ?? zonesResult.error;
+    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? exploredResult.error ?? zonesResult.error ?? measuresResult.error;
   if (failed) throw failed;
   const sceneRow = sceneResult.data as SceneRow | null;
   const role = roleResult.data as SceneRole | null;
@@ -546,6 +565,17 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     put: (zone) => runUntracked(store, () => store.getState().putLightZone(zone)),
     remove: (id) => runUntracked(store, () => store.getState().removeLightZone(id)),
   });
+  const measures = syncedRows<KeptMeasure, MeasureRow>({
+    client,
+    table: 'map_measures',
+    // Lo que no se sabe leer ya se sacó antes de llegar acá (`readable`).
+    fromRow: (row) => measureFromRow(row)!,
+    toRow: (measure) => measureToRow(measure, sceneId),
+    current: () => store.getState().measures,
+    put: (measure) => store.getState().putMeasure(measure),
+    remove: (id) => store.getState().removeMeasure(id),
+  });
+  const readable = (rows: MeasureRow[]): MeasureRow[] => rows.filter((row) => measureFromRow(row) !== null);
   /**
    * Lo explorado según lo guardado. Como en Atlas, la memoria de la escena la lleva la pantalla
    * del narrador: de ahí se guarda, y las de los jugadores toman la suya.
@@ -561,7 +591,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   /** El clima según lo guardado: viaja con la iluminación, en la misma fila y los mismos avisos. */
   let savedWeather = weatherFromRow(sceneRow);
 
-  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[], zoneRows: LightZoneRow[]): void => {
+  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[], zoneRows: LightZoneRow[], measureRows: MeasureRow[]): void => {
     saved.clear();
     for (const row of tokenRows) saved.set(row.id, { x: row.x, y: row.y });
     // Lo que llega de la escena guardada no es un paso de quien edita: no se deshace.
@@ -572,6 +602,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       lights: lights.load(lightRows),
       fog: fog.load(fogRows),
       lightZones: zones.load(zoneRows),
+      measures: measures.load(readable(measureRows)),
     }));
   };
   /** La iluminación guardada pasó a ser la de `row`. Lo que se cambió acá y falta guardar se queda. */
@@ -607,16 +638,17 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   /** Vuelve a leer la escena y lo que tiene: tras reconectar, o cuando el narrador avisa un cambio de estado. */
   const reload = async (): Promise<void> => {
-    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain, fogAgain, zonesAgain] = await Promise.all([
+    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain, fogAgain, zonesAgain, measuresAgain] = await Promise.all([
       client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
       client.from('map_tokens').select('*').eq('scene_id', sceneId),
       client.from('map_walls').select('*').eq('scene_id', sceneId),
       client.from('map_lights').select('*').eq('scene_id', sceneId),
       client.from('map_fog').select('*').eq('scene_id', sceneId),
       client.from('map_light_zones').select('*').eq('scene_id', sceneId).order('created_at'),
+      client.from('map_measures').select('*').eq('scene_id', sceneId).order('created_at'),
     ]);
     if (closed) return;
-    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error || fogAgain.error || zonesAgain.error) return;
+    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error || fogAgain.error || zonesAgain.error || measuresAgain.error) return;
     if (!sceneAgain.data) {
       options.onClosed?.();
       return;
@@ -631,6 +663,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       (lightsAgain.data as LightRow[] | null) ?? [],
       (fogAgain.data as FogRow[] | null) ?? [],
       (zonesAgain.data as LightZoneRow[] | null) ?? [],
+      (measuresAgain.data as MeasureRow[] | null) ?? [],
     );
   };
 
@@ -662,6 +695,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     (lightsResult.data as LightRow[] | null) ?? [],
     (fogResult.data as FogRow[] | null) ?? [],
     (zonesResult.data as LightZoneRow[] | null) ?? [],
+    (measuresResult.data as MeasureRow[] | null) ?? [],
   );
   await view.setBackground(scene.backgroundUrl);
 
@@ -700,7 +734,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   const save = async (): Promise<void> => {
     saveTimer = undefined;
-    const errors = await Promise.all([walls.flush(), lights.flush(), fog.flush(), zones.flush(), saveLighting(), saveExplored()]);
+    const errors = await Promise.all([walls.flush(), lights.flush(), fog.flush(), zones.flush(), measures.flush(), saveLighting(), saveExplored()]);
     const error = errors.find(Boolean);
     if (error && !closed) options.onError?.('No se pudieron guardar los cambios del mapa.', error);
   };
@@ -721,7 +755,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   const stopSaving = role !== 'narrator' ? null : store.subscribe((state, previous) => {
     if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting || state.weather !== previous.weather
-      || state.fog !== previous.fog || state.lightZones !== previous.lightZones || state.exploredMask !== previous.exploredMask) scheduleSave();
+      || state.fog !== previous.fog || state.lightZones !== previous.lightZones || state.measures !== previous.measures || state.exploredMask !== previous.exploredMask) scheduleSave();
   });
 
   // El canal privado comprueba el acceso con la sesión de quien entra.
@@ -803,6 +837,16 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_light_zones' }, ({ old }) => {
       const id = (old as { id?: string }).id;
       if (id) zones.applyRemoteDelete(id);
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_measures', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      if (measureFromRow(row as MeasureRow)) measures.applyRemote(row as MeasureRow);
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_measures', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      if (measureFromRow(row as MeasureRow)) measures.applyRemote(row as MeasureRow);
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_measures' }, ({ old }) => {
+      const id = (old as { id?: string }).id;
+      if (id) measures.applyRemoteDelete(id);
     })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_scenes', filter: `id=eq.${sceneId}` }, ({ new: row }) => {
       applySceneRow(row as SceneRow, true);
