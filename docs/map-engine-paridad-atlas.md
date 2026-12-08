@@ -7,6 +7,9 @@ nombre de cada carpeta y sus archivos, sin leer el código.
 
 Los cabos sueltos de cada herramienta ya hecha están en `docs/map-engine-pendientes.md`.
 
+Cada cosa de acá tiene su tarea en Backlog.md, con la etiqueta `mapa`: ABN-1 a ABN-4 (las de "Para que
+lo use la mesa") y ABN-6 a ABN-29. Las que dicen "decidir" esperan una decisión de Gabriel.
+
 ## Ya está
 
 La barra de Atlas, en su orden, salvo los botones del final:
