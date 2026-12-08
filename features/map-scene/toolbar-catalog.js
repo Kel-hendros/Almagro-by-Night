@@ -485,16 +485,11 @@
         icon: "map-pin",
         label: "Herramienta de chincheta de nota",
         key: "P",
+        tip: "Clic en el mapa pone una chincheta con su nota",
+        ready: true,
+        // En Atlas su menú elige entre chinchetas y escaleras, que unen pisos: acá hay uno solo.
         menuLabel: "Opciones de chincheta",
-        menu: [
-          {
-            rows: [
-              { item: "pin.note", icon: "map-pin", label: "Herramienta de chincheta de nota" },
-              { item: "pin.stairs", icon: "milestone", label: "Escaleras" },
-            ],
-          },
-          { rows: [{ toggle: "pin.snap", label: "Ajustar" }] },
-        ],
+        menu: [{ rows: [{ toggle: "pin.snap", label: "Ajustar" }] }],
       },
       { id: "dice", icon: "dices", label: "Bandeja de dados", key: "R" },
       // En Atlas, una moneda dibujada por ellos (CoinIcon); la más parecida de los íconos.

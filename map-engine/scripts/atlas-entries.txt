@@ -125,3 +125,6 @@ online/marks/RemoteLasers.ts
 
 # La herramienta de medir entera: lo que se mide, lo que se conserva y sus manijas, la consulta de alcance y los anillos de Alcances
 pixi/measure/MeasureRenderer.ts
+
+# Chinchetas: su dibujo, su nombre, arrastrarlas y su menú
+pixi/PinRenderer.ts

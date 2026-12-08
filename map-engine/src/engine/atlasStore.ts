@@ -149,7 +149,7 @@ export function lightSourcesOf(lights: SceneState['lights']): Record<string, Lig
 }
 
 /** Lo que Atlas tiene en una escena y nosotros no le damos (todavía): vacío, siempre el mismo. */
-const NONE = { pins: {}, audios: {} } as const;
+const NONE = { audios: {} } as const;
 
 const tokenRecords = new WeakMap<SceneState['tokens'], Record<string, TokenEntity>>();
 
@@ -183,11 +183,12 @@ function objectsOf(state: SceneState, before?: AtlasObjects): AtlasObjects {
   const tokens = tokensOf(state.tokens);
   // La niebla de la escena ya son las operaciones de Atlas, tal cual.
   // Las zonas de luz también son las de Atlas, tal cual. Y los dibujos y textos.
-  const { fog, lightZones, drawings, texts, measures } = state;
+  // Las chinchetas son las de Atlas con su nota adentro (`MapPin`).
+  const { fog, lightZones, drawings, texts, measures, pins } = state;
   return before && before.walls === walls && before.lights === lights && before.fog === fog && before.tokens === tokens && before.lightZones === lightZones
-    && before.drawings === drawings && before.texts === texts && before.measures === measures
+    && before.drawings === drawings && before.texts === texts && before.measures === measures && before.pins === pins
     ? before
-    : { ...NONE, tokens, walls, lights, lightZones, fog, drawings, texts, measures };
+    : { ...NONE, tokens, walls, lights, lightZones, fog, drawings, texts, measures, pins };
 }
 
 /** `changes` sobre `object`, como escribe Atlas (`patchObjectIn`): un campo dado como `undefined` se quita. */
@@ -366,8 +367,13 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       } else if (kind === 'measures') {
         const measure = scene.getState().measures[id];
         if (measure) scene.getState().putMeasure(patched(measure, changes));
+      } else if (kind === 'pins') {
+        const pin = scene.getState().pins[id];
+        if (pin) scene.getState().putPin(patched(pin, changes));
       }
     },
+    // En Atlas, arrastrar una chincheta no escribe el archivo hasta soltarla. Acá guardar ya espera a que se junten los cambios.
+    setPersistenceEnabled: () => undefined,
     removeObjects: (ids) => {
       const state = scene.getState();
       const walls = ids.filter((id) => state.walls[id]);
@@ -376,6 +382,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       for (const id of ids) if (state.lightZones[id]) scene.getState().removeLightZone(id);
       const measures = ids.filter((id) => state.measures[id]);
       if (measures.length > 0) scene.getState().removeMeasures(measures);
+      for (const id of ids) if (state.pins[id]) scene.getState().removePin(id);
       const tokens = ids.filter((id) => state.tokens[id]);
       if (tokens.length > 0) host.removeTokens(tokens);
       // Un dibujo o un texto trabado se queda, como en Atlas (`removeObjectsIn`).

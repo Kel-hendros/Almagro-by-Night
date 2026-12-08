@@ -7,9 +7,18 @@ import type { SceneWeather } from '../atlas/lighting/sceneWeather';
 import type { DarkSightLook, LightEmission, LightZone, TokenVision } from '../atlas/types/lightingTypes';
 import { aurasOf } from '../atlas/measure/auraUpkeep';
 import type { KeptMeasure } from '../atlas/measure/measureTypes';
-import type { DrawingStroke, TextElement } from '../atlas/types';
+import type { DrawingStroke, NotePin, TextElement } from '../atlas/types';
 
 export type { DrawingStroke, FogOperation, FogOperationInput, KeptMeasure, LightEmission, LightZone, TextElement, TokenVision };
+
+/**
+ * Una chincheta del mapa: la de Atlas (`NotePin`), con su nota adentro. En Atlas la nota es un
+ * archivo de la bóveda (`notePath`, acá siempre vacío); acá es de la chincheta y del encuentro: un
+ * texto, que puede nombrar documentos de la crónica entre corchetes dobles (`[[Carta de Zarlanga]]`).
+ */
+export interface MapPin extends NotePin {
+  body?: string;
+}
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
@@ -183,6 +192,8 @@ export interface SceneState {
    * hicieron. Hoy, las auras de los tokens: un círculo que sigue a su token.
    */
   measures: Record<string, KeptMeasure>;
+  /** Las chinchetas, en el orden en que se pusieron. No entran en el historial de deshacer. */
+  pins: Record<string, MapPin>;
   /**
    * Lo que se dibuja con el lápiz (`DrawingStroke` de Atlas, tal cual): trazos, líneas, formas,
    * sellos y celdas pintadas. Su lugar entre ellos y los textos lo dice su `order`.
@@ -209,7 +220,7 @@ export interface SceneState {
   isMapLoading: boolean;
   setExploredMask(mask: string | null, level?: string | null): void;
   setExploredEdits(count: number): void;
-  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lightZones?: LightZone[]; measures?: KeptMeasure[]; drawings?: DrawingStroke[]; texts?: TextElement[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
+  replaceScene(scene: { grid: SceneGrid; tokens: MapToken[]; walls?: MapWall[]; lights?: MapLight[]; lightZones?: LightZone[]; measures?: KeptMeasure[]; pins?: MapPin[]; drawings?: DrawingStroke[]; texts?: TextElement[]; lighting?: SceneLight; weather?: SceneWeather | null; fog?: FogOperation[] }): void;
   setGrid(grid: SceneGrid): void;
   setLighting(lighting: SceneLight): void;
   setWeather(weather: SceneWeather | null): void;
@@ -225,6 +236,8 @@ export interface SceneState {
   removeMeasure(id: string): void;
   /** Saca varias mediciones de una vez: un solo paso de deshacer. */
   removeMeasures(ids: readonly string[]): void;
+  putPin(pin: MapPin): void;
+  removePin(id: string): void;
   /** Los dibujos y textos como quedan después de un cambio de Atlas, de una vez (un paso de deshacer). */
   setAnnotations(drawings: Record<string, DrawingStroke>, texts: Record<string, TextElement>): void;
   putDrawing(drawing: DrawingStroke): void;
@@ -292,6 +305,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     lights: {},
     lightZones: {},
     measures: {},
+    pins: {},
     drawings: {},
     texts: {},
     lighting: { enabled: false, ambient: 0.1 },
@@ -313,6 +327,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       lights: scene.lights ? byId(scene.lights) : state.lights,
       lightZones: scene.lightZones ? byId(scene.lightZones) : state.lightZones,
       measures: scene.measures ? byId(scene.measures) : state.measures,
+      pins: scene.pins ? byId(scene.pins) : state.pins,
       drawings: scene.drawings ? byId(scene.drawings) : state.drawings,
       texts: scene.texts ? byId(scene.texts) : state.texts,
       lighting: scene.lighting ?? state.lighting,
@@ -338,6 +353,8 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       for (const id of ids) delete measures[id];
       return { measures };
     }),
+    putPin: (pin) => set((state) => ({ pins: { ...state.pins, [pin.id]: pin } })),
+    removePin: (id) => set((state) => (state.pins[id] ? { pins: without(state.pins, id) } : state)),
     setAnnotations: (drawings, texts) => set((state) => (state.drawings === drawings && state.texts === texts ? state : { drawings, texts })),
     putDrawing: (drawing) => set((state) => ({ drawings: { ...state.drawings, [drawing.id]: drawing } })),
     removeDrawing: (id) => set((state) => ({ drawings: without(state.drawings, id) })),

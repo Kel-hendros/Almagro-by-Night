@@ -34,6 +34,7 @@
     drawStamp: "Clic para poner el símbolo elegido.",
     drawCells: "Arrastrá sobre las casillas para colorearlas.",
     drawEraser: "Pasá la goma por lo que quieras borrar.",
+    pin: "Clic en el mapa pone una chincheta y abre su nota. Con Mover o con esta herramienta: clic en una chincheta abre su nota, arrastrala para moverla y clic derecho abre su menú.",
     memoryNeeded: "Las zonas exploradas necesitan la iluminación dinámica: prendela en el menú de Iluminación.",
   };
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
@@ -370,6 +371,7 @@
     if (picked.tool === "fog") return "fog";
     if (picked.tool === "draw") return "draw";
     if (picked.tool === "measure") return "measure";
+    if (picked.tool === "pin") return "pin";
     if (picked.tool !== "lighting") return null;
     if (picked.lightingMode === "draw") return "wall";
     if (picked.lightingMode === "rooms") return "room";
@@ -893,7 +895,7 @@
   function onKey(event) {
     if (!current || !el("map-scene-toolbar")) return;
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
-    if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen()) return;
+    if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen() || ns.pinNote.isOpen()) return;
     if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
     const key = event.key.toLowerCase();
     if (event.metaKey || event.ctrlKey) {
@@ -962,6 +964,7 @@
       const at = modes.findIndex((choice) => choice.value === picked.drawMode);
       choose({ drawMode: modes[(at + 1) % modes.length].value });
     } else if (key === "w") choose({ tool: "lighting" });
+    else if (key === "p") choose({ tool: "pin" });
     // La vista del narrador o la de los jugadores.
     else if (key === "d" && current?.scene?.role === "narrator") {
       playerPreview = !playerPreview;
@@ -985,6 +988,7 @@
     ns.lightPanel.show(null);
     ns.tokenDialog.show(null);
     ns.lightingSettings.show(null);
+    ns.pinNote.show(null);
     const open = current;
     current = null;
     if (!open) return;
@@ -1035,6 +1039,8 @@
       },
       onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
       onLightingSettings: (settings) => ns.lightingSettings.show(settings),
+      // Los enlaces de la nota se buscan en la crónica de la escena.
+      onPinNote: (note) => ns.pinNote.show(note, opening.scene?.scene?.chronicleId ?? localStorage.getItem("currentChronicleId")),
     });
     try {
       opening.scene = await engine.openScene({
@@ -1280,6 +1286,7 @@
     ns.lightPanel.init();
     ns.tokenDialog.init();
     ns.lightingSettings.init();
+    ns.pinNote.init();
 
     const chronicleId = localStorage.getItem("currentChronicleId");
     if (!chronicleId) {

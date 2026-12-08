@@ -217,6 +217,114 @@ button.map-scene__menu-row:disabled {
     background-color: var(--map-scene-swatch);
 }
 
+/* La pantalla de una chincheta: su nota, y los íconos entre los que se elige. */
+.map-scene__pin-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.map-scene__pin-face {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    flex: none;
+    font-weight: 700;
+    color: var(--map-scene-pin-tone, currentColor);
+}
+
+.map-scene__pin-face svg {
+    width: 100%;
+    height: 100%;
+    fill: currentColor;
+}
+
+/* La nota que se lee es un texto: más angosta que la ventana donde se edita. */
+.map-scene__dialog-layer .map-scene__pin-modal--read {
+    width: min(36rem, 92vw);
+    min-width: 0;
+}
+
+.map-scene__pin-text {
+    line-height: 1.6;
+}
+
+.map-scene__pin-empty {
+    margin: 0;
+    opacity: 0.7;
+}
+
+.map-scene__pin-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 700;
+    color: var(--theme-accent, currentColor);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.map-scene__pin-textarea {
+    width: 100%;
+    height: auto;
+    min-height: 10rem;
+    padding: 0.5rem 0.625rem;
+    resize: vertical;
+    line-height: 1.5;
+    font-family: inherit;
+}
+
+.map-scene__pin-icons {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 15rem;
+    padding-right: 0.25rem;
+    overflow-y: auto;
+}
+
+.map-scene__pin-icon-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.map-scene__pin-icon-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.map-scene__pin-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 0.375rem;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.map-scene__pin-icon:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.map-scene__pin-icon--on {
+    border-color: var(--theme-accent, currentColor);
+    background: color-mix(in srgb, var(--theme-accent, currentColor) 18%, transparent);
+}
+
+.map-scene__pin-remove {
+    margin-right: auto;
+}
+
 /* Los carteles de los botones van sobre todo lo del mapa, como en Atlas. */
 .map-scene__tip-layer {
     position: fixed;

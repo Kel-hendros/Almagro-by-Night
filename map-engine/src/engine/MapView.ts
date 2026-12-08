@@ -41,6 +41,7 @@ import { PIN_ICON_GROUPS, PIN_ICON_PATHS } from '../atlas/types/pinIcons';
 import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
+import { Pins, type PinNote } from './Pins';
 import type { MeasureToolOptions } from '../atlas/measure/measureTypes';
 import { Weather } from './Weather';
 import { SelectionManager } from '../atlas/pixi/SelectionManager';
@@ -80,6 +81,8 @@ export interface MapViewOptions {
   onLightPanel?(panel: LightPanel | null): void;
   /** La pantalla "Ajustes de iluminación" a mostrar, o que ya no hay. */
   onLightingSettings?(settings: LightingSettings | null): void;
+  /** La pantalla de una chincheta (su nota para leer, o la chincheta para editarla), o que ya no hay. */
+  onPinNote?(note: PinNote | null): void;
   /** Hay que sacar estos tokens de la escena (se borraron los elegidos): lo hace quien la guarda. */
   onTokensRemove?(ids: string[]): void;
   /**
@@ -118,6 +121,7 @@ export class MapView {
   /** La regla que mide el arrastre de un token. */
   private dragRuler: DragRuler | null = null;
   private drawing: Drawing | null = null;
+  private pins: Pins | null = null;
   private laser: Laser | null = null;
   private fogOpacity = DEFAULT_GM_FOG_OPACITY;
 
@@ -344,12 +348,26 @@ export class MapView {
       requestRender: () => scheduler.requestRender(),
       cancelMeasuring: () => measuring.current?.cancel() ?? false,
     });
+    // Las chinchetas, encima de todo: el narrador las ve siempre, y un jugador solo las reveladas que la niebla no tapa.
+    const pins = new Pins({
+      viewport,
+      canvas: app.canvas,
+      atlas,
+      scene: store,
+      bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
+      playerView,
+      canEdit: options.canEdit ?? (() => true),
+      fogCoverage: () => tools.fog.getCommittedCoverage(),
+      show: (note) => options.onPinNote?.(note),
+      requestRender: () => scheduler.requestRender(),
+    });
     viewport.addChildAt(tools.fog.layer, fogIndex);
     // La roca oscurecida del modo salas va debajo de las paredes.
     viewport.addChildAt(tools.rooms.view, viewport.getChildIndex(tools.editor.layer));
     map.onChange(() => {
       tools.refresh();
       tools.mapChanged();
+      pins.mapChanged();
     });
 
     // Antes que el clima, que se pone justo debajo de la iluminación: queda encima de lo dibujado.
@@ -361,6 +379,7 @@ export class MapView {
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring.current, atlas, store, container);
     view.dragRuler = ruler.current;
     view.drawing = drawing;
+    view.pins = pins;
     view.laser = new Laser({ app, viewport, atlas, send: (state) => options.onLaser?.(state), requestRender: () => scheduler.requestRender() });
     view.weather = weather;
     view.tokenDialog = tokenDialog;
@@ -434,6 +453,7 @@ export class MapView {
     this.drawing?.refresh();
     this.lighting.refresh();
     this.measuring.refresh();
+    this.pins?.refresh();
   }
 
   /** La herramienta que usa el puntero sobre el mapa. */
@@ -887,6 +907,7 @@ export class MapView {
     this.selection?.destroy();
     this.tools.destroy();
     this.measuring.destroy();
+    this.pins?.destroy();
     this.dragRuler?.destroy();
     this.atlas.destroy();
     this.lighting.destroy();

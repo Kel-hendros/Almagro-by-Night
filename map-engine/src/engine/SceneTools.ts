@@ -55,7 +55,7 @@ export interface FogChoice {
   brushSize: number;
 }
 
-export type SceneTool = 'move' | 'laser' | 'wall' | 'room' | 'light' | 'zone' | 'fog' | 'memory' | 'measure' | 'draw';
+export type SceneTool = 'move' | 'laser' | 'wall' | 'room' | 'light' | 'zone' | 'fog' | 'memory' | 'measure' | 'draw' | 'pin';
 
 export interface SceneToolsDeps {
   app: Application;
@@ -262,7 +262,7 @@ export class SceneTools {
     else if (tool === 'room') atlas.setLightingTool({ mode: 'rooms' });
     else if (tool === 'zone') atlas.setLightingTool({ mode: 'light-zone' });
     else if (tool === 'memory') atlas.setLightingTool({ mode: 'explored-memory' });
-    atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'draw' ? 'draw' : tool === 'move' ? 'move' : tool === 'laser' ? 'laser-pointer' : 'wall');
+    atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'draw' ? 'draw' : tool === 'pin' ? 'note-pin' : tool === 'move' ? 'move' : tool === 'laser' ? 'laser-pointer' : 'wall');
     const editing = tool !== 'move';
     this.applyPan();
     this.deps.setTokensInteractive(!editing);

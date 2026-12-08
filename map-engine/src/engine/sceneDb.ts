@@ -6,7 +6,7 @@ import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeat
 import { readRemoteLaser, type LaserState } from './Laser';
 import type { MapView } from './MapView';
 import { fogLookForFile, readFogLook, type FogLook } from '../atlas/fog/fogLook';
-import type { DrawingStroke, FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TextElement, TokenChanges, TokenVision } from './sceneStore';
+import type { DrawingStroke, FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapPin, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TextElement, TokenChanges, TokenVision } from './sceneStore';
 import { readMeasure } from '../atlas/measure/keptMeasures';
 
 /** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
@@ -442,6 +442,33 @@ const measureToRow = (measure: KeptMeasure, sceneId: string): MeasureRow => {
   return { id, scene_id: sceneId, token_id: measure.follows ?? null, data };
 };
 
+/** Una chincheta: dónde está, si los jugadores la reciben, lo demás de Atlas (`NotePin`) y su nota. */
+interface PinRow {
+  id: string;
+  scene_id: string;
+  x: number;
+  y: number;
+  shown_to_players: boolean;
+  data: Record<string, unknown>;
+  body: string;
+}
+
+const pinFromRow = (row: PinRow): MapPin => ({
+  ...row.data,
+  id: row.id,
+  kind: 'pin',
+  x: row.x,
+  y: row.y,
+  notePath: '',
+  ...(row.shown_to_players && { readable: true as const }),
+  ...(row.body && { body: row.body }),
+});
+
+const pinToRow = (pin: MapPin, sceneId: string): PinRow => {
+  const { id, kind: _kind, x, y, notePath: _notePath, readable, body, ...data } = pin;
+  return { id, scene_id: sceneId, x, y, shown_to_players: readable === true, data, body: body ?? '' };
+};
+
 /** Un dibujo o un texto del mapa, como lo guarda Atlas (`DrawingStroke`, `TextElement`), sin su id. */
 interface AnnotationRow {
   id: string;
@@ -561,7 +588,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
   const store = view.store;
 
-  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, exploredResult, zonesResult, measuresResult, annotationsResult] = await Promise.all([
+  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, exploredResult, zonesResult, measuresResult, annotationsResult, pinsResult] = await Promise.all([
     client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
     client.rpc('map_scene_role', { p_scene_id: sceneId }),
     client.from('map_tokens').select('*').eq('scene_id', sceneId),
@@ -573,9 +600,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client.from('map_light_zones').select('*').eq('scene_id', sceneId).order('created_at'),
     client.from('map_measures').select('*').eq('scene_id', sceneId).order('created_at'),
     client.from('map_annotations').select('*').eq('scene_id', sceneId),
+    client.from('map_pins').select('*').eq('scene_id', sceneId).order('created_at'),
   ]);
   const failed = sceneResult.error ?? roleResult.error ?? tokensResult.error ?? sheetsResult.error
-    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? exploredResult.error ?? zonesResult.error ?? measuresResult.error ?? annotationsResult.error;
+    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? exploredResult.error ?? zonesResult.error ?? measuresResult.error ?? annotationsResult.error ?? pinsResult.error;
   if (failed) throw failed;
   const sceneRow = sceneResult.data as SceneRow | null;
   const role = roleResult.data as SceneRole | null;
@@ -641,6 +669,18 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     put: (measure) => store.getState().putMeasure(measure),
     remove: (id) => store.getState().removeMeasure(id),
   });
+  const pins = syncedRows<MapPin, PinRow>({
+    client,
+    table: 'map_pins',
+    fromRow: pinFromRow,
+    toRow: (pin) => pinToRow(pin, sceneId),
+    current: () => store.getState().pins,
+    put: (pin) => store.getState().putPin(pin),
+    remove: (id) => store.getState().removePin(id),
+  });
+  /** Las chinchetas que, según lo guardado, reciben los jugadores. */
+  let pinsShown = new Set<string>();
+  const shownPins = (): Set<string> => new Set(Object.values(store.getState().pins).filter((pin) => pin.readable === true).map((pin) => pin.id));
   const readable = (rows: MeasureRow[]): MeasureRow[] => rows.filter((row) => measureFromRow(row) !== null);
   // Los dibujos y los textos van en una misma tabla, cada uno con su tipo. Lo que no se sabe leer lo deja afuera quien los dibuja (`annotationList` de Atlas).
   const drawings = syncedRows<DrawingStroke, AnnotationRow>({
@@ -676,7 +716,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   /** El clima según lo guardado: viaja con la iluminación, en la misma fila y los mismos avisos. */
   let savedWeather = weatherFromRow(sceneRow);
 
-  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[], zoneRows: LightZoneRow[], measureRows: MeasureRow[], annotationRows: AnnotationRow[]): void => {
+  const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[], zoneRows: LightZoneRow[], measureRows: MeasureRow[], annotationRows: AnnotationRow[], pinRows: PinRow[]): void => {
     saved.clear();
     for (const row of tokenRows) saved.set(row.id, { x: row.x, y: row.y });
     // Lo que llega de la escena guardada no es un paso de quien edita: no se deshace.
@@ -690,7 +730,9 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       measures: measures.load(readable(measureRows)),
       drawings: drawings.load(annotationRows.filter((row) => row.kind === 'drawing')),
       texts: texts.load(annotationRows.filter((row) => row.kind === 'text')),
+      pins: pins.load(pinRows),
     }));
+    pinsShown = shownPins();
   };
   /** Otro guardó un dibujo o un texto. */
   const applyAnnotation = (row: AnnotationRow): void => {
@@ -731,7 +773,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   /** Vuelve a leer la escena y lo que tiene: tras reconectar, o cuando el narrador avisa un cambio de estado. */
   const reload = async (): Promise<void> => {
-    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain, fogAgain, zonesAgain, measuresAgain, annotationsAgain] = await Promise.all([
+    const [sceneAgain, tokensAgain, wallsAgain, lightsAgain, fogAgain, zonesAgain, measuresAgain, annotationsAgain, pinsAgain] = await Promise.all([
       client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
       client.from('map_tokens').select('*').eq('scene_id', sceneId),
       client.from('map_walls').select('*').eq('scene_id', sceneId),
@@ -740,9 +782,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       client.from('map_light_zones').select('*').eq('scene_id', sceneId).order('created_at'),
       client.from('map_measures').select('*').eq('scene_id', sceneId).order('created_at'),
       client.from('map_annotations').select('*').eq('scene_id', sceneId),
+      client.from('map_pins').select('*').eq('scene_id', sceneId).order('created_at'),
     ]);
     if (closed) return;
-    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error || fogAgain.error || zonesAgain.error || measuresAgain.error || annotationsAgain.error) return;
+    if (sceneAgain.error || tokensAgain.error || wallsAgain.error || lightsAgain.error || fogAgain.error || zonesAgain.error || measuresAgain.error || annotationsAgain.error || pinsAgain.error) return;
     if (!sceneAgain.data) {
       options.onClosed?.();
       return;
@@ -759,6 +802,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       (zonesAgain.data as LightZoneRow[] | null) ?? [],
       (measuresAgain.data as MeasureRow[] | null) ?? [],
       (annotationsAgain.data as AnnotationRow[] | null) ?? [],
+      (pinsAgain.data as PinRow[] | null) ?? [],
     );
   };
 
@@ -792,6 +836,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     (zonesResult.data as LightZoneRow[] | null) ?? [],
     (measuresResult.data as MeasureRow[] | null) ?? [],
     (annotationsResult.data as AnnotationRow[] | null) ?? [],
+    (pinsResult.data as PinRow[] | null) ?? [],
   );
   view.setFogLook(readFogLook(sceneRow.fog_look));
   await view.setBackground(scene.backgroundUrl);
@@ -829,9 +874,22 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     send('explored', { replace });
     return null;
   };
+  /**
+   * Guarda las chinchetas. Un jugador deja de recibir la que ya no se le revela, y por eso tampoco
+   * le llega el aviso de ese cambio: se lo dice el narrador por el canal de la escena.
+   */
+  const savePins = async (): Promise<unknown> => {
+    const error = await pins.flush();
+    if (error) return error;
+    const shown = shownPins();
+    const hidden = [...pinsShown].filter((id) => !shown.has(id) && store.getState().pins[id]);
+    pinsShown = shown;
+    if (hidden.length > 0) send('pins-hidden', { ids: hidden });
+    return null;
+  };
   const save = async (): Promise<void> => {
     saveTimer = undefined;
-    const errors = await Promise.all([walls.flush(), lights.flush(), fog.flush(), zones.flush(), measures.flush(), drawings.flush(), texts.flush(), saveLighting(), saveExplored()]);
+    const errors = await Promise.all([savePins(), walls.flush(), lights.flush(), fog.flush(), zones.flush(), measures.flush(), drawings.flush(), texts.flush(), saveLighting(), saveExplored()]);
     const error = errors.find(Boolean);
     if (error && !closed) options.onError?.('No se pudieron guardar los cambios del mapa.', error);
   };
@@ -852,7 +910,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   const stopSaving = role !== 'narrator' ? null : store.subscribe((state, previous) => {
     if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting || state.weather !== previous.weather
-      || state.fog !== previous.fog || state.lightZones !== previous.lightZones || state.measures !== previous.measures || state.drawings !== previous.drawings || state.texts !== previous.texts || state.exploredMask !== previous.exploredMask) scheduleSave();
+      || state.fog !== previous.fog || state.lightZones !== previous.lightZones || state.measures !== previous.measures || state.pins !== previous.pins || state.drawings !== previous.drawings || state.texts !== previous.texts || state.exploredMask !== previous.exploredMask) scheduleSave();
   });
 
   // El canal privado comprueba el acceso con la sesión de quien entra.
@@ -950,6 +1008,21 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_measures' }, ({ old }) => {
       const id = (old as { id?: string }).id;
       if (id) measures.applyRemoteDelete(id);
+    })
+    .on('broadcast', { event: 'pins-hidden' }, ({ payload }) => {
+      if (role === 'narrator') return;
+      const ids = (payload as { ids?: unknown }).ids;
+      if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') pins.applyRemoteDelete(id);
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_pins', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      pins.applyRemote(row as PinRow);
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_pins', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
+      pins.applyRemote(row as PinRow);
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_pins' }, ({ old }) => {
+      const id = (old as { id?: string }).id;
+      if (id) pins.applyRemoteDelete(id);
     })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_annotations', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
       applyAnnotation(row as AnnotationRow);

@@ -76,6 +76,34 @@ botones que Atlas no muestra: la luz "Personalizada" (en Atlas se hace desde el 
 | **El tamaño del pincel de las salas no se guarda.** | En Atlas es de la escena y va en su archivo (`roomSizes`). Acá vive en `atlasStore` mientras la escena está abierta; después vuelve al que da la cuadrícula (`roomSizesOf`). |
 | **Sin probar:** pintar una sala con el pincel más grande y con Estabilización, y un muro a mano alzada con curvas. | `MapView.setRoomBrush` y `setWallDraw` solo le pasan lo elegido a Atlas (`setRoomTool`, `setLightingTool({ drawMode })`). |
 
+## Chinchetas
+
+Las dibuja, las arrastra y les abre el menú la pieza de Atlas (`PinRenderer`), traída entera, con
+sus íconos y su nombre debajo. La herramienta de Atlas (`NotePinTool`) no se trajo: enlaza archivos
+de Obsidian. En su lugar está `engine/Pins.ts` (poner, abrir, editar) y la pantalla `pin-note.js`.
+Se guardan en `map_pins` (`sql/map_pins.sql`, aplicada el 2026-12-08). Probado como narrador en la
+escena de prueba: poner una con P y clic, nombre, ícono y nota; se dibuja con su nombre y queda
+guardada; clic la abre, arrastrarla la mueve, el menú de clic derecho, revelarla, verla y leerla en
+la vista de jugadores (tecla D), y eliminarla.
+
+**Decisión de Gabriel, distinta de Atlas (2026-12-08):** la nota es de la chincheta y del
+encuentro, no un documento aparte: un texto (con Markdown) que puede nombrar documentos de la
+crónica entre corchetes dobles, `[[Carta de Zarlanga]]`. Por ahora un enlace busca una Revelación
+con ese título en la crónica de la escena y la abre.
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **Sin probar: una chincheta desde la pantalla de un jugador de verdad** (que le llegue al revelarla, que se le vaya al dejar de revelarla, que no reciba las demás). | Los permisos de `map_pins` solo le dan a un jugador las reveladas (`shown_to_players`). Como no le llega el aviso de la que deja de ver, el narrador se lo dice por el canal de la escena (`pins-hidden` en `sceneDb.ts`). Solo se probó con la vista previa del narrador. |
+| **Sin probar: un enlace que sí encuentra su revelación.** La crónica de prueba no tiene revelaciones. | `openLink` en `pin-note.js` busca en `revelations` por título (sin distinguir mayúsculas) y abre con `ABNShared.revelationScreen.showForPlayer`. Probado solo el aviso de que no existe. |
+| **Un jugador solo abre el enlace de una revelación que ya le entregaron.** Leer la nota no se la entrega. | Lo decide el acceso de siempre a las revelaciones (`check_revelation_access`). Habría que decidir si abrir el enlace desde una chincheta revelada la entrega sola. |
+| **Enlaces a otros documentos** (notas, objetos, contactos, recuentos). | Hoy solo Revelaciones; el resto de los tipos está en `features/shared/document-types/`. |
+| **Lo que ve un jugador cuenta solo la niebla.** En Atlas una chincheta revelada se ve donde los jugadores ven el mapa (niebla y visión de sus tokens). | `Pins.ts` le da a `setPlayerSight` lo que la niebla no tapa (`getCommittedCoverage`). Falta sumarle lo que ven los tokens con la iluminación dinámica. |
+| **"Ajustar"** del menú de la herramienta. | Está en el menú sin conectar. Una chincheta se pone donde se hace clic, sin cuadrícula. |
+| **Escaleras.** | Unen pisos, que el mapa nuevo no tiene: se sacaron del menú. |
+| **Mover una chincheta no se deshace.** | Las chinchetas no están en el historial de la escena (`UNDO_DEPTHS`). En Atlas, sí. |
+| **Vista previa de la nota** al pasar con Ctrl, **duplicar** y **renombrar** desde el menú. | En Atlas salen de `pinActions`, atado a Obsidian. Acá el menú es `atlas-shims/pixi/pinMenu.ts`: abrir, editar, revelar, mostrar nombre y eliminar. |
+| **Sin revisar:** la pantalla de la nota que se lee quedó más angosta después de la última prueba, y el color del ícono en el título. | `.map-scene__pin-modal--read` en `map-scene.css`. |
+
 ## Niebla
 
 La barra quedó como en Atlas: el tamaño del pincel es un botón con un punto que crece y abre su

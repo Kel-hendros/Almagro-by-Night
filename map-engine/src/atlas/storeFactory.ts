@@ -62,6 +62,8 @@ interface ShownActions {
   addObject<K extends AddedKind>(kind: K, data: ObjectInputs[K]): string;
   patchObject<K extends PatchedKind>(kind: K, id: string, changes: ObjectChanges[K]): void;
   removeObjects(ids: readonly string[]): void;
+  /** Deja de guardar mientras se arrastra una chincheta (`persistenceSlice` de Atlas). Acá no hace nada. */
+  setPersistenceEnabled(enabled: boolean): void;
   editWalls(remove: readonly string[], add: readonly WallInput[]): string[];
   toggleDoor(id: string): void;
   setDoorLocked(id: string, locked: boolean): void;
