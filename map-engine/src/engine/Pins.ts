@@ -40,6 +40,8 @@ export interface PinNoteValues {
 /** La pantalla de una chincheta: su nota para leer, o la chincheta para editarla. La dibuja quien usa el motor. */
 export interface PinNote extends PinNoteValues {
   mode: 'read' | 'edit';
+  /** Cuál es, para quien abre los enlaces de su nota; null si todavía no está en el mapa. */
+  id: string | null;
   /** Quien mira puede editarla (el narrador). */
   canEdit: boolean;
   /** Todavía no está en el mapa: se pone al guardar. */
@@ -324,6 +326,7 @@ export class Pins {
     return {
       ...this.values(pin),
       mode,
+      id,
       canEdit: this.gm(),
       isNew: id === null,
       maxName: MAX_PIN_NAME,

@@ -82,24 +82,37 @@
     });
   }
 
-  /** Abre el documento de la crónica que nombra un enlace. Por ahora, una Revelación con ese título. */
-  async function openLink(title) {
-    const alert = (message) => global.ABNShared?.modal?.alert?.(message, { title: "Enlace" });
-    const chronicleId = drawn?.chronicleId;
-    if (!title || !chronicleId || !global.supabase) return;
+  /** La revelación con ese título en la crónica, buscada con los permisos de siempre: la que quien mira ya puede ver. */
+  async function findRevelation(title, chronicleId) {
     // Sin comodines: el título se busca tal cual, sin distinguir mayúsculas.
     const exact = title.replace(/[\\%_]/g, (char) => `\\${char}`);
     const { data, error } = await global.supabase.from("revelations").select("id").eq("chronicle_id", chronicleId).ilike("title", exact).limit(1);
-    if (error) {
-      void alert("No se pudo buscar ese documento.");
-      return;
+    return { id: data?.[0]?.id ?? null, error };
+  }
+
+  /**
+   * Abre el documento de la crónica que nombra un enlace. Por ahora, una Revelación con ese título.
+   * A un jugador, abrirlo desde una chincheta revelada se la entrega (`open_map_pin_link`).
+   */
+  async function openLink(title) {
+    const alert = (message) => global.ABNShared?.modal?.alert?.(message, { title: "Enlace" });
+    const open = drawn;
+    if (!title || !open?.chronicleId || !global.supabase) return;
+    let found = null;
+    let failed = null;
+    if (open.note.id) {
+      const { data, error } = await global.supabase.rpc("open_map_pin_link", { p_pin_id: open.note.id, p_title: title });
+      found = data ?? null;
+      failed = error;
     }
-    const found = data?.[0];
+    // Sin esa función (o si falló), se busca entre lo que quien mira ya puede ver.
+    if (!found && (failed || !open.note.id)) ({ id: found, error: failed } = await findRevelation(title, open.chronicleId));
     if (!found) {
-      void alert(drawn?.note.canEdit ? `No hay una revelación llamada "${title}" en esta crónica.` : "Todavía no tenés acceso a ese documento.");
+      if (failed) void alert("No se pudo buscar ese documento.");
+      else void alert(open.note.canEdit ? `No hay una revelación llamada "${title}" en esta crónica.` : "Todavía no tenés acceso a ese documento.");
       return;
     }
-    global.ABNShared?.revelationScreen?.showForPlayer?.({ revelationId: found.id });
+    global.ABNShared?.revelationScreen?.showForPlayer?.({ revelationId: found });
   }
 
   function buildRead(note) {
