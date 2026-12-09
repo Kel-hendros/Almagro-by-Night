@@ -498,6 +498,13 @@
         ns.territory?.handleTabActivated?.("territorio");
     }
 
+    // ── Mundo (entidades de la crónica). Entrega 1: solo el narrador lo ve.
+    const mundoTab = document.getElementById("cd-tab-mundo");
+    if (mundoTab) {
+        if (isNarrator && window.ABNEntities?.catalog) mundoTab.classList.remove("hidden");
+        else mundoTab.remove();
+    }
+
     // ── Tab switching ──
     const tabButtons = getChronicleTabButtons();
 
@@ -507,6 +514,9 @@
         const scrollPos = scrollContainer?.scrollTop || 0;
         applyChronicleTab(target, { persist: true });
         if (scrollContainer) scrollContainer.scrollTop = scrollPos;
+        if (target === "mundo") {
+            void window.ABNEntities?.catalog?.activate({ chronicleId });
+        }
         if (target === "territorio") {
             void ensureTerritoryLoaded();
         } else {

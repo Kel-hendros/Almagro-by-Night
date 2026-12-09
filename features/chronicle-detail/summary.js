@@ -44,6 +44,7 @@
     if (type === "banner") return "Banner";
     if (type === "revelation") return "Revelación";
     if (type === "muestra") return "Muestra";
+    if (type === "entity") return "Mundo";
     return "Elemento";
   }
 
@@ -53,6 +54,7 @@
     if (type === "banner") return "Quitar banner";
     if (type === "revelation") return "Eliminar revelación";
     if (type === "muestra") return "Eliminar muestra";
+    if (type === "entity") return "Eliminar imágenes";
     return "Eliminar";
   }
 
@@ -69,6 +71,9 @@
     }
     if (item?.item_type === "muestra") {
       return `¿Eliminar la muestra "${label}"? La imagen se borrará y la notificación quedará marcada como "No encontrada".`;
+    }
+    if (item?.item_type === "entity") {
+      return `¿Eliminar las imágenes de "${label}"? La entidad queda, sin imagen. Esta acción no se puede deshacer.`;
     }
     return `¿Eliminar "${label}"? Esta acción no se puede deshacer.`;
   }
@@ -479,11 +484,12 @@
           if (!ok) return;
 
           button.disabled = true;
-          const { data, error } = await service().deleteChronicleStorageItem({
-            chronicleId,
-            itemType,
-            itemId,
-          });
+          // Las imágenes del Mundo se borran con la API de Storage desde acá (sin Edge Function).
+          const deleteItem =
+            itemType === "entity" && global.ABNEntities?.service?.deleteStorageItem
+              ? global.ABNEntities.service.deleteStorageItem(item)
+              : service().deleteChronicleStorageItem({ chronicleId, itemType, itemId });
+          const { data, error } = await deleteItem;
           if (error || data?.error || data?.deleted === false) {
             const message =
               error?.message ||

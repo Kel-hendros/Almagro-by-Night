@@ -1,7 +1,23 @@
 // supabase.js
-const SUPABASE_URL = "https://queitmvjucbjoeodsgqk.supabase.co";
-const SUPABASE_KEY =
+const PROD_SUPABASE_URL = "https://queitmvjucbjoeodsgqk.supabase.co";
+const PROD_SUPABASE_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF1ZWl0bXZqdWNiam9lb2RzZ3FrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE4Mzc2MjksImV4cCI6MjA2NzQxMzYyOX0.j_bBFPDCdyjEUNXRfFQPTbJoAPsrp9hOu5MW0PR3VRg";
+
+// Solo en localhost: si localStorage tiene "abnLocalSupabase" = {"url","key"}, la app usa
+// esa base (la copia local de `supabase start`) en vez de producción. Sirve para probar
+// migraciones antes de aplicarlas. Se apaga borrando la clave.
+function abnLocalSupabaseOverride() {
+  if (!/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)) return null;
+  try {
+    const cfg = JSON.parse(window.localStorage.getItem("abnLocalSupabase") || "null");
+    if (cfg && typeof cfg.url === "string" && typeof cfg.key === "string") return cfg;
+  } catch (_) {}
+  return null;
+}
+const ABN_LOCAL_SUPABASE = abnLocalSupabaseOverride();
+const SUPABASE_URL = ABN_LOCAL_SUPABASE ? ABN_LOCAL_SUPABASE.url : PROD_SUPABASE_URL;
+const SUPABASE_KEY = ABN_LOCAL_SUPABASE ? ABN_LOCAL_SUPABASE.key : PROD_SUPABASE_KEY;
+if (ABN_LOCAL_SUPABASE) console.warn("[ABN] Usando la base local:", SUPABASE_URL);
 window.ABN_SUPABASE_URL = SUPABASE_URL;
 window.supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 

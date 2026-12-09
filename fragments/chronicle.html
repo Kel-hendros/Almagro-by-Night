@@ -39,6 +39,7 @@
             <button class="app-tab active" data-tab="resumen">Resumen</button>
             <button class="app-tab" data-tab="jugadores">Jugadores</button>
             <button class="app-tab" data-tab="diario">Diario</button>
+            <button class="app-tab hidden" data-tab="mundo" id="cd-tab-mundo">Mundo</button>
             <button class="app-tab" data-tab="territorio">Mapa</button>
             <button class="app-tab" data-tab="mesa">Mesa Virtual</button>
         </div>
@@ -251,6 +252,30 @@
                             <span class="cd-skeleton-line"></span>
                             <span class="cd-skeleton-line cd-skeleton-line--short"></span>
                         </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="cd-tab-panel" data-panel="mundo">
+            <div class="ent-catalog" id="ent-catalog">
+                <div class="ent-catalog-toolbar">
+                    <div class="ent-search-wrap">
+                        <i data-lucide="search" class="ent-search-icon"></i>
+                        <input type="text" id="ent-search" class="ent-search" placeholder="Buscar en el Mundo" autocomplete="off">
+                    </div>
+                    <button class="btn btn--primary cd-add-list-btn cd-add-list-btn--compact" id="ent-new" type="button">+ Nueva entidad</button>
+                </div>
+                <form class="ent-new-form hidden" id="ent-new-form" autocomplete="off">
+                    <select id="ent-new-kind" class="ent-select" aria-label="Tipo"></select>
+                    <input type="text" id="ent-new-name" class="ent-input" placeholder="Nombre" maxlength="160">
+                    <button type="submit" class="btn btn--primary" id="ent-new-submit">Crear</button>
+                    <button type="button" class="btn btn--ghost" id="ent-new-cancel">Cancelar</button>
+                </form>
+                <div class="ent-kind-filters" id="ent-kind-filters"></div>
+                <div class="ent-grid" id="ent-grid">
+                    <div class="cd-skeleton-card" aria-hidden="true">
+                        <span class="cd-skeleton-line cd-skeleton-line--title"></span>
+                        <span class="cd-skeleton-line cd-skeleton-line--short"></span>
                     </div>
                 </div>
             </div>
@@ -618,6 +643,10 @@
 <script src="features/shared/document-types/note.js"></script>
 <script src="features/shared/document-types/recap.js"></script>
 <script src="features/shared/document-types/revelation.js"></script>
+<link rel="stylesheet" href="css/entities.css">
+<script src="features/entities/service.js"></script>
+<script src="features/entities/view.js"></script>
+<script src="features/entities/catalog.js"></script>
 <script src="features/chronicle-detail/service.js"></script>
 <script src="features/chronicle-detail/territory-support.js"></script>
 <script src="features/chronicle-detail/territory-pois.js"></script>
