@@ -138,8 +138,6 @@
       }));
     }
 
-    const canPass = (item) => item.id === data.activeInstanceId && !next.hidden && !next.disabled;
-
     function actions(item) {
       const box = element("div", "turn-actions");
       function add(icon, text, run) {
@@ -151,16 +149,11 @@
         };
         box.append(button);
       }
-      if (!item.isExtraAction) {
-        const hidden = !!item.token.hidden;
-        add(hidden ? "eye" : "eye-off", hidden ? "Mostrar" : "Ocultar", () => {
-          void opening.scene.updateTokens([item.token.id], { hidden: !hidden });
-        });
-        if (pendingNpc(item)) add("list-ordered", "Tirar iniciativa", () => rollNpc(item));
-      }
-      if (canPass(item)) {
-        add("skip-forward", "Pasar turno", advanceTurn);
-      }
+      const hidden = !!item.token.hidden;
+      add(hidden ? "eye" : "eye-off", hidden ? "Mostrar" : "Ocultar", () => {
+        void opening.scene.updateTokens([item.token.id], { hidden: !hidden });
+      });
+      if (pendingNpc(item)) add("list-ordered", "Tirar iniciativa", () => rollNpc(item));
       return box;
     }
 
@@ -292,7 +285,7 @@
       }
       line.append(score(item), body);
       li.append(line);
-      if (gm() && token && (!item.isExtraAction || canPass(item))) {
+      if (gm() && token && !item.isExtraAction) {
         const toggle = element("button", "btn-icon turn-toggle");
         toggle.type = "button";
         toggle.setAttribute("aria-expanded", String(expanded === item.id));
