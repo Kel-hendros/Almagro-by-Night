@@ -40,8 +40,8 @@
   }
 
   function shouldSkipTurn(inst) {
-    if (!inst) return true;
-    if (inst.visible === false) return true;
+    // La visibilidad sólo controla lo que ven los jugadores.
+    if (!inst || inst.canAct === false) return true;
     return isInstanceDown(inst);
   }
 

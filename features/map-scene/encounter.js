@@ -311,7 +311,7 @@
       return li;
     }
 
-    const eligible = (r) => !r.concealed && !!r.profile && !r.profile.down;
+    const eligible = (r) => !!r.profile && !r.profile.down;
     const pendingNpc = (r) => !r.isPC && !!r.profile && !r.profile.down && r.initiative == null;
 
     function render() {
@@ -326,7 +326,7 @@
         if (concealed && !gm()) continue;
         rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, concealed: !!concealed });
       }
-      rows.sort((a, b) => Number(a.concealed) - Number(b.concealed) ||
+      rows.sort((a, b) =>
         Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity));
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
       activeRing.follow(activeRow?.token?.id);
@@ -354,17 +354,17 @@
       }
       empty.hidden = rows.length > 0;
       empty.textContent = error ? "No se pudo leer la iniciativa." : "Todavía no hay participantes.";
-      const active = !!activeRow;
+      const active = !!data?.activeInstanceId;
       round.textContent = !rows.length ? "" : active ? "Ronda " + (data.round || 1) : rows.length + (rows.length === 1 ? " participante" : " participantes");
-      if (active && !startedOnce) panel.open = true;
-      if (active) startedOnce = true;
+      if (activeRow && !startedOnce) panel.open = true;
+      if (activeRow) startedOnce = true;
       if (activeRow?.id !== lastActiveId) revealActive();
       lastActiveId = activeRow?.id;
       if (!data?.activeInstanceId) startedOnce = false;
       controls.hidden = !gm() || !rows.length;
       npcs.hidden = !rows.some(pendingNpc);
       npcs.title = "Tirar iniciativa de los PNJ sin resultado, incluidos los ocultos";
-      next.title = next.disabled ? "Hace falta un participante visible con iniciativa que pueda actuar." : "";
+      next.title = next.disabled ? "Hace falta un participante con iniciativa que pueda actuar." : "";
       next.textContent = active ? "Siguiente turno" : "Iniciar combate";
       reset.disabled = !active && !rows.some((r) => r.initiative != null);
       reset.title = active ? "Finalizar combate" : "Reiniciar iniciativa";
@@ -383,7 +383,7 @@
       const state = {
         round: data.round || 1, activeInstanceId: data.activeInstanceId,
         instances: rows.filter((r) => r.initiative != null).map((r) => ({
-          ...r, visible: eligible(r), health: r.profile?.remaining ?? 1,
+          ...r, canAct: eligible(r), health: r.profile?.remaining ?? 0,
         })),
       };
       if (turns.nextTurn(state) && state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);

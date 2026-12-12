@@ -284,6 +284,8 @@ const order = {round:1,activeInstanceId:"bonus",instances:[
   {id:"hidden",visible:false,health:7,initiative:12},
 ]};
 assert(w.AEEncounterTurns.nextTurn(order));
+assert.equal(order.activeInstanceId,"hidden");
+assert(w.AEEncounterTurns.nextTurn(order));
 assert.equal(order.activeInstanceId,"pc");
 assert.equal(order.round,2);
 assert.equal(order.instances.length,2);
@@ -384,6 +386,8 @@ assert(avatar("v").querySelector("img"));
 assert(!avatar("v").querySelector(".turn-hidden"));
 for (const id of ["h","x"]) assert(avatar(id).querySelector('.turn-hidden [data-atlas-icon="eye-off"]'));
 const row = (id) => map.get(`#map-turns-list [data-id="${id}"]`);
+const turnOrder = () => Array.from(map.get("#map-turns-list").children, li => li.dataset.id);
+assert.deepEqual(turnOrder(), ["h", "v", "x"]);
 const pointer = (id, type) => row(id).dispatchEvent(new w.Event(type));
 assert.equal(map.get(".turn-marker").hidden, false);
 assert.equal(map.get(".turn-marker").style.width, "40px");
@@ -429,7 +433,23 @@ const combat = {
   round: 1, activeInstanceId: "v",
   instances: [{ id:"v", name:"Selene", initiative:14 }, { id:"h", name:"Guardia", initiative:5 }],
 };
-map.channels.get("map-turns:e").notify({ new: { data: combat } });
+const publishCombat = () => map.channels.get("map-turns:e").notify({ new: { data: combat } });
+publishCombat();
+assert.deepEqual(turnOrder(), ["v", "h"]);
+combat.instances[0].visible = false;
+publishCombat();
+assert.deepEqual(turnOrder(), ["v", "h"]);
+assert.equal(row("v").getAttribute("aria-current"), "step");
+opening.turnsPreview(true);
+assert.deepEqual(turnOrder(), ["h"]);
+assert.equal(map.get("#map-turns-round").textContent, "Ronda 1");
+assert(!map.get("#map-turns-list [aria-current]"));
+assert(map.get(".turn-marker").hidden);
+opening.turnsPreview(false);
+combat.instances[0].visible = true;
+combat.instances[1].visible = false;
+publishCombat();
+assert.deepEqual(turnOrder(), ["v", "h"]);
 const prevRpc = w.supabase.rpc;
 let advanced;
 w.supabase.rpc = async (rpc, args) => {

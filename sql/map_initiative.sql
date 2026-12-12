@@ -55,11 +55,9 @@ begin
       and exists (select from jsonb_array_elements(roster) r where r->>'id'=a.item->>'extraActionSourceInstanceId');
   roster := roster || extra;
   active := d->>'activeInstanceId';
+  -- Ocultar al participante conserva su turno, incluidas sus acciones adicionales.
   if active is not null and not exists (
-    select from jsonb_array_elements(roster) i
-    where i->>'id'=active and i->>'visible' is distinct from 'false'
-      and not exists (select from jsonb_array_elements(roster) src
-        where src->>'id'=i->>'extraActionSourceInstanceId' and src->>'visible'='false')
+    select from jsonb_array_elements(roster) i where i->>'id'=active
   ) then active := null; end if;
   d := coalesce(d,'{}'::jsonb) || jsonb_build_object('instances',roster,'activeInstanceId',active);
   update public.encounters set data=d where id=enc and data is distinct from d;
@@ -119,7 +117,7 @@ begin
     end if;
     select i into target from jsonb_array_elements(roster) i
       where i->>'characterSheetId'=p_target and i->>'isPC'='true'
-        and i->>'isExtraAction' is distinct from 'true' and i->>'visible'='true' limit 1;
+        and i->>'isExtraAction' is distinct from 'true' limit 1;
     if target is null then return null; end if;
     p_target := target->>'id';
   elsif not gm then raise insufficient_privilege;
@@ -141,7 +139,7 @@ begin
     else
       if playing is not true or p_value is null or p_value not in (turn_round,turn_round+1)
         or not exists (select from jsonb_array_elements(roster) i where i->>'id'=p_target
-            and i->>'visible'='true' and i->>'initiative' is not null
+            and i->>'initiative' is not null
             and coalesce((i->>'extraActionRound')::integer,p_value)>=p_value) then raise invalid_parameter_value; end if;
       turn_round := p_value;
       select jsonb_agg(i order by pos) into roster from jsonb_array_elements(roster) with ordinality a(i,pos)
