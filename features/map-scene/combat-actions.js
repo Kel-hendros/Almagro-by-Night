@@ -78,8 +78,8 @@
       if (!item.isPC) {
         if (p.fortitude > 0) choice("resist", "shield", "Resistir", false);
         else {
-          const roll = add("shield", "Resistir", () => resist(item, false));
-          roll.title = pool ? "Resistencia · " + pool + "d10 · Dificultad 6" : "Sin dados de Resistencia";
+          const subtitle = pool ? "Resistencia · " + pool + "d10 · Dificultad 6" : "Sin dados de Resistencia";
+          const roll = add("shield", "Resistir", () => resist(item, false), subtitle);
           roll.disabled = saving || !pool;
         }
       }

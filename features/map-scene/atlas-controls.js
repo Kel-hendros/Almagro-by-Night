@@ -342,11 +342,15 @@
 
   /** `text()` da lo que dice el cartel de `target`: `{ label, shortcut, subtitle }`. */
   function tooltip(target, text) {
-    target.addEventListener("pointerenter", () => {
+    function schedule() {
       hideTooltip();
       tipTarget = target;
       tipTimer = setTimeout(() => showTooltip(target, text()), TOOLTIP_DELAY_MS);
-    });
+    }
+    target.addEventListener("pointerenter", schedule);
+    target.addEventListener("focus", () => { if (target.matches(":focus-visible")) schedule(); });
+    target.addEventListener("blur", () => { if (tipTarget === target) hideTooltip(); });
+    target.addEventListener("keydown", (event) => { if (event.key === "Escape") hideTooltip(); });
     target.addEventListener("pointerleave", hideTooltip);
     target.addEventListener("pointerdown", hideTooltip);
   }

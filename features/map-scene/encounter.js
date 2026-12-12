@@ -151,14 +151,20 @@
 
     function actions(item) {
       const box = element("div", "turn-actions");
-      function add(icon, text, run) {
-        const button = element("button", "btn btn--secondary btn--sm", text);
+      const row = element("div", "turn-action-row");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Acciones de " + item.name);
+      box.append(row);
+      function add(icon, label, run, subtitle) {
+        const button = element("button", "btn-icon btn-icon--lg");
         button.type = "button";
-        button.prepend(ns.atlasControls.icon(icon));
+        button.setAttribute("aria-label", label);
+        button.append(ns.atlasControls.icon(icon));
+        ns.atlasControls.tooltip(button, () => ({ label, subtitle }));
         button.onclick = () => {
           if (!disposed && gm() && !busy) run();
         };
-        box.append(button);
+        row.append(button);
         return button;
       }
       const hidden = !!item.token.hidden;
@@ -353,6 +359,7 @@
       if (list.contains(focus)) focus.onblur = null;
       clearHover();
       list.replaceChildren(...content);
+      ns.atlasControls.dropStaleTooltip();
       global.ABNMapEngine?.drawAtlasIcons?.(list);
       if (editing) {
         const updated = content[rows.indexOf(editing)].querySelector("input");
@@ -426,6 +433,7 @@
       opening.updateTurns = opening.turnsPreview = null;
       npcs.onclick = next.onclick = reset.onclick = null;
       list.replaceChildren();
+      ns.atlasControls.dropStaleTooltip();
       round.textContent = "";
     };
   }

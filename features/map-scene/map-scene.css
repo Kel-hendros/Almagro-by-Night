@@ -1203,7 +1203,7 @@ button.turn-person:hover {
     padding: 5px;
     color: var(--color-text-secondary);
 }
-.turn-toggle svg, .turn-actions svg {
+.turn-toggle svg {
     width: 15px;
     height: 15px;
 }
@@ -1247,21 +1247,33 @@ button.turn-person:hover {
 #map-turns input.turn-score::placeholder { text-align: center; }
 #map-turns input.turn-score:focus { outline: 2px solid var(--color-accent); }
 .turn-actions {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
+    display: grid;
+    gap: 7px;
     margin: 4px 0 6px;
 }
-.turn-actions .btn {
+.turn-action-row {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+}
+.turn-action-row .btn-icon svg {
+    width: 18px;
+    height: 18px;
+}
+.turn-action-row .btn-icon {
+    min-width: 0;
+    color: var(--color-text-secondary);
+}
+.turn-action-row .btn-icon:is(:hover, [aria-expanded="true"]):enabled {
+    color: var(--color-text-primary);
+    border-color: var(--color-accent);
+}
+.turn-adjust .btn {
     flex: 1;
     white-space: nowrap;
     gap: 6px;
 }
-
-.turn-actions > .btn { flex: 1 0 45%; padding-inline: 6px; }
-.turn-actions > .btn[aria-expanded="true"] { border-color: var(--color-accent); }
 .turn-adjust {
-    order: 1;
     width: 100%;
     display: grid;
     gap: 7px;
