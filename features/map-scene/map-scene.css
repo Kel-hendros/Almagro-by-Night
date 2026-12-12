@@ -14,6 +14,21 @@ body {
     background: var(--color-bg-base);
 }
 
+/* La ficha ya reserva espacio para su navegación y muestra la barra de encuentro. */
+html.embed-mode .content:has(.map-scene) {
+    padding-bottom: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
+html.embed-mode .map-scene {
+    height: 100dvh;
+}
+
+html.embed-mode .mesa-head:has(#map-scene-status.hidden) {
+    display: none;
+}
+
 .map-scene__canvas {
     position: relative;
     flex: 1;

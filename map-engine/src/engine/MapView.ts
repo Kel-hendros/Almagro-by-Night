@@ -174,6 +174,8 @@ export class MapView {
     const scheduler = new RenderScheduler(app);
 
     const viewport = new Viewport({
+      // El gesto que consume el mapa no debe desplazar la ficha que lo contiene.
+      passiveWheel: false,
       screenWidth: width,
       screenHeight: height,
       events: app.renderer.events,
@@ -1009,9 +1011,12 @@ export class MapView {
 
   private resize(width: number, height: number): void {
     if (width < 1 || height < 1) return;
+    // Mantener el punto de mira si cambia la ventana o la altura de la persiana.
+    const center = this.viewport.center;
     this.app.renderer.resize(width, height);
     this.viewport.resize(width, height);
     refitZoomRange(this.viewport);
+    this.viewport.moveCenter(center);
     this.scheduler.requestRender();
   }
 }
