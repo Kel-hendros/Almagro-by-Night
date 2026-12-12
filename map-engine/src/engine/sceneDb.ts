@@ -79,7 +79,7 @@ export interface OpenSceneOptions {
   onSceneChange?(scene: SceneInfo): void;
   /** La escena dejó de estar disponible para quien mira (el narrador la sacó de juego o la borró). */
   onClosed?(): void;
-  onDoorPrompt?(prompt: DoorPrompt | null): void;
+  onDoorPrompt?(doorId: string, prompt: DoorPrompt | null): void;
   onDoorNotice?(message: string): void;
 }
 
@@ -942,7 +942,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const doors = doorRequests({
     store, send, mine, narrator: role === 'narrator',
     inGame: () => scene.status === 'in_game',
-    show: (prompt) => options.onDoorPrompt?.(prompt),
+    show: (doorId, prompt) => options.onDoorPrompt?.(doorId, prompt),
     notice: (message) => options.onDoorNotice?.(message),
   });
 

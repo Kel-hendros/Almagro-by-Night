@@ -15,6 +15,7 @@ import { MapImage } from './MapImage';
 import { createSceneStore, squareGrid, type MapToken, type SceneStore, type TokenChanges, type TokenCopy } from './sceneStore';
 import { TokenClipboard } from './TokenClipboard';
 import { TokenDialogHost, type TokenDialog } from './TokenDialog';
+import { BADGE_SHARE } from '../atlas/pixi/lighting/DoorIcons';
 import { TokenLayer } from './TokenLayer';
 import { Lighting } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
@@ -857,16 +858,18 @@ export class MapView {
   }
 
   /** El aviso sigue a la puerta con el zoom y el desplazamiento del mapa. */
-  followDoor(id: string, place: (x: number, y: number) => void): () => void {
-    let lastX = NaN, lastY = NaN;
+  followDoor(id: string, place: (x: number, y: number, radius: number) => void): () => void {
+    let lastX = NaN, lastY = NaN, lastRadius = NaN;
     const update = () => {
       const wall = this.store.getState().walls[id];
       if (!wall) return;
       const { x, y } = this.viewport.toScreen((wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2);
-      if (x === lastX && y === lastY) return;
+      const radius = BADGE_SHARE * this.grid.gridSize * this.viewport.scale.x;
+      if (x === lastX && y === lastY && radius === lastRadius) return;
       lastX = x;
       lastY = y;
-      place(x, y);
+      lastRadius = radius;
+      place(x, y, radius);
     };
     // Centrar y encuadrar también mueven la cámara, sin emitir un gesto de desplazamiento.
     update();

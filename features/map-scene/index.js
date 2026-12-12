@@ -1090,10 +1090,7 @@
     else if (key === "p") choose({ tool: "pin" });
     // La vista del narrador o la de los jugadores.
     else if (key === "d" && current?.scene?.role === "narrator") {
-      playerPreview = !playerPreview;
-      current.turnsPreview?.(playerPreview);
-      current.view.refreshPermissions();
-      toolbar?.refresh();
+      setPlayerPreview(!playerPreview);
     }
   }
 
@@ -1102,44 +1099,116 @@
     return new URLSearchParams(query).get("id");
   }
 
-  // El aviso queda a mano aunque la puerta esté fuera de la cámara. El aro sigue al mapa.
-  function showDoorPrompt(open, prompt) {
-    open.stopDoorPrompt?.();
-    open.stopDoorPrompt = null;
-    if (!prompt || current !== open) return;
-    const { element, icon, drawIcons } = ns.atlasControls;
+  function setPlayerPreview(value) {
+    playerPreview = value;
+    current.closeDoorCard?.();
+    current.doorPrompts?.forEach(({ mark }) => { mark.hidden = value; });
+    current.turnsPreview?.(value);
+    current.view.refreshPermissions();
+    toolbar?.refresh();
+  }
+
+  // La marca cubre el control de la puerta. Consultar un pedido nunca cambia el muro.
+  function showDoorPrompt(open, doorId, prompt) {
+    if (current !== open) return;
+    const prompts = open.doorPrompts ??= new Map();
+    prompts.get(doorId)?.remove();
+    if (!prompt) return;
+    const { element } = ns.atlasControls;
     const canvas = el("map-scene-canvas");
+    const name = prompt.name || "Un personaje";
+    const mark = element("button", "map-door-mark");
+    mark.type = "button";
+    mark.hidden = playerPreview;
+    mark.setAttribute("aria-expanded", "false");
+    const label = prompt.count > 1 ? prompt.count + " pedidos de apertura" : name + " quiere abrir esta puerta";
+    mark.setAttribute("aria-label", label);
+    mark.title = label;
+    mark.append(element("span", "map-door-badge", prompt.count > 1 ? String(prompt.count) : "!"));
+
     const card = element("section", "map-door-ask");
+    card.hidden = true;
     card.setAttribute("aria-label", "Pedido de apertura");
-    const mark = element("span", "map-door-mark");
-    mark.setAttribute("aria-hidden", "true");
     const description = element("p");
-    description.setAttribute("role", "status");
-    description.append(element("strong", "", prompt.name || "Un personaje"), " quiere abrir esta puerta.");
+    description.append(element("strong", "", name), " quiere abrir esta puerta.");
     const actions = element("div", "map-door-actions");
-    const button = (label, variant, action) => {
-      const node = element("button", "btn " + variant, label);
+    const button = (text, variant, accept) => {
+      const node = element("button", "btn " + variant, text);
       node.type = "button";
-      node.addEventListener("click", action);
+      node.addEventListener("click", () => prompt.answer(accept));
       actions.append(node);
-      return node;
     };
-    const locate = button("Ver puerta", "btn--ghost", () => open.view.centerDoor(prompt.doorId));
-    locate.prepend(icon("locate-fixed"));
-    button("Rechazar", "btn--ghost", () => prompt.answer(false));
-    button(prompt.locked ? "Destrabar y abrir" : "Abrir", "btn--primary", () => prompt.answer(true));
+    button("Rechazar", "btn--ghost", false);
+    button(prompt.locked ? "Destrabar y abrir" : "Abrir", "btn--primary", true);
     card.append(description, actions);
     canvas.append(mark, card);
-    drawIcons();
-    const stop = open.view.followDoor(prompt.doorId, (x, y) => {
-      mark.style.left = x + "px";
-      mark.style.top = y + "px";
+
+    let x, y, radius, offscreen;
+    function position() {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      const r = Math.max(15, radius + 4);
+      offscreen = x < 0 || y < 0 || x > w || y > h;
+      const size = offscreen ? 15 : r;
+      const cx = offscreen ? Math.max(24, Math.min(w - 24, x)) : x;
+      const cy = offscreen ? Math.max(26, Math.min(h - 86, y)) : y;
+      mark.classList.toggle("is-offscreen", offscreen);
+      mark.classList.toggle("is-near-top", !offscreen && y < r + 20);
+      mark.classList.toggle("is-near-right", !offscreen && x > w - r - 20);
+      mark.title = offscreen ? "Ver puerta · " + label : label;
+      mark.style.width = mark.style.height = 2 * size + "px";
+      mark.style.left = cx + "px";
+      mark.style.top = cy + "px";
+      if (card.hidden) return;
+      const above = cy - size - 24 - card.offsetHeight;
+      const top = above >= 8 ? above : cy + size + 24;
+      card.style.top = Math.max(8, Math.min(h - card.offsetHeight - 8, top)) + "px";
+      card.style.left = Math.max(8, Math.min(w - card.offsetWidth - 8, cx - card.offsetWidth / 2)) + "px";
+    }
+    function outside(event) {
+      if (!mark.contains(event.target) && !card.contains(event.target)) close();
+    }
+    function escape(event) {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      close();
+      mark.focus({ preventScroll: true });
+    }
+    function close() {
+      if (card.hidden) return;
+      card.hidden = true;
+      mark.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape, true);
+      open.closeDoorCard = null;
+    }
+    mark.addEventListener("click", () => {
+      if (offscreen) open.view.centerDoor(doorId);
+      else if (!card.hidden) return close();
+      open.closeDoorCard?.();
+      open.closeDoorCard = close;
+      card.hidden = false;
+      mark.setAttribute("aria-expanded", "true");
+      position();
+      document.addEventListener("pointerdown", outside, true);
+      document.addEventListener("keydown", escape, true);
     });
-    open.stopDoorPrompt = () => {
+    const stop = open.view.followDoor(doorId, (px, py, pr) => {
+      x = px;
+      y = py;
+      radius = pr;
+      position();
+    });
+    const resize = new ResizeObserver(position);
+    resize.observe(canvas);
+    resize.observe(card);
+    prompts.set(doorId, { mark, remove() {
+      close();
       stop();
+      resize.disconnect();
       card.remove();
       mark.remove();
-    };
+      prompts.delete(doorId);
+    } });
   }
 
   async function closeCurrent() {
@@ -1152,7 +1221,7 @@
     const open = current;
     current = null;
     if (!open) return;
-    open.stopDoorPrompt?.();
+    open.doorPrompts?.forEach((prompt) => prompt.remove());
     open.stopWatching?.();
     open.stopEncounter?.();
     el("mesa-panel")?.hidePopover?.();
@@ -1217,7 +1286,7 @@
           console.warn("map-scene:", message, error);
           setMessage(message, true);
         },
-        onDoorPrompt: (prompt) => showDoorPrompt(opening, prompt),
+        onDoorPrompt: (doorId, prompt) => showDoorPrompt(opening, doorId, prompt),
         onDoorNotice: (message) => { if (current === opening) setMessage(message); },
         onSceneChange: (scene) => {
           if (current !== opening) return;
@@ -1442,10 +1511,7 @@
       narratorView: () => !playerPreview,
       setNarratorView: (on) => {
         if (!current) return;
-        playerPreview = !on;
-        current.turnsPreview?.(playerPreview);
-        current.view.refreshPermissions();
-        toolbar?.refresh();
+        setPlayerPreview(!on);
       },
     });
     el("map-scene-scene-button").addEventListener("click", (event) => {

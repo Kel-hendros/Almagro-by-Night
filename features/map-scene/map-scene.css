@@ -854,14 +854,64 @@ button.map-scene__menu-row:disabled {
     display: none;
 }
 
+.map-door-mark {
+    --door-alert: color-mix(in srgb, var(--color-warning) 75%, white);
+    position: absolute;
+    z-index: 3;
+    padding: 0;
+    box-sizing: border-box;
+    transform: translate(-50%, -50%);
+    border: 3px solid var(--door-alert);
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: 0 0 0 2px #18120ed9, 0 2px 8px #0008;
+    cursor: pointer;
+}
+.map-door-badge {
+    position: absolute;
+    bottom: calc(85% - 6px);
+    left: calc(85% - 6px);
+    display: grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 3px;
+    box-sizing: border-box;
+    border-radius: 50px;
+    background: var(--door-alert);
+    color: #18120e;
+    font: 800 16px/1 var(--app-font-body);
+    box-shadow: 0 0 0 2px currentColor;
+}
+.map-door-mark.is-near-top .map-door-badge {
+    top: calc(85% - 6px);
+    bottom: auto;
+}
+.map-door-mark.is-near-right .map-door-badge {
+    right: calc(85% - 6px);
+    left: auto;
+}
+.map-door-mark.is-offscreen .map-door-badge {
+    inset: 0;
+    height: 100%;
+}
+.map-door-mark:hover,
+.map-door-mark:focus-visible,
+.map-door-mark[aria-expanded="true"] {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .map-door-badge { animation: map-door-notice 0.5s ease-out 2; }
+}
+@keyframes map-door-notice {
+    50% { transform: scale(1.25); }
+}
 .map-door-ask {
     position: absolute;
     z-index: 5;
-    top: 14px;
-    left: 50%;
-    transform: translateX(-50%);
     width: max-content;
-    max-width: calc(100% - 24px);
+    max-width: calc(100% - 16px);
     box-sizing: border-box;
     padding: 14px;
     border-radius: 12px;
@@ -886,25 +936,6 @@ button.map-scene__menu-row:disabled {
 .map-door-actions .btn {
     height: 34px;
     padding: 0 10px;
-}
-.map-door-actions .btn:first-child {
-    margin-right: auto;
-    color: var(--color-text-secondary);
-}
-.map-door-actions svg {
-    width: 16px;
-    height: 16px;
-}
-.map-door-mark {
-    position: absolute;
-    z-index: 2;
-    pointer-events: none;
-    transform: translate(-50%, -50%);
-    width: 42px;
-    height: 42px;
-    border-radius: 50%;
-    border: 3px solid var(--color-accent);
-    box-shadow: 0 0 0 2px var(--color-text-on-accent), inset 0 0 0 2px var(--color-text-on-accent), var(--shadow-popover);
 }
 
 #mesa-panel {

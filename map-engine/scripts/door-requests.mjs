@@ -1,4 +1,5 @@
 // Desde map-engine, ejecutar con node scripts/door-requests.mjs.
+import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
@@ -46,11 +47,17 @@ try {
   state().putToken({ ...token, x: edge + 0.1 });
   assert.equal(target(), 'a');
   state().putToken(token);
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   let prompt = null;
+  let northPrompt = null;
   let playing = true;
   const messages = [];
   const sent = [];
-  const ports = { inGame: () => playing, mine, notice: (text) => messages.push(text), show: (p) => { prompt = p; } };
+  const ports = { inGame: () => playing, mine, notice: (text) => messages.push(text), show(id, p) {
+    if (id === 'door') prompt = p;
+    else if (id === 'north') northPrompt = p;
+    else assert.fail(id);
+  } };
   const narrator = doorRequests({ ...ports, narrator: true, store: gm, send: (_, data) => client.dismiss(data) });
   const client = doorRequests({ ...ports, narrator: false, store: player, send(event, data) {
     sent.push(event);
@@ -66,11 +73,25 @@ try {
     assert(prompt.locked && prompt.name === 'Roberto');
     assert(!state().walls.door.open);
     const stale = prompt;
+    for (let i = 0; i < 5; i++) mock.timers.tick(25_000);
+    assert.equal(sent.length, 6);
+    assert.equal(prompt, stale, 'renovar mantiene la misma marca sin cerrar la tarjeta');
+    const north = { ...door, id: 'north', x1: 115, y1: 30, x2: 170, y2: 30 };
+    for (const store of [gm, player]) store.getState().putWall(north);
+    client.request('north', 'a');
+    assert.equal(northPrompt.name, 'Roberto');
+    assert.equal(prompt, stale);
     state().moveToken('b', 115, 80);
     client.request('door', 'b');
+    assert.equal(prompt.count, 2);
+    assert.equal(northPrompt.count, 1);
+    northPrompt.answer(false);
+    assert.equal(northPrompt, null);
+    assert.equal(prompt.name, 'Roberto');
     prompt.answer(false);
     assert.equal(messages.at(-1), 'La puerta sigue cerrada.');
     assert.equal(prompt.name, 'Eva');
+    assert.equal(prompt.count, 1);
     stale.answer(true);
     assert(!gm.getState().walls.door.open);
     gm.getState().moveToken('b', 50, 80);
@@ -93,14 +114,26 @@ try {
     assert.equal(prompt, null);
     state().putToken(token);
     client.request('door', 'a');
+    state().moveToken('a', 20, 80);
+    assert.equal(prompt, null);
+    const before = sent.length;
+    mock.timers.tick(100_000);
+    assert.equal(sent.length, before, 'alejarse cancela las renovaciones');
+    narrator.receive({ id: 'offline', tokenId: 'a', doorId: 'door' });
+    assert.equal(prompt.name, 'Roberto');
+    mock.timers.tick(91_000);
+    assert.equal(prompt, null, 'retirar la marca si se pierde la conexión');
+    state().putToken(token);
+    client.request('door', 'a');
     playing = false;
     narrator.refresh();
     assert.equal(prompt, null);
     assert(!gm.getState().walls.door.open);
-    console.log('OK: cercanía, visibilidad, propiedad, cola, rechazo, apertura, deshacer, orden de entrega y fin de encuentro');
+    console.log('OK: cercanía, visibilidad, propiedad, marcas simultáneas, cola, renovación, desconexión, rechazo, apertura, deshacer, orden de entrega y fin de encuentro');
   } finally {
     client.close();
     narrator.close();
+    mock.timers.reset();
   }
 } finally {
   await server.close();

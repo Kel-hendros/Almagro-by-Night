@@ -7,7 +7,9 @@ import { toSegment, wallSegments } from './wallSegments';
 
 // Mismo alcance que PlayerDoorAsks de Atlas, medido al tramo desde el borde del token.
 const REACH_CELLS = 1.5;
-const EXPIRES_MS = 45_000;
+// Una pestaña puede quedar en segundo plano. Solo caduca la marca de un jugador desconectado.
+const RENEW_MS = 25_000;
+const DISCONNECTED_MS = 90_000;
 
 function distanceFromEdge(token: MapToken, wall: MapWall, state: SceneState): number {
   const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1;
@@ -55,7 +57,7 @@ interface Ask {
   tokenId: string;
 }
 export interface DoorPrompt {
-  doorId: string;
+  count: number;
   name: string;
   locked: boolean;
   answer(open: boolean): void;
@@ -67,7 +69,7 @@ interface Ports {
   inGame(): boolean;
   mine(token: MapToken): boolean;
   send(event: string, payload: object): void;
-  show(prompt: DoorPrompt | null): void;
+  show(doorId: string, prompt: DoorPrompt | null): void;
   notice(message: string): void;
 }
 
@@ -78,7 +80,7 @@ export function doorRequests(ports: Ports) {
   const state = ports.store.getState;
   // Un clic al soltar puede llegar al narrador antes que el UPDATE de la posición del PJ.
   const arriving = new Map<string, Ask & { timer: ReturnType<typeof setTimeout> }>();
-  let shown = '';
+  const shown = new Map<string, string>();
   let closed = false;
 
   function valid(ask: Ask): boolean {
@@ -92,7 +94,8 @@ export function doorRequests(ports: Ports) {
     const ask = pending.get(id) ?? arriving.get(id);
     if (!ask) return;
     arriving.delete(id);
-    clearTimeout(ask.timer);
+    if (ports.narrator) clearTimeout(ask.timer);
+    else clearInterval(ask.timer);
     pending.delete(id);
   }
 
@@ -114,40 +117,52 @@ export function doorRequests(ports: Ports) {
       }
     }
     if (!ports.narrator) return;
-    const ask = pending.values().next().value;
-    if (!ask) {
-      if (shown) ports.show(null);
-      shown = '';
-      return;
+    // Un aviso independiente por puerta, en orden de llegada dentro de cada una.
+    const groups = new Map<string, Ask[]>();
+    for (const ask of pending.values()) {
+      const queue = groups.get(ask.doorId);
+      if (queue) queue.push(ask);
+      else groups.set(ask.doorId, [ask]);
     }
-    const { id, doorId, tokenId } = ask;
-    const name = state().tokens[tokenId]!.name;
-    const locked = !!state().walls[doorId]!.locked;
-    const key = JSON.stringify([id, name, locked]);
-    if (key === shown) return;
-    shown = key;
-    ports.show({ doorId, name, locked, answer(open) {
-      if (shown !== key || !pending.has(id) || !valid(ask)) return;
-      const wall = state().walls[doorId]!;
-      if (open && !!wall.locked === locked) {
-        // Aceptar una puerta trabada es una decisión explícita. Un solo paso al deshacer.
-        const { locked: _lock, ...rest } = wall;
-        state().putWall({ ...rest, open: true });
-      } else {
-        remove(id);
-        ports.send('door-dismiss', { id });
-        refresh();
-      }
-    } });
+    for (const doorId of shown.keys()) {
+      if (groups.has(doorId)) continue;
+      shown.delete(doorId);
+      ports.show(doorId, null);
+    }
+    for (const [doorId, queue] of groups) {
+      const ask = queue[0]!;
+      const name = state().tokens[ask.tokenId]!.name;
+      const locked = !!state().walls[doorId]!.locked;
+      const key = JSON.stringify([ask.id, name, locked, queue.length]);
+      if (key === shown.get(doorId)) continue;
+      shown.set(doorId, key);
+      ports.show(doorId, { name, locked, count: queue.length, answer(open) {
+        if (shown.get(doorId) !== key || !pending.has(ask.id) || !valid(ask)) return;
+        const wall = state().walls[doorId]!;
+        if (open && !!wall.locked === locked) {
+          // Aceptar una puerta trabada es una decisión explícita. Un solo paso al deshacer.
+          const { locked: _lock, ...rest } = wall;
+          state().putWall({ ...rest, open: true });
+        } else {
+          remove(ask.id);
+          ports.send('door-dismiss', { id: ask.id });
+          refresh();
+        }
+      } });
+    }
+  }
+
+  function expireIfAbsent(id: string) {
+    return setTimeout(() => {
+      remove(id);
+      refresh();
+    }, DISCONNECTED_MS);
   }
 
   function add(ask: Ask): boolean {
     if (pending.has(ask.id) || [...pending.values()].some((item) => item.doorId === ask.doorId && item.tokenId === ask.tokenId)) return false;
-    const timer = setTimeout(() => {
-      remove(ask.id);
-      if (!ports.narrator) ports.notice('El pedido de apertura venció.');
-      refresh();
-    }, EXPIRES_MS);
+    const timer = ports.narrator ? expireIfAbsent(ask.id)
+      : setInterval(() => ports.send('door-request', ask), RENEW_MS);
     pending.set(ask.id, { ...ask, timer });
     return true;
   }
@@ -169,7 +184,14 @@ export function doorRequests(ports: Ports) {
       if (!ports.narrator || !payload) return;
       const { id, doorId, tokenId } = payload;
       if (typeof id !== 'string' || typeof doorId !== 'string' || typeof tokenId !== 'string') return;
-      if (closed || !ports.inGame() || pending.has(id) || arriving.has(id)) return;
+      if (closed || !ports.inGame() || arriving.has(id)) return;
+      const prior = pending.get(id);
+      if (prior) {
+        if (prior.doorId !== doorId || prior.tokenId !== tokenId) return;
+        clearTimeout(prior.timer);
+        prior.timer = expireIfAbsent(id);
+        return;
+      }
       const ask = { id, doorId, tokenId };
       if (valid(ask)) {
         if (add(ask)) refresh();
@@ -192,7 +214,8 @@ export function doorRequests(ports: Ports) {
         if (!ports.narrator) ports.send('door-dismiss', { id });
         remove(id);
       }
-      if (shown) ports.show(null);
+      for (const doorId of shown.keys()) ports.show(doorId, null);
+      shown.clear();
     },
   };
 }
