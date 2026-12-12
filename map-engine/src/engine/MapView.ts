@@ -13,6 +13,7 @@ import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
 import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
 import { createSceneStore, squareGrid, type MapToken, type SceneStore, type TokenChanges, type TokenCopy } from './sceneStore';
+import { isDecor } from './decor';
 import { TokenClipboard } from './TokenClipboard';
 import { TokenDialogHost, type TokenDialog } from './TokenDialog';
 import { BADGE_SHARE } from '../atlas/pixi/lighting/DoorIcons';
@@ -215,7 +216,9 @@ export class MapView {
       requestRender: () => scheduler.requestRender(),
       canEdit: options.canEdit ?? (() => true),
       bounds: () => map.worldRect,
-      canMove: options.canMove ?? (() => true),
+      canMove: (token) => isDecor(token)
+        ? (options.canEdit?.() ?? true) && !options.playerView?.() && !token.resource.locked
+        : (options.canMove?.(token) ?? true),
       onDrag: (id, x, y) => {
         lighting.hold(id, { x, y });
         measuring.current?.hold(id, { x, y });
@@ -287,6 +290,16 @@ export class MapView {
       change: (id, changes) => changeTokens([id], changes),
     });
 
+    const addCopies = async (copies: TokenCopy[]) => {
+      if (options.onTokensAdd) return options.onTokensAdd(copies);
+      const added = copies.map((copy) => ({ ...copy, id: crypto.randomUUID() }));
+      for (const token of added) store.getState().putToken(token);
+      return added.map((token) => token.id);
+    };
+    const copyFailed = (error: unknown) => {
+      console.warn('map-engine: no se pudieron sumar las copias', error);
+      options.onNotice?.('No se pudieron copiar los elementos seleccionados.');
+    };
     const clipboard = new TokenClipboard({
       atlas,
       store,
@@ -294,16 +307,8 @@ export class MapView {
       canvas: app.canvas,
       canEdit: () => !playerView() && (options.canEdit?.() ?? true),
       bounds: () => map.worldRect,
-      add: async (copies) => {
-        if (options.onTokensAdd) return options.onTokensAdd(copies);
-        const added = copies.map((copy) => ({ ...copy, id: crypto.randomUUID() }));
-        for (const token of added) store.getState().putToken(token);
-        return added.map((token) => token.id);
-      },
-      failed: (error) => {
-        console.warn('map-engine: no se pudieron sumar las copias', error);
-        options.onNotice?.('No se pudieron copiar los elementos seleccionados.');
-      },
+      add: addCopies,
+      failed: copyFailed,
     });
 
     // Las mediciones van sobre la iluminación; los cuerpos de las áreas, debajo de los tokens.
@@ -348,6 +353,14 @@ export class MapView {
       atlas,
       drawing,
       tokenAt: (x, y) => tokens.hitTest(x, y),
+      decorAt: (x, y) => tokens.decorAt(x, y),
+      duplicateDecor: ({ id: _id, resource, ...copy }) => {
+        const step = grid.gridSize;
+        const shifted = (pos: number, limit = Infinity) => pos + step < limit ? pos + step : Math.max(0, pos - step);
+        const x = shifted(copy.x, map.worldRect?.width);
+        const y = shifted(copy.y, map.worldRect?.height);
+        void addCopies([{ ...copy, x, y, resource: { ...resource, locked: false } }]).catch(copyFailed);
+      },
       changeTokens,
       editToken: (id) => tokenDialog.edit(id),
       fogPictureUrl: (path) => options.fogPictureUrl?.(path) ?? path,
@@ -449,7 +462,7 @@ export class MapView {
     const selection = new SelectionManager(this.viewport, () => this.tokens.containers(), this.atlas.store, new EventEmitter());
     selection.setTokenFinder({
       hitTestTokens: (x, y) => this.tokens.hitTest(x, y),
-      tokensNear: () => Object.keys(this.store.getState().tokens),
+      tokensNear: () => Object.keys(this.tokens.containers()),
     });
     if (this.drawing) selection.setAnnotationHost(this.drawing.selectionHost);
     this.selection = selection;

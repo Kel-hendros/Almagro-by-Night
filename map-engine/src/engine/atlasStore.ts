@@ -1,4 +1,5 @@
 import { produce } from 'immer';
+import { isDecor } from './decor';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { fogAreaList, isFogArea, lassoOutline, MAX_FOG_AREAS } from '../atlas/fog/fogAreas';
@@ -161,7 +162,7 @@ const tokenRecords = new WeakMap<SceneState['tokens'], Record<string, TokenEntit
 export function tokensOf(tokens: SceneState['tokens']): Record<string, TokenEntity> {
   let record = tokenRecords.get(tokens);
   if (!record) {
-    record = Object.fromEntries(Object.values(tokens).map((token) => [token.id, {
+    record = Object.fromEntries(Object.values(tokens).filter((token) => !isDecor(token)).map((token) => [token.id, {
       kind: 'token', id: token.id, x: token.x, y: token.y, size: token.size, imagePath: token.imageUrl ?? '',
       vision: visionOf(token),
       ...(token.light && { light: token.light }),

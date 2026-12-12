@@ -3,6 +3,7 @@ import { doorMiddle } from '../atlas/vision/doorSight';
 import { movementWalls } from '../atlas/online/movement/movementWalls';
 import { reaches } from '../atlas/online/movement/wallCollision';
 import type { MapToken, MapWall, SceneState, SceneStore } from './sceneStore';
+import { blockingWalls } from './decor';
 import { toSegment, wallSegments } from './wallSegments';
 
 // Mismo alcance que PlayerDoorAsks de Atlas, medido al tramo desde el borde del token.
@@ -22,7 +23,7 @@ function distanceFromEdge(token: MapToken, wall: MapWall, state: SceneState): nu
   const away = d - computeTokenPixelSize(cell, token.size) / 2;
   if (away > REACH_CELLS * cell) return Infinity;
   // No pedir a través de otra pared, incluso con la iluminación apagada.
-  const walls = movementWalls(wallSegments(state.walls), null);
+  const walls = movementWalls(wallSegments(blockingWalls(state)), null);
   if (d <= walls.gap + 0.01) return away;
   const share = (d - walls.gap - 0.01) / d;
   return reaches(walls, token, { x: token.x + x * share, y: token.y + y * share }) ? away : Infinity;
@@ -168,7 +169,7 @@ export function doorRequests(ports: Ports) {
   }
 
   const stop = ports.store.subscribe((next, prev) => {
-    if ((pending.size || arriving.size) && (next.walls !== prev.walls || next.tokens !== prev.tokens || next.grid !== prev.grid)) refresh();
+    if ((pending.size || arriving.size) && (next.walls !== prev.walls || next.decorDrags !== prev.decorDrags || next.tokens !== prev.tokens || next.grid !== prev.grid)) refresh();
   });
   return {
     refresh,

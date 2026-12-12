@@ -311,8 +311,15 @@ const resources = {
   chronicle_characters: [{ character: { id: "p1", name: "Selene" } }, { character: { id: "p2", name: "Mora" } }],
   chronicle_entities: [{ id: "n1", kind: "npc", name: "Roberto", tags: ["Comisaría"] },
     { id: "o1", kind: "object", name: "Llave" }],
+  encounter_design_assets: [{ id: "car", name: "Auto", image_path: "auto.png", tags: ["Vehículo"] }],
   templates: [{ id: "t1", name: "Policía", data: { maxHealth: 6, groups: [{ fields: [] }] } }],
 };
+w.Image = class {
+  naturalWidth = 200;
+  naturalHeight = 80;
+  async decode() {}
+};
+w.supabase.storage = { from: (bucket) => ({ getPublicUrl: (path) => ({ data: { publicUrl: bucket + "/" + path } }) }) };
 w.supabase.from = (table) => ({
   select() { return this; }, eq() { return this; }, in() { return this; },
   is() { return this; }, or() { return this; }, abortSignal() { return { data: resources[table] }; },
@@ -332,13 +339,20 @@ for (const q of ["mora", "comisaria", "llave", "policia"]) {
   map.get(".library-card").click();
 }
 map.get('.library-pick [aria-label="Sumar Policía"]').click();
-assert.equal(map.get(".library-count").textContent, "5");
+map.get('.app-tab[data-kind="decor"]').click();
+search("vehiculo");
+map.get(".library-card").click();
+map.get('.library-pick [aria-label="Sumar Auto"]').click();
+assert.equal(map.get(".library-count").textContent, "7");
 map.get(".library-selection input").checked = true;
 map.get(".library-add").click();
 await tick();
 assert(!library.open);
 assert.equal(batches.length, 1);
-const [pc, npc, object, one, two] = batches[0];
+const [pc, npc, object, one, two, car, other] = batches[0];
+assert.equal(car.imageUrl, "encounter-assets/auto.png");
+assert.equal(JSON.stringify(car.resource), JSON.stringify({ kind: "decor", assetId: "car", width: 1, aspect: 2.5 }));
+assert.notEqual(car.resource, other.resource);
 assert.equal(pc.characterSheetId, "p2");
 assert.equal(npc.resource.entityId, "n1");
 assert.equal(object.resource.entityId, "o1");
@@ -353,7 +367,7 @@ assert.equal(map.get(".library-count").textContent, "0");
 assert(!map.get(".library-selection input").checked);
 library.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 assert(!library.open);
-console.log("OK: biblioteca, rol, búsqueda por etiqueta, selección múltiple, arquetipos y ocultos");
+console.log("OK: biblioteca, rol, búsqueda por etiqueta, selección múltiple, arquetipos, decorados y ocultos");
 console.log(
   "OK: visibilidad de la grilla, Mesa, jugador, legado, enlace embebido, hoja, cierre del mapa, reapertura, canales y enlace inaccesible",
 );

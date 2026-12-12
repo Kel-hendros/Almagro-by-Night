@@ -295,6 +295,7 @@ const tokenRowOf = (sceneId: string, token: NewToken): Omit<TokenRow, 'id'> => (
 /** Lo que cambia en la fila de un token; lo que se quita vuelve a su valor de fábrica. */
 function tokenRowChanges(changes: TokenChanges): Partial<TokenRow> {
   const row: Partial<TokenRow> = {};
+  if ('resource' in changes) row.resource = changes.resource ?? null;
   if (changes.name !== undefined) row.name = changes.name;
   if (changes.size !== undefined) row.size = changes.size;
   if (changes.color !== undefined) row.color = changes.color;

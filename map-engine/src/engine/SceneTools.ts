@@ -33,6 +33,8 @@ import type { MapToken, SceneStore, TokenChanges } from './sceneStore';
 import { speedTokenOf } from './Movement';
 import { lightEditTargets } from '../atlas/lighting/lightSelection';
 import { markHandled } from '../atlas/pixi/utils/handledEvents';
+import { decorMenu } from './decorMenu';
+import type { DecorToken } from './decor';
 import { tokenMenuEntries, type TokenAura } from './TokenMenu';
 import { aurasOf } from '../atlas/measure/auraUpkeep';
 import { roomSizesOf } from '../atlas/stores/roomsSlice';
@@ -91,6 +93,8 @@ export interface SceneToolsDeps {
   cancelMeasuring(): boolean;
   /** El token que hay en un punto del mapa, o ninguno. */
   tokenAt(x: number, y: number): string | null;
+  decorAt(x: number, y: number): string | null;
+  duplicateDecor(token: DecorToken): void;
   /** Cambia lo mismo en esos tokens: lo guarda quien guarda la escena. */
   changeTokens(ids: string[], changes: TokenChanges): void;
   /** Abre el diálogo "Editar token". */
@@ -549,6 +553,13 @@ export class SceneTools {
     const token = this.current === 'move' ? this.tokenMenuAt(at) : null;
     if (token) return token;
     if (this.current === 'move') {
+      const id = this.deps.decorAt(at.x, at.y);
+      if (id) return (up) => {
+        const entries = decorMenu(this.deps.store, id,
+          (changes) => this.deps.changeTokens([id], changes),
+          this.deps.duplicateDecor, () => store.getState().removeObjects([id]));
+        if (entries.length) openContextMenuGlobal(entries, { x: up.clientX, y: up.clientY });
+      };
       const lightId = this.lightMarkers.hitTest(at.x, at.y);
       if (lightId) return (up) => showLightMenu(this.lightingMenu(), lightId, up.clientX, up.clientY);
     }

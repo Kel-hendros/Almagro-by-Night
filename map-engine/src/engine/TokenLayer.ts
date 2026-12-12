@@ -1,4 +1,5 @@
-import { CanvasSource, Circle, Container, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
+import { CanvasSource, Circle, Container, Rectangle, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
+import { blockingWalls, containsPoint, decorBox, holdDecor, isDecor } from './decor';
 import type { Viewport } from 'pixi-viewport';
 import type { MapSize } from '../atlas/online/movement/movementWalls';
 import { dragPosition, dropPosition, movementLimits } from './tokenMovement';
@@ -176,7 +177,7 @@ function heldArt(texture: Texture): ArtHold {
 /** Dibuja los tokens de la escena y deja arrastrarlos. */
 export class TokenLayer {
   /** Con el nombre que le da Atlas: las áreas medidas se ponen justo debajo (`placeUnderTokens`). */
-  readonly container = new Container({ label: 'tokenContainer' });
+  readonly container = new Container({ label: 'tokenContainer', sortableChildren: true });
   private readonly views = new Map<string, TokenView>();
   private readonly unsubscribe: () => void;
   private dragging: Drag | null = null;
@@ -213,6 +214,7 @@ export class TokenLayer {
     if (!view || this.dragging?.starts.has(id)) return;
     this.remoteDrags.add(id);
     view.target = { x, y };
+    holdDecor(this.deps.store, id, view.target);
   }
 
   /** El arrastre ajeno de `id` terminó: el token vuelve a seguir la posición guardada. */
@@ -221,6 +223,7 @@ export class TokenLayer {
     if (this.dragging?.starts.has(id)) return;
     const view = this.views.get(id);
     const token = this.deps.store.getState().tokens[id];
+    holdDecor(this.deps.store, id, null);
     if (view && token) view.target = { x: token.x, y: token.y };
   }
 
@@ -238,7 +241,7 @@ export class TokenLayer {
 
   /** El dibujo de cada token, por id: lo que la selección de Atlas mira y enmarca. */
   containers(): Record<string, Container> {
-    return Object.fromEntries([...this.views].map(([id, view]) => [id, view.root]));
+    return Object.fromEntries([...this.views].filter(([, view]) => !isDecor(view.drawn)).map(([id, view]) => [id, view.root]));
   }
 
   /** El token dibujado en `x`, `y` (el de más arriba), o null. */
@@ -246,16 +249,30 @@ export class TokenLayer {
     const cell = this.deps.store.getState().grid.size;
     const views = [...this.views.values()].sort((a, b) => this.container.getChildIndex(b.root) - this.container.getChildIndex(a.root));
     for (const view of views) {
-      if (!view.root.visible) continue;
+      if (!view.root.visible || isDecor(view.drawn)) continue;
       const { radius } = tokenBounds({ x: view.root.x, y: view.root.y, size: view.drawn.size }, cell);
       if (Math.hypot(x - view.root.x, y - view.root.y) <= radius) return view.drawn.id;
     }
     return null;
   }
 
+  decorAt(x: number, y: number): string | null {
+    const cell = this.deps.store.getState().grid.size;
+    for (const { drawn, root } of [...this.views.values()].reverse()) {
+      if (root.visible && isDecor(drawn) && containsPoint(drawn, cell, x, y, root)) return drawn.id;
+    }
+    return null;
+  }
+
+  private permissions(view: TokenView, token: MapToken): void {
+    const movable = this.deps.canMove(token);
+    view.root.cursor = movable ? 'grab' : 'default';
+    view.root.eventMode = isDecor(token) && !movable ? 'none' : 'static';
+  }
+
   /** Vuelve a leer `canMove` para cada token. */
   refreshPermissions(): void {
-    for (const view of this.views.values()) view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';
+    for (const view of this.views.values()) this.permissions(view, view.drawn);
   }
 
   destroy(): void {
@@ -289,7 +306,7 @@ export class TokenLayer {
         this.views.set(token.id, created);
         continue;
       }
-      const sameLook = view.drawn.name === token.name && view.drawn.size === token.size
+      const sameLook = view.drawn.resource === token.resource && view.drawn.name === token.name && view.drawn.size === token.size
         && view.drawn.color === token.color && view.drawn.imageUrl === token.imageUrl && view.drawnGridSize === gridSize
         && !view.drawn.hidden === !token.hidden && !view.drawn.showNameplate === !token.showNameplate;
       if (!sameLook) this.draw(view, token, gridSize);
@@ -302,7 +319,6 @@ export class TokenLayer {
   private createView(token: MapToken, gridSize: number): TokenView {
     const root = new Container();
     root.position.set(token.x, token.y);
-    root.eventMode = 'static';
     root.on('pointerdown', (event) => this.startDrag(token.id, event));
     root.on('globalpointermove', (event) => this.moveDrag(token.id, event));
     root.on('pointerup', () => this.endDrag(token.id));
@@ -316,7 +332,24 @@ export class TokenLayer {
   private draw(view: TokenView, token: MapToken, gridSize: number): void {
     const drawing = ++view.drawing;
     view.drawnGridSize = gridSize;
-    view.root.cursor = this.deps.canMove(token) ? 'grab' : 'default';
+    this.permissions(view, token);
+    if (isDecor(token)) {
+      this.clearView(view);
+      const { width, height, angle } = decorBox(token, gridSize);
+      const sprite = new Sprite(this.artOf(token));
+      sprite.label = 'decor-art';
+      sprite.anchor.set(0.5);
+      sprite.width = width;
+      sprite.height = height;
+      sprite.alpha = token.hidden ? HIDDEN_TOKEN_ALPHA : 1;
+      sprite.eventMode = 'none';
+      view.root.addChild(sprite);
+      view.root.hitArea = new Rectangle(-width / 2, -height / 2, width, height);
+      view.root.rotation = angle;
+      view.root.zIndex = -1;
+      this.deps.requestRender();
+      return;
+    }
     const entity: TokenEntity = {
       kind: 'token', id: token.id, x: 0, y: 0, size: token.size, imagePath: token.imageUrl ?? '', ringColor: hexColor(token.color),
     };
@@ -342,6 +375,11 @@ export class TokenLayer {
 
   /** Lo que cambia sin dibujar el token de nuevo: hacia dónde está girado y el cartel de su altura. */
   private dress(view: TokenView, token: MapToken): void {
+    if (isDecor(token)) {
+      view.root.rotation = decorBox(token, view.drawnGridSize).angle;
+      this.deps.requestRender();
+      return;
+    }
     const { group } = view;
     if (!group) return;
     // Gira el arte y el anillo, no el token: su nombre y su cartel quedan derechos (`updateTokenRotation` de Atlas).
@@ -368,6 +406,7 @@ export class TokenLayer {
   }
 
   private clearView(view: TokenView): void {
+    view.root.getChildByLabel('decor-art')?.destroy();
     view.root.getChildByLabel('nameplate')?.destroy({ children: true });
     view.chip?.destroy();
     delete view.chip;
@@ -381,7 +420,10 @@ export class TokenLayer {
     const url = token.imageUrl;
     const portrait = url ? this.portraits.get(url) : null;
     if (portrait) return portrait;
-    if (url && !this.portraits.has(url) && !this.portraitLoads.has(url)) this.loadPortrait(url);
+    if (url && !this.portraits.has(url)) {
+      if (!this.portraitLoads.has(url)) this.loadPortrait(url);
+      if (isDecor(token)) return Texture.EMPTY;
+    }
     const key = `${token.color}|${initials(token.name)}`;
     let art = this.initialsArts.get(key);
     if (!art) {
@@ -418,7 +460,9 @@ export class TokenLayer {
     this.deps.viewport.plugins.pause('drag');
     const world = this.deps.viewport.toWorld(event.global);
     // Qué se lleva y qué pasa con lo elegido, como en Atlas (`prepareInteraction`).
-    const selection = this.deps.selection;
+    const decor = isDecor(view.drawn);
+    if (decor) this.deps.selection?.set([]);
+    const selection = decor ? undefined : this.deps.selection;
     const selected = selection?.ids() ?? [];
     const isSelected = selected.includes(id);
     const more = !!selection?.more(event);
@@ -453,7 +497,7 @@ export class TokenLayer {
     view.root.cursor = 'grabbing';
     // Los que se llevan van por encima de los demás.
     for (const each of starts.keys()) if (each !== id) this.container.addChild(this.views.get(each)!.root);
-    this.container.addChild(view.root);
+    if (!decor) this.container.addChild(view.root);
   }
 
   private moveDrag(id: string, event: FederatedPointerEvent): void {
@@ -471,7 +515,7 @@ export class TokenLayer {
       if (Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
       drag.moved = true;
       if (drag.turns) this.beginTurn(drag);
-      else this.deps.ruler?.begin(id, start);
+      else if (!isDecor(view.drawn)) this.deps.ruler?.begin(id, start);
     }
     if (drag.turn) {
       this.turnTo(drag.turn, world, event.altKey);
@@ -487,14 +531,15 @@ export class TokenLayer {
       const at = dragPosition(limits, first ? from : other.target, { x: from.x + dx, y: from.y + dy });
       other.root.position.set(at.x, at.y);
       other.target = at;
+      holdDecor(this.deps.store, each, at);
       this.deps.onDrag(each, at.x, at.y);
     }
-    this.deps.ruler?.update(view.target);
+    if (!isDecor(view.drawn)) this.deps.ruler?.update(view.target);
     this.deps.onShownChange?.();
   }
 
   private movementLimits() {
-    return movementLimits(this.deps.canEdit(), this.deps.store.getState().walls, this.deps.bounds());
+    return movementLimits(this.deps.canEdit(), blockingWalls(this.deps.store.getState()), this.deps.bounds());
   }
 
   private endDrag(id: string): void {
@@ -502,8 +547,8 @@ export class TokenLayer {
     if (drag?.id !== id) return;
     this.dragging = null;
     this.deps.viewport.plugins.resume('drag');
-    this.deps.ruler?.end();
     const view = this.views.get(id);
+    if (!isDecor(view?.drawn)) this.deps.ruler?.end();
     if (view) view.root.cursor = this.deps.canMove(view.drawn) ? 'grab' : 'default';
     if (!drag.moved) {
       // Un clic: elige el token, o lo saca de lo elegido (Atlas, al soltar).
@@ -524,9 +569,10 @@ export class TokenLayer {
     for (const each of drag.starts.keys()) {
       const other = this.views.get(each);
       if (!other) continue;
-      const snapped = dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
+      const snapped = isDecor(other.drawn) ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
       other.target = snapped;
       this.deps.store.getState().moveToken(each, snapped.x, snapped.y);
+      holdDecor(this.deps.store, each, null);
       this.deps.onDrop(each, snapped.x, snapped.y);
     }
   }
@@ -586,7 +632,7 @@ export class TokenLayer {
       const dx = view.target.x - view.root.x;
       const dy = view.target.y - view.root.y;
       if (dx === 0 && dy === 0) continue;
-      if (Math.hypot(dx, dy) < SETTLE_DISTANCE) view.root.position.set(view.target.x, view.target.y);
+      if (isDecor(view.drawn) || Math.hypot(dx, dy) < SETTLE_DISTANCE) view.root.position.set(view.target.x, view.target.y);
       else view.root.position.set(view.root.x + dx * share, view.root.y + dy * share);
       moved = true;
     }

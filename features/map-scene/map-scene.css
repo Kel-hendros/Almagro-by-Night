@@ -1292,6 +1292,14 @@ button.map-scene__menu-row:disabled {
     height: 100%;
     object-fit: cover;
 }
+.library-face.library-art {
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+}
+.library-art img {
+    object-fit: contain;
+}
 .library-info {
     display: grid;
     min-width: 0;

@@ -158,7 +158,7 @@ suprimir, deshacer y volver a abrir la escena.
 
 El botón Recursos y el atajo A abren la biblioteca del narrador. Tiene búsqueda por nombre o etiqueta, selección múltiple y colocación en casillas libres alrededor del centro de la vista.
 En instalaciones existentes, ejecutar `alter table public.map_tokens add column if not exists resource jsonb` de [map_scenes.sql](../sql/map_scenes.sql). La consulta de Mundo necesita `chronicle_entities`.
-Los PJ, PNJ y objetos que ya están en el mapa se muestran deshabilitados. Los arquetipos se pueden repetir.
+Los PJ, PNJ y objetos que ya están en el mapa se muestran deshabilitados. Los arquetipos y los decorados se pueden repetir.
 Las altas, las subidas y la edición de nombres, imágenes y estadísticas se hacen en la crónica.
 El narrador puede colocar tokens ocultos desde el inicio y revelarlos durante la partida.
 Se descartan los grupos y las formaciones guardadas de Atlas.
@@ -172,6 +172,16 @@ Se descartan los grupos y las formaciones guardadas de Atlas.
   campos vacíos.
 - **Arquetipo genérico.** Elegir Policía × 3 crea tres instancias numeradas con salud independiente
   en el encuentro, sin crear entidades en Mundo. Cada token guarda una copia de los grupos de estadísticas, salud y salud máxima. Queda pendiente conectar estos datos con el combate y la iniciativa.
+
+### Decorados
+
+Desde Gestión de Recursos → Decorados se suben las imágenes. En la mesa, Recursos → Decorados reúne las categorías `decor` y `prop` de `encounter_design_assets`. Cada copia empieza con una casilla de ancho y conserva la proporción original. El narrador la arrastra libremente por debajo de los personajes. Con Mayús y arrastre puede girarla.
+
+El clic derecho permite ajustar el ancho de a ¼ de casilla, girar de a 15°, ocultar, bloquear la posición, duplicar y eliminar. El submenú Bloquea permite marcar Paso, Visión y Luz de forma independiente. Los tres empiezan apagados. El área abarca el rectángulo completo de la imagen, incluidos los márgenes transparentes. Al ocultar la copia se suspenden sus bloqueos hasta volver a mostrarla.
+
+La configuración queda en `map_tokens.resource`. El motor calcula los cuatro lados para movimiento, pedidos de puerta, luz y visión. No se crean filas en `map_walls`. Para probar las ocho combinaciones, ejecutar `node scripts/decor.mjs` desde `map-engine`.
+
+### Tiradas
 
 Las tiradas se hacen desde la hoja. El mapa solo recibe la notificación del resultado.
 Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.

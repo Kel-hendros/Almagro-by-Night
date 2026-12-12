@@ -2,8 +2,9 @@
 (function initMapLibrary(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
   const TOKEN_COLORS = [0x8e2b3a, 0x2f5d8a, 0x6b4a8c, 0x4d6b3c, 0x9a6a1f, 0x3c7a78, 0x7a3c5f];
-  const categories = { all: "Todos", pc: "PJ", npc: "PNJ", archetype: "Arquetipos", object: "Objetos" };
-  const labels = { pc: "PJ", npc: "PNJ", archetype: "Arquetipo", object: "Objeto" };
+  const categories = { all: "Todos", pc: "PJ", npc: "PNJ", archetype: "Arquetipos", object: "Objetos", decor: "Decorados" };
+  const labels = { pc: "PJ", npc: "PNJ", archetype: "Arquetipo", object: "Objeto", decor: "Decorado" };
+  const repeatable = (item) => item.kind === "archetype" || item.kind === "decor";
   const normalize = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
   async function resources(chronicleId, signal) {
@@ -18,6 +19,10 @@
         .eq("chronicle_id", chronicleId).in("kind", ["npc", "object"]).is("archived_at", null).abortSignal(signal),
       db.from("templates").select("id, name, data").eq("type", "npc")
         .or("user_id.eq." + user.id + ",is_system.eq.true").abortSignal(signal),
+      db.from("encounter_design_assets").select("id, name, image_path, tags")
+        .in("category", ["decor", "prop"])
+        .or("chronicle_id.eq." + chronicleId + ",and(chronicle_id.is.null,or(owner_user_id.eq." + user.id + ",is_shared.eq.true))")
+        .abortSignal(signal),
     ]);
     const unavailable = [];
     function rows(index, source) {
@@ -41,6 +46,11 @@
     }
     for (const row of rows(1, "Mundo")) add(row.kind, row, row.image_url, row.tags);
     for (const row of rows(2, "arquetipos")) add("archetype", row, null, row.data?.tags);
+    for (const row of rows(3, "decorados")) {
+      if (!row.image_path) continue;
+      const url = db.storage.from("encounter-assets").getPublicUrl(row.image_path).data.publicUrl;
+      add("decor", row, url, row.tags);
+    }
     const order = Object.keys(categories);
     items.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name, "es"));
     return { items, unavailable };
@@ -50,6 +60,16 @@
     if (item.kind === "pc") return tokens.some((t) => t.characterSheetId === item.id);
     if (item.kind === "npc" || item.kind === "object") return tokens.some((t) => t.resource?.entityId === item.id);
     return false;
+  }
+
+  // Congelar la proporción al colocar la copia. Así todos calculan el mismo
+  // rectángulo aun antes de que termine de cargar la textura en sus pantallas.
+  async function measureDecor(item) {
+    const image = new Image();
+    image.src = item.image;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error("Imagen sin dimensiones");
+    item.aspect = image.naturalWidth / image.naturalHeight;
   }
 
   function makeTokens(view, selected, hidden) {
@@ -62,7 +82,9 @@
       for (let i = 0; i < count; i++) {
         const token = { name: item.name, imageUrl: item.image || null, color: item.color, hidden };
         if (item.kind === "pc") token.characterSheetId = item.id;
-        else if (item.kind === "archetype") {
+        else if (item.kind === "decor") {
+          token.resource = { kind: "decor", assetId: item.id, width: 1, aspect: item.aspect };
+        } else if (item.kind === "archetype") {
           while (names.has(item.name + " " + number)) number++;
           token.name += " " + number++;
           names.add(token.name);
@@ -137,7 +159,8 @@
       const face = element("span", "library-face");
       face.style.setProperty("--token-color", "#" + item.color.toString(16).padStart(6, "0"));
       const initials = (item.name.match(/[\p{L}\p{N}]+/gu) || ["?"]).slice(0, 2).map((word) => word[0]).join("");
-      face.append(element("span", "", initials.toUpperCase()));
+      if (item.kind === "decor") face.classList.add("library-art");
+      else face.append(element("span", "", initials.toUpperCase()));
       if (item.image) {
         const img = element("img");
         img.alt = "";
@@ -225,7 +248,7 @@
           const name = element("span", "library-name", item.name);
           if (item.kind === "archetype") name.append(element("small", "library-health", "Salud " + (item.data?.maxHealth || 7)));
           row.append(portrait(item), name);
-          if (item.kind === "archetype") {
+          if (repeatable(item)) {
             row.append(quantityButton(item, -1, "Restar", "minus"), element("span", "library-quantity"),
               quantityButton(item, 1, "Sumar", "plus"));
           }
@@ -233,7 +256,7 @@
           preview(item, row);
           picks.append(row);
         }
-        if (item.kind === "archetype") row.querySelector(".library-quantity").textContent = count;
+        if (repeatable(item)) row.querySelector(".library-quantity").textContent = count;
       }
       if (!total) {
         const empty = element("div", "library-empty", "Elegí los recursos que quieras colocar en el mapa.");
@@ -280,7 +303,11 @@
         grid.append(card);
         cards.set(item, card);
       }
-      if (!cards.size) grid.append(element("p", "library-empty", query ? "No hay coincidencias." : "Todavía no hay recursos de este tipo."));
+      if (!cards.size) {
+        const empty = category === "decor" ? "Subí las imágenes desde Gestión de Recursos → Decorados."
+          : "Todavía no hay recursos de este tipo.";
+        grid.append(element("p", "library-empty", query ? "No hay coincidencias." : empty));
+      }
       grid.scrollTop = 0;
       updateSelection();
     }
@@ -331,21 +358,29 @@
 
     submit.addEventListener("click", async () => {
       if (saving || !selected.size || open.scene.role !== "narrator") return;
-      const tokens = makeTokens(open.view, selected, hidden.checked);
-      if (!tokens) {
-        error.textContent = "No hay suficiente espacio libre en el mapa.";
-        return;
-      }
-      if (!tokens.length) return refresh();
       saving = true;
       find(".library-layout").inert = true;
       submit.setAttribute("aria-busy", "true");
       find(".btn-modal-close").disabled = true;
       try {
+        const decor = [...selected.keys()].filter((item) => item.kind === "decor" && !item.aspect);
+        try {
+          await Promise.all(decor.map(measureDecor));
+        } catch {
+          error.textContent = "No se pudo leer la imagen de un decorado. Revisala y volvé a intentar.";
+          return;
+        }
+        if (signal.aborted) return;
+        const tokens = makeTokens(open.view, selected, hidden.checked);
+        if (!tokens) {
+          error.textContent = "No hay suficiente espacio libre en el mapa.";
+          return;
+        }
+        if (!tokens.length) return;
         await open.scene.addTokens(tokens);
         if (signal.aborted) return;
         close();
-        notify(tokens.length === 1 ? tokens[0].name + " está en el mapa." : "Se agregaron " + tokens.length + " tokens al mapa.");
+        notify(tokens.length === 1 ? tokens[0].name + " está en el mapa." : "Se agregaron " + tokens.length + " elementos al mapa.");
       } catch {
         if (!signal.aborted) error.textContent = "No se pudo completar la colocación. Volvé a intentar.";
       } finally {
@@ -353,6 +388,7 @@
         submit.removeAttribute("aria-busy");
         find(".library-layout").inert = false;
         find(".btn-modal-close").disabled = false;
+        if (!signal.aborted) refresh();
       }
     }, { signal });
     stop = open.view.store.subscribe((state, prev) => {

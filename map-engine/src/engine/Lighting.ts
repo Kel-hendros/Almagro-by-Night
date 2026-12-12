@@ -22,6 +22,7 @@ import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
 import type { MapToken, SceneState, SceneStore } from './sceneStore';
 import { doorsInSight } from '../atlas/vision/doorSight';
+import { blockingWalls, isDecor } from './decor';
 import { wallSegments } from './wallSegments';
 
 /** El parpadeo de las luces se mira en lo que se ve más la mitad de su tamaño hacia cada lado, como en Atlas. */
@@ -247,7 +248,8 @@ export class Lighting {
       this.lights = { from: state.lights, tokens, grid: state.grid, ambient, list: engineLights(state.lights, tokens, state.grid, ambient) };
     }
     // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
-    const walls = sealedWalls(wallSegments(state.walls), worldTexel(bounds));
+    const segments = wallSegments(blockingWalls(state));
+    const walls = sealedWalls(segments, worldTexel(bounds));
 
     // Quién ve y cómo lo dice Atlas (`sightSources`): cada token con su alcance, su ángulo y sus sentidos.
     // El narrador ve con todos, también con los ocultos; un jugador, con los suyos.
@@ -260,7 +262,7 @@ export class Lighting {
     // Sin ningún token que vea en la escena se ve todo; con alguno, quien no tiene uno propio no ve nada.
     const sight = computeSight(sources, walls, this.sightCache, sceneHasVision(tokens));
 
-    if (playerView) this.deps.onDoors(doorsInSight(wallSegments(state.walls), sight, ambient, reaches));
+    if (playerView) this.deps.onDoors(doorsInSight(segments, sight, ambient, reaches));
     this.memory.sync(bounds, state.exploredMask);
     const explored = exploredShapes(sight, ambient, reaches);
     if (explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
@@ -283,7 +285,10 @@ export class Lighting {
 
   /** Los tokens que un jugador no ve ahora: los ocultos, y los ajenos fuera de lo que ven los suyos. */
   private unseen(tokens: readonly MapToken[], sight: Sight, explored: ExploredShapes | null): Set<string> {
-    return new Set(tokens.filter((token) => token.hidden || (!sight.all && !this.deps.seesFor(token) && !(explored && seenNow(token, explored)))).map((token) => token.id));
+    // El decorado queda bajo la máscara como el fondo, aunque su centro esté en sombra.
+    return new Set(tokens.filter((token) => token.hidden || (
+      !isDecor(token) && !sight.all && !this.deps.seesFor(token) && !(explored && seenNow(token, explored))
+    )).map((token) => token.id));
   }
 
   /** El token de Atlas `token` es de quien mira. */

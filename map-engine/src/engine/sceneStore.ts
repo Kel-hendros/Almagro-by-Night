@@ -1,3 +1,4 @@
+import type { Decor } from './decor';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { GridType } from '../atlas/grid/GridSystem';
 import { withHistory } from '../atlas/stores/history';
@@ -32,8 +33,8 @@ export interface MapToken {
   imageUrl?: string | null;
   /** La ficha que el token representa; su dueño puede moverlo. */
   characterSheetId?: string | null;
-  /** Una entidad de Mundo o los valores propios de una copia de arquetipo. */
-  resource?: { kind: 'npc' | 'object'; entityId: string }
+  /** Una entidad de Mundo, una copia de arquetipo o un decorado de la escena. */
+  resource?: Decor | { kind: 'npc' | 'object'; entityId: string }
     | { kind: 'archetype'; groups: unknown[]; maxHealth: number; health: number };
   /**
    * Cómo ve el token (`TokenVision` de Atlas): si ve, hasta dónde, con qué ángulo y con qué
@@ -73,7 +74,7 @@ export interface SheetSpeed {
 export type TokenCopy = Omit<MapToken, 'id'>;
 
 /** Lo que se le puede cambiar a un token desde su menú o su diálogo; un campo dado como `undefined` se quita. */
-export type TokenChanges = { [Field in 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'rotation' | 'speed' | 'speedKind']?: MapToken[Field] | undefined };
+export type TokenChanges = { [Field in 'resource' | 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'rotation' | 'speed' | 'speedKind']?: MapToken[Field] | undefined };
 
 /** Cómo ve el token: lo que tiene dicho, o que ve si representa una ficha. */
 export function visionOf(token: MapToken): TokenVision {
@@ -190,6 +191,7 @@ export function squareGrid(size: number): SceneGrid {
 export interface SceneState {
   grid: SceneGrid;
   tokens: Record<string, MapToken>;
+  decorDrags: Record<string, { x: number; y: number }>;
   walls: Record<string, MapWall>;
   lights: Record<string, MapLight>;
   lighting: SceneLight;
@@ -312,6 +314,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
   return createStore<SceneState>()(withHistory(UNDO_DEPTHS)((set) => ({
     grid,
     tokens: {},
+    decorDrags: {},
     walls: {},
     lights: {},
     lightZones: {},
@@ -334,6 +337,7 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     replaceScene: (scene) => set((state) => ({
       grid: scene.grid,
       tokens: byId(scene.tokens),
+      decorDrags: {},
       walls: scene.walls ? byId(scene.walls) : state.walls,
       lights: scene.lights ? byId(scene.lights) : state.lights,
       lightZones: scene.lightZones ? byId(scene.lightZones) : state.lightZones,
@@ -407,10 +411,11 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
       const { [id]: _removed, ...tokens } = state.tokens;
       // Su aura se va con él (`dropAurasOf` de Atlas).
       const gone = aurasOf(state.measures, new Set([id]), true);
-      if (gone.length === 0) return { tokens };
+      const decorDrags = without(state.decorDrags, id);
+      if (gone.length === 0) return { tokens, decorDrags };
       const measures = { ...state.measures };
       for (const measure of gone) delete measures[measure];
-      return { tokens, measures };
+      return { tokens, measures, decorDrags };
     }),
   })));
 }
