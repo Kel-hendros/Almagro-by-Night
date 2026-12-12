@@ -1,0 +1,461 @@
+// Reglas de `styles/main.scss` de Atlas VTT, extraídas por `scripts/lift_atlas.py`: las que nombran
+// algo de `scripts/atlas-main-rules.txt`. No se edita a mano. Como en Atlas, valen dentro de `.atlas-vtt-plugin`.
+@use './tokens' as *;
+@use './mixins' as *;
+
+  // The main toolbar sits centred on the view, undo/redo docked to its left and
+  // the view actions at the right edge. The side columns share the free space
+  // equally, so the toolbar stays centred while they fit; once the undo/redo
+  // column needs more than its half, the toolbar slides right. BottomToolbarRow
+  // tells the toolbar the width of its column, and MainToolbar moves controls
+  // into its overflow menu when they do not fit.
+  .atlas-bottom-toolbar-row {
+    position: fixed;
+    // As far from the view's edges as the top bar row
+    bottom: $spacing-s;
+    left: $spacing-s;
+    right: $spacing-s;
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    align-items: end;
+    column-gap: $spacing-s;
+    z-index: $z-dropdown;
+    pointer-events: none;
+
+    > .atlas-vtt-toolbar {
+      grid-area: 1 / 2;
+    }
+
+    // A menu or tray open from the toolbar or a tool's bars, and the toolbar editor, stand over the
+    // map's floating panels, which would otherwise cover them. The command palette does not: like
+    // every other part of the map's interface it lies below them.
+    &:has(.atlas-toolbar-editor, [aria-expanded='true'], [data-state='open']) {
+      z-index: $z-atlas-map-panel + 1;
+    }
+  }
+
+  .atlas-bottom-toolbar-row__start,
+  .atlas-bottom-toolbar-row__end {
+    grid-row: 1;
+    justify-self: end;
+    display: flex;
+  }
+
+  // The active tool's own bars, from the toolbar's left edge (absolute, so the row's
+  // lines are named: an absolute grid child's auto line is the row's edge). The turn banner
+  // stands clear of them (`--atlas-toolbar-lift`, BottomToolbarRow); the toolbar's menus
+  // open in their own place, over the bars, so the bars lie below the toolbar
+  // and everything that hangs from it. One cell holds them all: the bars of the tool that was
+  // left fade where the next tool's rise, so those never start beside the ones leaving.
+  .atlas-bottom-toolbar-row__options {
+    position: absolute;
+    z-index: -1;
+    // From the toolbar's left edge to the row's right edge. Bars that need more room than that (a
+    // narrow view) lie in a track wider than the slot, which ends at the slot's end: they move
+    // left by what they lack and stay in the view.
+    grid-area: 1 / 2 / 2 / 4;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    justify-content: end;
+    justify-items: start;
+    padding-bottom: $spacing-s;
+    pointer-events: none;
+
+    > * {
+      grid-area: 1 / 1;
+    }
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  .atlas-bottom-toolbar-row__start {
+    grid-column: 1;
+  }
+
+  // Online play's button at the row's left edge, over the start slot's cell; the start slot keeps
+  // room for it (`OnlinePlayRoom`), so the two never overlap.
+  .atlas-bottom-toolbar-row__lead {
+    grid-row: 1;
+    grid-column: 1;
+    justify-self: start;
+    display: flex;
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  // The view actions and the keyboard shortcuts bar, which keeps the bottom right corner.
+  .atlas-bottom-toolbar-row__end {
+    grid-column: 3;
+    align-items: center;
+    gap: $spacing-s;
+  }
+
+  // Main toolbar and undo/redo bar - uses elevated surface pattern
+  .atlas-vtt-toolbar {
+    display: flex;
+    align-items: center;
+    gap: $surface-inset;
+    padding: $surface-inset;
+    pointer-events: auto;
+    @include atlas-elevated-surface;
+    @include atlas-panel-radius($surface-radius);
+
+    // Every control sits $surface-inset inside the border, so all its corners run concentric with
+    // the bar's: rounded alike on every side, never one radius towards the bar's edge and another
+    // inside it. Tool buttons, tool groups and their chevrons read this (the switch keeps its own); a bar with
+    // another inset sets it anew.
+    --atlas-bar-control-radius: #{atlas-panel-inset-radius-value($surface-inset)};
+
+    // Menus opened from a control are not part of the bar's outline.
+    .atlas-dropdown-content {
+      --atlas-bar-control-radius: initial;
+    }
+
+    .atlas-tool-button > span > .btn {
+      border-radius: var(--atlas-bar-control-radius, #{$radius-m});
+    }
+  }
+
+  // The main toolbar alone: the undo/redo bar shares `.atlas-vtt-toolbar`. The toolbar editor's
+  // handles lie inside its items, and while the editor is open its stroke takes the accent.
+  .atlas-main-toolbar {
+    position: relative;
+    transition: border-color $transition-normal $transition-ease;
+
+    &.is-editing {
+      @include atlas-elevated-surface(editing);
+    }
+
+    > .atlas-toolbar-item {
+      position: relative;
+    }
+  }
+
+  // One control of the main toolbar; hidden while it is in the overflow menu.
+  // The end control (GM view switch) never is.
+  .atlas-toolbar-item,
+  .atlas-toolbar-end,
+  .atlas-toolbar-item__content {
+    display: flex;
+    align-items: center;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  // What stands before the GM view switch (a finger's peek button) keeps the bar's gap from it.
+  .atlas-toolbar-end {
+    gap: $surface-inset;
+  }
+
+  // Keeps its own width while its slot opens or closes around it.
+  .atlas-toolbar-item__content {
+    flex-shrink: 0;
+  }
+
+  // "More tools": the menu opens above the button, flush with its right edge.
+  .atlas-toolbar-overflow {
+    position: relative;
+    display: flex;
+    align-items: center;
+
+    // Shows the menu as open, or as where a dragged tool would land (the toolbar editor); it has to
+    // outrank the `!important` that makes every toolbar button transparent
+    .atlas-tool-button button.btn[aria-expanded="true"],
+    &[data-drop-target] .atlas-tool-button button.btn {
+      background: var(--background-modifier-hover) !important;
+    }
+  }
+
+  /* Ensure dropdown menu has the same radius as its content */
+  .atlas-dropdown-menu {
+    border-radius: $surface-radius !important;
+  }
+
+  // Buttons in the toolbar's menus that keep their own look:
+  // the options of a segmented control, which is filled where it is chosen, and the editor tray's Done.
+  $own-look: '.atlas-segmented__option, .atlas-toolbar-tray__done';
+
+  // The bars whose buttons these rules shape: the toolbars, the toolbar editor's tray, and the
+  // ghost of a tool moving between them.
+  $toolbars: ':is(.atlas-vtt-toolbar, .atlas-toolbar-tray, .atlas-toolbar-ghost, .atlas-tool-bar)';
+
+  /* Make all buttons in toolbar transparent by default, except those with their own look.
+     None shows that it has the focus, by the pointer or by a key: a button that was clicked keeps
+     the focus, and the next hotkey would ring it beside the tool in hand. */
+  #{$toolbars} button.btn:not(#{$own-look}),
+  #{$toolbars} button.btn--toolbar {
+    background: transparent !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    transition: transform $transition-press $transition-ease-out,
+                background-color $transition-fast $transition-ease,
+                color $transition-fast $transition-ease;
+
+    &:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+  }
+
+  // Nor does a segmented option of a toolbar, or of a menu that hangs from one: a click leaves the
+  // focus on it and the menu open. A chosen option keeps the shadow it rests with.
+  #{$toolbars} .atlas-segmented__option:focus-visible {
+    box-shadow: none;
+
+    &.atlas-active {
+      box-shadow: $segmented-chosen-shadow;
+    }
+  }
+
+  @media (hover: hover) {
+    #{$toolbars} button.btn:hover:not(#{$own-look}),
+    #{$toolbars} button.btn--toolbar:hover {
+      background: var(--background-modifier-hover) !important;
+      color: var(--text-normal) !important;
+    }
+  }
+
+  // .btn.is-active outranks the tool group's transparent reset below
+  #{$toolbars} button.btn.is-active {
+    background: var(--interactive-accent) !important;
+    color: var(--text-on-accent) !important;
+
+    @media (hover: hover) {
+      &:hover {
+        background: var(--interactive-accent-hover) !important;
+        color: var(--text-on-accent) !important;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #{$toolbars} button.btn:active {
+      transform: none;
+    }
+  }
+
+  // ToolButton layout (icon button + optional chevron)
+  .atlas-tool-button {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .atlas-tool-button-chevron svg {
+    width: $icon-xs;
+    height: $icon-xs;
+  }
+
+  .atlas-tool-button--disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
+  /* -------------------------------------------------
+     Tool group (tool + options chevron)
+     ------------------------------------------------- */
+  // As in Figma: the tool is a whole rounded button of its own, hovered, pressed and active like
+  // every other tool, and the chevron beside it is a separate, narrower one with its own hover.
+  // The group paints nothing; it only takes the bar's control corner (see .atlas-vtt-toolbar).
+  .atlas-tool-group {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: $spacing-xs;
+    padding: 0;
+    border-radius: var(--atlas-bar-control-radius, #{$radius-m});
+
+  }
+
+  // Muted until hovered; filled while its menu is open. Never takes the tool's accent.
+  #{$toolbars} .atlas-tool-group button.btn.atlas-tool-group__chevron {
+    // Wider under a finger (`_coarse-pointer.scss`).
+    width: var(--atlas-tool-chevron-width, #{$icon-m});
+    height: $button-height-l;
+    padding: 0;
+    color: var(--text-muted);
+    border-radius: var(--atlas-bar-control-radius, #{$radius-m}) !important;
+
+    &.atlas-is-active {
+      background: var(--background-modifier-hover) !important;
+      color: var(--text-normal) !important;
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        background: var(--background-modifier-hover) !important;
+        color: var(--text-normal) !important;
+      }
+    }
+  }
+
+  // States of the buttons in a bar's menus (tool groups, the player window bar) that the bar's
+  // button rules above would flatten
+  #{$toolbars} .atlas-dropdown-content button.btn {
+    &.atlas-dropdown-btn--destructive {
+      color: var(--text-error) !important;
+
+      @media (hover: hover) {
+        &:hover {
+          background: color-mix(in oklch, var(--background-modifier-error) 15%, transparent) !important;
+        }
+      }
+    }
+  }
+
+  // Base
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: $spacing-s;
+    white-space: nowrap;
+    height: $button-height-l;
+    padding: $spacing-s $spacing-l;
+    border-radius: $radius-m;
+    font-size: $font-ui-small;
+    font-weight: $font-weight-medium;
+    transition: color $transition-normal $transition-ease,
+                background-color $transition-normal $transition-ease;
+
+    // No focus ring, Obsidian's own included: Atlas is played with hotkeys and shows no keyboard highlights. A
+    // clicked button would otherwise light up at the next key pressed while it holds the focus.
+    &:focus-visible {
+      outline: none;
+      box-shadow: none;
+    }
+
+    &:disabled {
+      pointer-events: none;
+      opacity: 0.5;
+    }
+
+    svg {
+      pointer-events: none;
+      width: $icon-s;
+      height: $icon-s;
+      flex-shrink: 0;
+    }
+  }
+
+  // Variants
+  .btn--default {
+    @include atlas-accent-fill;
+  }
+
+  .btn--destructive {
+    @include atlas-danger-fill;
+  }
+
+  .btn--outline {
+    border: $border-width-s solid var(--background-modifier-border);
+    background: var(--background-primary);
+    color: var(--text-normal);
+
+    @media (hover: hover) {
+      &:hover {
+        background: var(--interactive-hover);
+        color: var(--text-normal);
+      }
+    }
+  }
+
+  .btn--secondary {
+    background: var(--interactive-normal);
+    color: var(--text-normal);
+
+    @media (hover: hover) {
+      &:hover {
+        background: var(--interactive-hover);
+      }
+    }
+  }
+
+  // No surface of its own: words on the panel until the pointer comes, then a soft fill; a firmer one while it is
+  // pressed; disabled, only its words fade.
+  .btn--ghost {
+    background: transparent;
+    color: inherit;
+    border: none;
+    box-shadow: none;
+
+    @media (hover: hover) {
+      &:hover {
+        background: var(--background-modifier-hover);
+        color: var(--text-normal);
+      }
+    }
+
+    &:active:not(:disabled) {
+      background: var(--background-modifier-active-hover, color-mix(in oklch, var(--background-modifier-hover), var(--text-normal) 10%));
+    }
+
+    &:disabled {
+      background: transparent;
+    }
+  }
+
+  /* Toolbar chevron button */
+  .btn--toolbar {
+    background: transparent !important;
+    color: var(--text-muted);
+    width: $icon-m;
+    height: $input-height-m;
+    padding: 0;
+    border: none;
+    outline: none;
+
+    @media (hover: hover) {
+      &:hover {
+        background: var(--background-modifier-hover) !important;
+        color: var(--text-normal);
+      }
+    }
+
+    &.is-active {
+      color: var(--text-normal);
+    }
+  }
+
+  .btn--link {
+    background: transparent;
+    color: var(--text-accent);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+
+    @media (hover: hover) {
+      &:hover {
+        color: var(--text-accent-hover);
+        text-decoration: none;
+      }
+    }
+  }
+
+  // Sizes
+  .btn--sm {
+    height: var(--input-height);
+    padding: 0 $spacing-m;
+    border-radius: $radius-m;
+    font-size: $font-ui-small;
+  }
+
+  .btn--lg {
+    height: $input-height-l;
+    padding: 0 $spacing-2xl;
+  }
+
+  .btn--icon {
+    width: $button-height-l;
+    height: $button-height-l;
+    padding: 0;
+  }

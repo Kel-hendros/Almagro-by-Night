@@ -1,0 +1,217 @@
+<link rel="stylesheet" href="map-engine/dist/abn-map-engine.css">
+<link rel="stylesheet" href="features/map-scene/map-scene.css">
+
+<div class="map-scene">
+    <header class="mesa-head">
+        <a id="mesa-back" class="btn btn--ghost" href="#chronicle" aria-label="Volver a la crónica" title="Volver a la crónica">
+            <i data-lucide="arrow-left"></i><span>Crónica</span>
+        </a>
+        <h1 class="mesa-name">
+            <button id="map-scene-edit" type="button" disabled>
+                <span id="map-scene-title"></span><i data-lucide="pencil"></i>
+            </button>
+        </h1>
+        <form id="map-scene-rename" hidden>
+            <input id="map-scene-name" class="app-input" aria-label="Nombre del encuentro" required autocomplete="off">
+            <button class="btn-icon btn-icon--md" type="submit" id="map-scene-save" title="Guardar" aria-label="Guardar nombre">
+                <i data-lucide="check"></i>
+            </button>
+            <button class="btn-icon btn-icon--md btn-icon--plain" type="button" id="map-scene-cancel" title="Cancelar" aria-label="Cancelar edición">
+                <i data-lucide="x"></i>
+            </button>
+        </form>
+        <label class="mesa-state">
+            <select id="map-scene-status" aria-label="Estado del encuentro" class="hidden">
+                <option value="wip">En diseño</option>
+                <option value="ready">Listo</option>
+                <option value="in_game">En juego</option>
+                <option value="archived" hidden disabled>Archivado</option>
+            </select>
+            <i data-lucide="chevron-down"></i>
+        </label>
+    </header>
+    <span class="map-scene__message" id="map-scene-message" role="status"></span>
+    <aside id="mesa-panel" popover="auto">
+        <div class="mesa-panel-head"><strong id="mesa-panel-title"></strong><button type="button" class="btn-icon" popovertarget="mesa-panel" popovertargetaction="hide" aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+        <div id="mesa-panel-body"></div>
+    </aside>
+
+    <dialog id="map-library" class="app-modal" aria-labelledby="map-library-title">
+        <header class="app-modal-header">
+            <h2 id="map-library-title" class="app-modal-title"><i data-atlas-icon="library"></i>Biblioteca de recursos</h2>
+            <button type="button" class="btn-modal-close" aria-label="Cerrar biblioteca"><i data-atlas-icon="x"></i></button>
+        </header>
+        <div class="library-layout">
+            <div class="library-browser">
+                <label class="library-search">
+                    <i data-atlas-icon="search"></i>
+                    <input type="search" class="app-input" placeholder="Buscar por nombre o etiqueta" aria-label="Buscar por nombre o etiqueta" autofocus>
+                </label>
+                <div class="app-tabs app-tabs--underline" role="group" aria-label="Tipo de recurso"></div>
+                <div class="library-feedback" role="status"></div>
+                <div class="library-grid" aria-label="Recursos disponibles"></div>
+            </div>
+            <section class="library-selection" aria-label="Selección">
+                <h3>Selección <span class="library-count" aria-live="polite"></span></h3>
+                <div class="library-picks"></div>
+                <footer>
+                    <label><input type="checkbox"> Agregar ocultos</label>
+                    <div class="library-error" role="alert"></div>
+                    <button type="button" class="btn btn--primary library-add" disabled><i data-atlas-icon="plus"></i>Agregar al mapa</button>
+                </footer>
+            </section>
+        </div>
+    </dialog>
+
+    <section id="map-scene-align" class="map-scene__toolbar hidden" aria-labelledby="map-scene-align-title">
+        <div class="grid-align-head">
+            <h2 id="map-scene-align-title"><span>Alinear </span>grilla</h2>
+            <div class="app-tabs app-tabs--underline grid-align-methods" role="group" aria-label="Método de alineación">
+                <button id="map-scene-align-find" class="app-tab" type="button" aria-pressed="false" title="Buscar la grilla de la imagen">
+                    <i data-lucide="scan-line"></i>Automática
+                </button>
+                <button id="map-scene-align-measure" class="app-tab" type="button" aria-pressed="false" title="Medir las esquinas de una casilla">
+                    <i data-lucide="mouse-pointer-click"></i>Manual
+                </button>
+                <button id="map-scene-align-reference" class="app-tab" type="button" aria-pressed="false" title="Trazar una línea de distancia conocida">
+                    <i data-lucide="ruler"></i>Referencia
+                </button>
+            </div>
+            <div class="btn-row grid-align-actions">
+                <button id="map-scene-align-cancel" type="button" class="btn btn--ghost">Cancelar</button>
+                <button id="map-scene-align-apply" type="button" class="btn btn--primary" disabled>
+                    <i data-lucide="check"></i>Aplicar
+                </button>
+            </div>
+        </div>
+        <div class="grid-align-guide">
+            <div class="grid-align-instruction" role="status" aria-atomic="true">
+                <span class="grid-align-symbol" aria-hidden="true">
+                    <i data-lucide="info"></i><i data-lucide="crosshair"></i>
+                    <i data-lucide="loader"></i><i data-lucide="check-circle"></i>
+                    <i data-lucide="alert-circle"></i>
+                </span>
+                <span id="map-scene-hint"></span>
+            </div>
+            <label id="map-scene-reference" hidden>
+                Distancia real
+                <span class="grid-align-distance">
+                    <input id="map-scene-reference-meters" class="app-input" type="text" inputmode="decimal"
+                           aria-label="Distancia en metros" autocomplete="off" value="1">
+                    <span aria-hidden="true">m</span>
+                </span>
+            </label>
+        </div>
+    </section>
+
+    <div id="map-scene-empty" class="map-scene__empty hidden"></div>
+    <div id="map-scene-canvas" class="map-scene__canvas">
+        <details id="map-turns" hidden>
+            <summary>
+                <i data-lucide="list-ordered"></i>Iniciativa
+                <span id="map-turns-round"></span>
+                <i data-lucide="chevron-down"></i>
+            </summary>
+            <p id="map-turns-empty">Cargando iniciativa…</p>
+            <ol id="map-turns-list" aria-live="polite"></ol>
+            <div id="map-turns-controls" hidden>
+                <button type="button" class="btn btn--secondary btn--sm" id="map-turns-npcs">Tirar PNJ</button>
+                <button type="button" class="btn btn--primary btn--sm" id="map-turns-next">Iniciar combate</button>
+                <button type="button" class="btn-icon" id="map-turns-reset" title="Reiniciar iniciativa" aria-label="Reiniciar iniciativa"><i data-lucide="rotate-ccw"></i></button>
+            </div>
+        </details>
+        <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
+             la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
+        <div id="map-scene-toolbar" class="map-scene__chrome atlas-vtt-plugin hidden">
+            <div class="atlas-bottom-toolbar-row">
+                <div class="atlas-bottom-toolbar-row__lead"></div>
+                <div id="map-scene-side" class="atlas-bottom-toolbar-row__start"></div>
+                <div id="map-scene-tools" class="atlas-vtt-toolbar atlas-main-toolbar" role="toolbar" aria-label="Herramientas del mapa"></div>
+                <div class="atlas-bottom-toolbar-row__end">
+                    <div class="atlas-vtt-toolbar">
+                        <div id="map-scene-scene-holder" class="atlas-dropdown-menu" data-state="closed">
+                            <div class="atlas-tool-button">
+                                <span class="map-scene__tool-wrap">
+                                    <button id="map-scene-scene-button" type="button" class="btn btn--toolbar btn--icon" aria-haspopup="menu" aria-expanded="false"><i data-atlas-icon="image"></i><span class="sr-only">Mapa y grilla</span></button>
+                                </span>
+                            </div>
+                            <div id="map-scene-scene-menu" class="atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--right hidden">
+                                <div class="atlas-dropdown-section">
+                                    <button id="map-scene-background-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-atlas-icon="image"></i><span>Imagen de fondo</span></button>
+                                    <button id="map-scene-align-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-atlas-icon="grid"></i><span>Alinear grilla</span></button>
+                                    <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
+                                </div>
+                                <div class="atlas-dropdown-section">
+                                    <label class="atlas-dropdown-toggle-row">
+                                        <span class="atlas-dropdown-toggle-row__label">Metros por casilla</span>
+                                        <input id="map-scene-grid-meters" class="map-scene__number" type="text" inputmode="decimal" autocomplete="off">
+                                    </label>
+                                    <label class="atlas-dropdown-toggle-row">
+                                        <span class="atlas-dropdown-toggle-row__label">Casilla (px)</span>
+                                        <input id="map-scene-grid-size" class="map-scene__number" type="number" min="10" max="500" step="any">
+                                    </label>
+                                    <label class="atlas-dropdown-toggle-row">
+                                        <span class="atlas-dropdown-toggle-row__label">Corrimiento X</span>
+                                        <input id="map-scene-grid-offset-x" class="map-scene__number" type="number" step="any">
+                                    </label>
+                                    <label class="atlas-dropdown-toggle-row">
+                                        <span class="atlas-dropdown-toggle-row__label">Corrimiento Y</span>
+                                        <input id="map-scene-grid-offset-y" class="map-scene__number" type="number" step="any">
+                                    </label>
+                                    <div class="atlas-dropdown-slider-row">
+                                        <div class="atlas-dropdown-slider-row__head">
+                                            <span class="atlas-dropdown-label">Visibilidad de la grilla</span>
+                                            <span id="map-scene-grid-percent" class="atlas-dropdown-slider-row__value"></span>
+                                        </div>
+                                        <div id="map-scene-grid-opacity"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="map-scene-end" class="map-scene__end"></div>
+                </div>
+                <div id="map-scene-subbar" class="atlas-bottom-toolbar-row__options"></div>
+            </div>
+        </div>
+    </div>
+    <!-- Lo que se dibuja con las hojas de estilo de Atlas (`atlas-vtt-plugin`) flota sobre toda la ventana. -->
+    <div class="map-scene__atlas-layer atlas-vtt-plugin">
+        <!-- `atlas-light-popover`: por esa clase el motor sabe que un clic acá es en el panel y no lo cierra. -->
+        <!-- El menú de clic derecho (AtlasContextMenu): lo llena index.js. -->
+        <div id="map-scene-context-menu" class="atlas-ctx-menu map-scene__ctx hidden" role="menu"></div>
+        <section id="map-scene-light-panel" class="atlas-light-popover hidden" role="dialog" tabindex="-1"></section>
+    </div>
+    <!-- Los diálogos de Atlas tapan toda la ventana, la barra lateral incluida. -->
+    <div class="map-scene__dialog-layer atlas-vtt-plugin">
+        <!-- El diálogo "Editar token" (EditTokenModal de Atlas): lo llena token-dialog.js. -->
+        <div id="map-scene-token-dialog" class="atlas-modal-overlay hidden"></div>
+        <!-- La pantalla "Ajustes de iluminación" (LightingSettingsPanel de Atlas): la llena lighting-settings.js. -->
+        <div id="map-scene-lighting-settings" class="atlas-modal-overlay hidden"></div>
+        <!-- La pantalla de una chincheta (su nota, o la chincheta para editarla): la llena pin-note.js. -->
+        <div id="map-scene-pin-note" class="atlas-modal-overlay hidden"></div>
+    </div>
+    <!-- Los carteles de los botones (tooltip.tsx de Atlas), por encima de todo lo del mapa. -->
+    <div class="map-scene__tip-layer atlas-vtt-plugin"></div>
+</div>
+
+<script src="features/map-scene/toolbar-catalog.js"></script>
+<script src="features/map-scene/atlas-controls.js"></script>
+<script src="features/map-scene/light-panel.js"></script>
+<script src="features/map-scene/token-dialog.js"></script>
+<script src="features/map-scene/lighting-settings.js"></script>
+<script src="features/map-scene/pin-note.js"></script>
+<script src="features/map-scene/toolbar.js"></script>
+<script src="features/map-scene/library.js"></script>
+<script src="features/character-sheets/disciplineRepository.js"></script>
+<script src="features/character-sheets/modules/movement.js"></script>
+<script src="features/active-encounter/encounter-powers.js"></script>
+<script src="features/active-encounter/active-encounter-turns.js"></script>
+<script src="features/character-sheets/modules/dice-system.js"></script>
+<script src="features/map-scene/participants.js"></script>
+<script src="features/map-scene/combat-actions.js"></script>
+<script src="features/map-scene/encounter.js"></script>
+<script src="features/map-scene/index.js"></script>
+<script>
+    if (window.ABNMapScene) window.ABNMapScene.init();
+</script>

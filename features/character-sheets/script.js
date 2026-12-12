@@ -431,6 +431,7 @@ if (sheetLoaderModule) {
       currentAvatarThumbUrl = sheet?.data?.avatarThumbUrl || sheet?.avatar_url || null;
       currentAvatarUrl = currentAvatarThumbUrl || currentAvatarOriginalUrl;
       currentAvatarPosition = normalizeAvatarPosition(sheet?.data?.avatarPosition);
+      persistenceModule?.watchHealth(id, sheet.data);
       loadCharacterFromJSON(sheet.data);
       updateAll();
 
@@ -560,6 +561,9 @@ function getCharacterData() {
 
   // Add saved rolls data
   characterData.savedRolls = getSavedRollsData();
+
+  // Cuánto se mueve por turno, según su Destreza y su daño: lo lee el mapa de encuentros
+  if (window.ABNSheetMovement) characterData.movement = window.ABNSheetMovement.getMovementData();
 
   // Keep avatar crop/position set in Characters view
   characterData.avatarPosition = normalizeAvatarPosition(currentAvatarPosition);

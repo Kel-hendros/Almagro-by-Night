@@ -526,7 +526,7 @@
   async function fetchEncountersForChronicle({ chronicleId, isNarrator }) {
     let query = supabase
       .from("encounters")
-      .select("id, user_id, name, status, created_at, data")
+      .select("id, user_id, name, status, created_at, scene:map_scenes!inner(id)")
       .eq("chronicle_id", chronicleId)
       .order("created_at", { ascending: false });
 
@@ -536,52 +536,22 @@
 
     const { data, error } = await query;
     return {
-      data: data || [],
+      data: (data || []).map(({ scene, ...encounter }) => ({
+        ...encounter,
+        sceneId: (Array.isArray(scene) ? scene[0] : scene)?.id ?? null,
+      })).filter((row) => row.sceneId),
       error: error || null,
     };
   }
 
-  async function createEncounter({ chronicleId, userId, name }) {
-    const payload = {
-      chronicle_id: chronicleId,
-      user_id: userId,
-      name,
-      status: "wip",
-      data: {
-        instances: [],
-        tokens: [],
-        round: 1,
-        activeInstanceId: null,
-      },
-    };
-
-    const { data, error } = await supabase
-      .from("encounters")
-      .insert(payload)
-      .select("id, name, status, created_at, data")
-      .maybeSingle();
-
-    if (!error) {
-      cacheInvalidate(`chronicle-detail:dashboard:${chronicleId}`);
-    }
-    return {
-      data: data || null,
-      error: error || null,
-    };
+  async function createEncounter({ chronicleId, name }) {
+    const result = await global.ABNShared.mapEncounters.create(chronicleId, name);
+    if (!result.error) cacheInvalidate(`chronicle-detail:dashboard:${chronicleId}`);
+    return result;
   }
 
   async function updateEncounterStatus({ encounterId, status }) {
-    const { data, error } = await supabase
-      .from("encounters")
-      .update({ status })
-      .eq("id", encounterId)
-      .select("id, status")
-      .maybeSingle();
-
-    return {
-      data: data || null,
-      error: error || null,
-    };
+    return global.ABNShared.mapEncounters.setStatus(encounterId, status);
   }
 
   async function deleteArchivedEncounter({ encounterId }) {
@@ -622,9 +592,16 @@
     const { data, error } = await supabase.rpc("list_chronicle_storage_items", {
       p_chronicle_id: chronicleId,
     });
+    // La RPC de almacenamiento también devuelve fondos de encuentros retirados.
+    if (error || !data?.some((item) => item.item_type === "encounter")) {
+      return { data: data || [], error: error || null };
+    }
+    const scenes = await supabase.from("map_scenes").select("encounter_id").eq("chronicle_id", chronicleId);
+    if (scenes.error) return { data: [], error: scenes.error };
+    const visible = new Set(scenes.data.map((scene) => scene.encounter_id));
     return {
-      data: data || [],
-      error: error || null,
+      data: data.filter((item) => item.item_type !== "encounter" || visible.has(item.item_id)),
+      error: null,
     };
   }
 

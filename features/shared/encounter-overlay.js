@@ -204,6 +204,8 @@
         bar.classList.remove(cls.barVisible, cls.barMyTurn);
         state.currentEncounterId = null;
         close();
+        if (state.loadedEncounterId && state.frame) state.frame.src = "about:blank";
+        state.loadedEncounterId = null;
         return;
       }
 

@@ -1,0 +1,794 @@
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+const read = (f) => fs.readFileSync(f, "utf8");
+const tick = () => new Promise((r) => setTimeout(r, 10));
+const load = (w, f) => w.eval(read(f));
+let active = false;
+const noop = () => {};
+function mock(w) {
+  const channels = new Map();
+  w.escapeHtml = (s) => s;
+  w.supabase = {
+    realtime: { setAuth: noop },
+    from(table) {
+      let filtered = false;
+      let wanted;
+      return {
+        select() {
+          return this;
+        },
+        eq(key, value) {
+          if (key === "id") wanted = value;
+          this.encounterId = key === "encounter_id" ? value : null;
+          return this;
+        },
+        in(k, v) {
+          filtered = true;
+          return this;
+        },
+        order() {
+          return this;
+        },
+        limit() {
+          return this;
+        },
+        maybeSingle() {
+          if (table === "encounters")
+            return {
+              data: {
+                data: {
+                  round: 2,
+                  activeInstanceId: "v",
+                  instances: [
+                    { id: "h", name: "Secreto", visible: false, initiative: 22 },
+                    { id: "x", name: "Extra", extraActionSourceInstanceId: "h", initiative: 21 },
+                    { id: "v", name: "Selene", initiative: 13 },
+                  ],
+                },
+              },
+            };
+          if (this.encounterId === "o") return { data: null };
+          return {
+            data: table === "chronicle_characters" ? { chronicle_id: "c" } : { id: "s", chronicle_id: "c" },
+          };
+        },
+        then(fn) {
+          const rows =
+            table === "map_scenes"
+              ? [{ id: "s", encounter_id: "e", status: "in_game", name: "Nuevo" }]
+              : [
+                  { id: "e", scene: [{ id: "s" }], name: "Nuevo", status: active ? "in_game" : "wip" },
+                  { id: "o", name: "Viejo", scene: null, status: "ready" },
+                ];
+          fn({
+            data: rows.filter((r) => (!wanted || wanted === r.id) && (!filtered || r.status === "in_game")),
+          });
+        },
+      };
+    },
+    async rpc(name, args) {
+      if (name === "rename_map_encounter") return { data: args.p_name };
+      if (name === "map_scene_role") return { data: active ? "player" : null };
+      if (name === "get_active_encounter_for_chronicle")
+        return { data: active ? { id: "e", name: "Nuevo" } : null };
+      if (name === "is_narrator_or_chronicle_owner") return { data: false };
+      if (name === "set_map_encounter_status") {
+        assert.equal(args.p_encounter_id, "e");
+        active = args.p_status === "in_game";
+        return { error: null };
+      }
+      throw Error(name);
+    },
+    channel(topic) {
+      const ch = {
+        topic,
+        on(type, info, cb) {
+          this.notify = cb;
+          return this;
+        },
+        subscribe(cb) {
+          channels.set(topic, this);
+          cb?.("SUBSCRIBED");
+          return this;
+        },
+        unsubscribe: noop,
+      };
+      return ch;
+    },
+    removeChannel(ch) {
+      channels.delete(ch.topic);
+    },
+  };
+  load(w, "features/shared/map-encounters.js");
+  return channels;
+}
+function world(html, url = "#chronicle?id=c") {
+  const { window: w } = new JSDOM(html, { url: "http://localhost/" + url, runScripts: "outside-only" });
+  const channels = mock(w);
+  return {
+    w,
+    channels,
+    get: (s) => w.document.querySelector(s),
+    change: async () => {
+      channels.get("mesa:c").notify();
+      await tick();
+    },
+  };
+}
+const base = read("fragments/chronicle.html");
+async function mesa(isNarrator) {
+  const ctx = world(base);
+  const { w } = ctx;
+  load(w, "features/chronicle-detail/service.js");
+  load(w, "features/chronicle-detail/mesa.js");
+  await w.ABNChronicleDetail.mesa.init({
+    chronicleId: "c",
+    isNarrator,
+    currentUserId: "n",
+    isChronicleOwner: isNarrator,
+  });
+  await tick();
+  return ctx;
+}
+const gm = await mesa(true),
+  player = await mesa(false);
+assert.equal(player.get(".cd-mesa-card"), null);
+assert.equal(gm.w.document.querySelectorAll(".cd-mesa-card").length, 1);
+assert.equal(gm.get(".cd-mesa-card-title").textContent, "Nuevo");
+gm.get("#cd-mesa-filter-archived").click();
+assert.equal(gm.get(".cd-mesa-card"), null);
+gm.get("#cd-mesa-filter-active").click();
+const select = gm.get(".cd-mesa-status-select");
+select.value = "in_game";
+select.dispatchEvent(new gm.w.Event("change"));
+await tick();
+assert(player.get("#cd-mesa-sections").classList.contains("hidden"));
+assert(!gm.get("#cd-mesa-sections").classList.contains("hidden"));
+assert.equal(player.channels.size, 0);
+assert.equal(player.get(".cd-mesa-card"), null);
+assert.equal(player.get('[data-panel="resumen"] a[href*="map-scene"]'), null);
+gm.get(".cd-mesa-card").click();
+assert.equal(gm.w.location.hash, "#map-scene?id=s&chronicle=c");
+assert.equal(
+  await gm.w.ABNShared.mapEncounters.resolveRoute(new URLSearchParams("id=e&embed=true")),
+  "map-scene?id=s&chronicle=c&embed=true",
+);
+assert.equal(await gm.w.ABNShared.mapEncounters.resolveRoute(new URLSearchParams("id=o")), null);
+// El gestor se carga al primer uso y no cambia la pestaña de la crónica.
+let managerFetches = 0;
+gm.w.fetch = async (url) => {
+  assert.equal(url, "fragments/resource-manager.html");
+  managerFetches++;
+  return { ok: true, text: async () => read(url) };
+};
+const sections = [];
+gm.w.ABNChronicleDetail.initResourceManager = ({ host, chronicleId, currentUserId }) => {
+  assert.equal(chronicleId, "c");
+  assert.equal(currentUserId, "n");
+  assert(host.querySelector("#modal-decor"));
+  return (section) => sections.push(section);
+};
+for (const section of ["templates", "decor", "list"]) {
+  gm.get(`[data-section="${section}"]`).click();
+  await tick();
+  assert.equal(gm.get("#cd-mesa-resources").classList.contains("hidden"), section === "list");
+}
+assert.equal(managerFetches, 1);
+assert.deepEqual(sections, ["templates", "decor"]);
+assert.equal(player.get("#modal-decor"), null);
+
+const sheet = world('<iframe id="acs-frame"></iframe>');
+sheet.w.ABNActiveCharacterSheet = { service: { getSheetIdFromHash: () => "sheet" } };
+load(sheet.w, "features/active-character-sheet/encounter-bridge.js");
+const snapshots = [];
+sheet.w.ABNActiveCharacterSheet.encounterPersiana = { setState: (state) => snapshots.push(state) };
+load(sheet.w, "features/active-character-sheet/encounter-bar.js");
+sheet.w.ABNActiveCharacterSheet.encounterBar.bind();
+const bridge = sheet.w.ABNActiveCharacterSheet.encounterBridge;
+await bridge.connect();
+await tick();
+assert.equal(bridge.state.connected, true);
+assert.equal(snapshots.at(-1).encounterId, bridge.state.encounterId);
+// El resultado sale de la hoja de PJ, nunca del mapa superpuesto ni de otro emisor.
+const sheetRpc = sheet.w.supabase.rpc;
+const rolls = [];
+sheet.w.supabase.rpc = (name, args) => {
+  if (name === "change_map_initiative") {
+    rolls.push(args);
+    return Promise.resolve({ data: {} });
+  }
+  return sheetRpc(name, args);
+};
+sheet.w.supabase.channel = ((original) => (topic) => ({ ...original(topic), send: noop }))(sheet.w.supabase.channel);
+const result = { type: "abn-dice-roll-result", rollType: "initiative", total: 0 };
+for (const source of [sheet.w, sheet.get("#acs-frame").contentWindow]) {
+  sheet.w.dispatchEvent(new sheet.w.MessageEvent("message", { source, data: result }));
+}
+await tick();
+assert.equal(rolls.length, 1);
+assert.equal(rolls[0].p_target, "sheet");
+assert.equal(rolls[0].p_value, 0);
+const own = { id: "pc", characterSheetId: "sheet", isPC: true };
+const extra = { id: "bonus", isExtraAction: true, extraActionSourceInstanceId: "pc" };
+sheet.channels.get("sheet-encounter-bridge-e").notify({new: {
+  id:"e", status:"in_game", data:{ instances:[own,extra], round:2, activeInstanceId:"bonus" },
+}});
+assert(bridge.isMyTurn());
+const map = world(read("fragments/map-scene.html"), "#map-scene?id=s");
+const { w } = map;
+w.localStorage.setItem("currentChronicleId", "c");
+let closed = false;
+const stub = { init: noop, show: noop, isOpen: () => false };
+w.ABNMapScene = {
+  lightPanel: stub,
+  tokenDialog: stub,
+  lightingSettings: stub,
+  pinNote: stub,
+  toolbarCatalog: { defaults: { tool: "move" } },
+  createToolbar: () => ({ refresh: noop, destroy: noop }),
+};
+load(w, "features/map-scene/atlas-controls.js");
+w.ABNMapScene.atlasControls.tooltip = noop;
+const grid = { size: 70, offsetX: 0, offsetY: 0, alpha: 0.67 };
+const view = new Proxy(
+  {
+    then: undefined,
+    selectedTokens: [],
+    store: {
+      getState: () => ({ grid, lighting: {} }),
+      subscribe: noop,
+    },
+    fogLook: { kind: "color" },
+  },
+  { get: (o, k) => (k in o ? o[k] : noop) },
+);
+w.ABNMapEngine = {
+  MapView: { create: async () => view },
+  openScene: async ({ sceneId }) => {
+    assert.equal(sceneId, "s");
+    return {
+      role: "player",
+      scene: { chronicleId: "c", status: "in_game", name: "Nuevo" },
+      close() {
+        closed = true;
+      },
+    };
+  },
+};
+load(w, "features/shared/tags.js");
+load(w, "features/map-scene/library.js");
+load(w, "features/active-encounter/active-encounter-turns.js");
+load(w, "features/active-encounter/encounter-powers.js");
+load(w, "features/character-sheets/modules/movement.js");
+load(w, "features/character-sheets/disciplineRepository.js");
+load(w, "features/character-sheets/modules/dice-system.js");
+load(w, "features/map-scene/participants.js");
+load(w, "features/map-scene/combat-actions.js");
+const details = w.ABNMapScene.participants.describe({}, {}, {
+  "destreza-value": 3, tempDestreza: 1, "astucia-value": 2,
+  "magullado-value": 1, "malherido-value": 2,
+  disciplines: [{id:27,level:2},{id:29,level:1}],
+});
+assert.equal(details.dex, 4);
+assert.equal(details.remaining, 5);
+assert.equal(details.speeds[0].speed, 3);
+assert.equal(details.powers.join(","), "Ofuscación,Manto de la Noche");
+const guard = w.ABNMapScene.participants.describe({resource: {
+  kind: "archetype", health: 4, maxHealth: 6,
+  groups: [{ fields: [{name:"Destreza",value:2},{name:"Astucia",value:3},{name:"Vuelo",value:1}] }],
+}}, {});
+assert.equal(guard.powers[0], "Volar");
+assert.equal(guard.remaining, 4);
+assert.equal(guard.dex + guard.wits, 5);
+const order = {round:1,activeInstanceId:"bonus",instances:[
+  {...extra,extraActionRound:1,health:7,initiative:6},
+  {...own,health:7,initiative:0},
+  {id:"hidden",visible:false,health:7,initiative:12},
+]};
+assert(w.AEEncounterTurns.nextTurn(order));
+assert.equal(order.activeInstanceId,"hidden");
+assert(w.AEEncounterTurns.nextTurn(order));
+assert.equal(order.activeInstanceId,"pc");
+assert.equal(order.round,2);
+assert.equal(order.instances.length,2);
+load(w, "features/map-scene/encounter.js");
+load(w, "features/map-scene/index.js");
+await w.ABNMapScene.init();
+await tick();
+assert(!closed);
+const library = map.get("#map-library");
+const openLibrary = () => w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "a", bubbles: true }));
+library.showModal = () => { library.open = true; };
+library.close = () => { library.open = false; };
+openLibrary();
+assert(!library.open);
+assert.equal(map.get('#map-scene-grid-opacity [role="slider"]'), null);
+assert.equal(map.get("#map-scene-edit").disabled, true);
+assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
+assert.equal(map.get("#map-turns-list").children.length, 1);
+assert(map.get("#map-turns-controls").hidden);
+assert(!map.get(".turn-score").matches("input"));
+assert.equal(map.get("#map-turns-list [aria-current]").textContent, "13Selene");
+assert.equal(map.get("#map-turns-round").textContent, "Ronda 2");
+assert.equal(map.get("#map-turns").open, true);
+map.get("#map-turns").open = false;
+map.channels.get("map-turns:e").notify({
+  new: {
+    data: {
+      round: 3,
+      activeInstanceId: "v",
+      instances: [
+        { id: "v", name: "Selene", initiative: 13 },
+        { id: "j", name: "Jorge", initiative: 17 },
+      ],
+    },
+  },
+});
+assert.equal(map.get("#map-turns-list li").textContent, "17Jorge");
+assert.equal(map.get("#map-turns-round").textContent, "Ronda 3");
+assert.equal(map.get("#map-turns").open, false);
+assert.equal(map.get("#mesa-back").getAttribute("href"), "#chronicle?id=c");
+active = false;
+await map.change();
+await sheet.change();
+assert.equal(bridge.state.connected, false);
+assert.equal(snapshots.at(-1), null);
+assert(closed);
+assert.equal(player.get(".cd-mesa-card"), null);
+assert(map.get("#map-scene-canvas").classList.contains("hidden"));
+assert.equal(map.channels.size, 0);
+assert.equal(map.get("#map-turns").hidden, true);
+let tokens = {
+  h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype", stats: { Resistencia: 3, Fortaleza: 2 }, health: 7 }, hidden: true, color: 0x65c9f2 },
+  v: { id: "v", name: "Selene", imageUrl: "selene.png", color: 0x000000, characterSheetId: "pc" },
+  copy: { id: "copy", name: "Selene", characterSheetId: "pc" },
+};
+let syncTokens;
+const roster = {
+  getState: () => ({ tokens, putToken(t) {
+    const prev = tokens;
+    tokens = { ...tokens, [t.id]: t };
+    syncTokens({ tokens }, { tokens: prev });
+  } }),
+  subscribe: (callback) => { syncTokens = callback; },
+};
+const following = new Set(), centered = [], changes = [];
+let selectionChanged;
+const opening = {
+  encounterId: "e",
+  view: {
+    store: roster,
+    selectedTokens: [],
+    onSelectionChange(fn) {
+      selectionChanged = fn;
+      return () => { selectionChanged = null; };
+    },
+    centerToken(id) { centered.push(id); return true; },
+    followToken(id, place) {
+      const mark = { id, place };
+      following.add(mark);
+      place(40, 90, 20);
+      return () => following.delete(mark);
+    },
+  },
+  scene: {
+    role: "narrator",
+    scene: { name: "Nuevo", status: "in_game" },
+    updateTokens(ids, patch) { changes.push([ids[0], patch.hidden]); },
+  },
+};
+const stop = w.ABNMapScene.bindEncounter(opening, noop);
+map.get("#map-scene-edit").click();
+const input = map.get("#map-scene-name");
+input.value = "Sin guardar";
+input.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
+map.get("#map-scene-edit").click();
+input.value = "  Nombre nuevo  ";
+map.get("#map-scene-save").click();
+await tick();
+assert.equal(map.get("#map-scene-title").textContent, "Nombre nuevo");
+assert.equal(map.get("#map-turns-list").children.length, 3);
+assert(!map.get("#map-turns-controls").hidden);
+assert.equal(map.get("#map-turns-list").querySelectorAll("input").length, 2);
+const avatar = (id) => map.get(`#map-turns-list [data-id="${id}"] .turn-avatar`);
+assert.equal(avatar("h").dataset.initial, "GN");
+assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#65c9f2");
+assert.equal(avatar("v").style.getPropertyValue("--token-color"), "#000000");
+assert(avatar("v").querySelector("img"));
+assert(!avatar("v").querySelector(".turn-hidden"));
+for (const id of ["h","x"]) assert(avatar(id).querySelector('.turn-hidden [data-atlas-icon="eye-off"]'));
+const row = (id) => map.get(`#map-turns-list [data-id="${id}"]`);
+const turnOrder = () => Array.from(map.get("#map-turns-list").children, li => li.dataset.id);
+assert.deepEqual(turnOrder(), ["h", "v", "x"]);
+const pointer = (id, type) => row(id).dispatchEvent(new w.Event(type));
+assert.equal(map.get(".turn-marker").hidden, false);
+assert.equal(map.get(".turn-marker").style.width, "40px");
+assert.deepEqual([...following].map(m => m.id), ["v"]);
+pointer("x", "pointerenter");
+assert.deepEqual([...following].map(m => m.id), ["v", "h"]);
+assert(!map.get(".turn-spotlight").hidden);
+[...following][1].place(0, 0, 0);
+assert(map.get(".turn-spotlight").hidden);
+pointer("x", "pointerleave");
+assert.equal(following.size, 1);
+row("x").querySelector(".turn-person").click();
+assert.deepEqual(centered, ["h"]);
+assert(!map.get(".turn-actions"));
+row("h").querySelector(".turn-toggle").click();
+const showButton = row("h").querySelector(".turn-actions button");
+assert.equal(showButton.getAttribute("aria-label"), "Mostrar");
+const selectTokens = (...ids) => {
+  opening.view.selectedTokens = ids;
+  selectionChanged();
+};
+const selectedRows = () => turnOrder().filter(id => row(id).classList.contains("turn-selected"));
+selectTokens("h");
+assert.deepEqual(selectedRows(), ["h", "x"]);
+assert.equal(row("v").getAttribute("aria-current"), "step");
+selectTokens("h", "v");
+assert.deepEqual(selectedRows(), ["h", "v", "x"]);
+assert.equal(row("h").querySelector(".turn-actions button"), showButton);
+assert.deepEqual([...following].map(m => m.id), ["v"]);
+showButton.click();
+assert.deepEqual(changes, [["h", false]]);
+opening.turnsPreview(true);
+assert(!row("h") && !row("x") && !map.get(".turn-toggle"));
+assert.deepEqual(selectedRows(), []);
+row("v").querySelector(".turn-person").click();
+assert.deepEqual(centered, ["h", "v"]);
+opening.turnsPreview(false);
+assert.deepEqual(selectedRows(), ["h", "v", "x"]);
+selectTokens("copy");
+assert.deepEqual(selectedRows(), ["v"]);
+selectTokens();
+assert.deepEqual(selectedRows(), []);
+const before = tokens;
+tokens = { ...tokens, h: { ...tokens.h, color: 0x00ccff } };
+syncTokens({ tokens }, { tokens: before });
+assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#00ccff");
+assert.equal(avatar("x").style.getPropertyValue("--token-color"), "#00ccff");
+const visibleTokens = { ...tokens, h: { ...tokens.h, hidden: false } };
+map.channels.get("map-turns:e").notify({ new: { data: { instances: [{ id: "h", name: "Guardia Norte", visible: true }] } } });
+const hiddenTokens = tokens;
+tokens = visibleTokens;
+syncTokens({ tokens }, { tokens: hiddenTokens });
+assert(!avatar("h").querySelector(".turn-hidden"));
+assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#00ccff");
+assert.equal(following.size, 0);
+row("h").querySelector(".turn-toggle").click();
+const tokenActions = (id) => Array.from(row(id).querySelectorAll(".turn-action-row button"));
+assert(tokenActions("h").every(b => !b.textContent && b.querySelector("[data-atlas-icon]")));
+assert.deepEqual(tokenActions("h").map(b => b.getAttribute("aria-label")), ["Ocultar", "Resistir", "Aplicar daño", "Curar", "Tirar iniciativa"]);
+const actionsOf = (name) => [...row("h").querySelectorAll(".turn-actions button")].find(b => (b.getAttribute("aria-label") || b.textContent) === name);
+const resistanceRolls = [], resistanceNotices = [];
+w.ABNRollNotifications = { notify(roll) { resistanceRolls.push(roll); } };
+w.ABNNotifications = {controller:{pushNotification(n) { resistanceNotices.push(n); }}};
+w.ABNSheetDiceSystem.configure({getDiceValues: async n => Array(n).fill(8)});
+actionsOf("Resistir").click();
+actionsOf("Solo Fortaleza · 2d10").click();
+await tick();
+assert.equal(resistanceRolls[0].result,"2 Éxitos");
+assert.equal(resistanceNotices.length,1);
+actionsOf("Resistir").click();
+actionsOf("Resistencia + Fortaleza · 5d10").click();
+await tick();
+assert.equal(resistanceRolls[1].totalPool,5);
+assert.equal(tokens.h.resource.health,7);
+assert(actionsOf("Curar").disabled);
+const originalRpc = w.supabase.rpc;
+w.supabase.rpc = async (rpc, args) => {
+  assert.equal(rpc,"change_map_health");
+  assert.equal(args.p_token_id,"h");
+  assert.equal(args.p_type,2);
+  const data = [...args.p_expected];
+  data[1] += args.p_delta;
+  return { data };
+};
+actionsOf("Aplicar daño").click();
+actionsOf("Aplicar").click();
+await tick();
+assert.equal(tokens.h.resource.health,6);
+assert.equal(row("h").querySelectorAll(".turn-health .filled").length,6);
+actionsOf("Curar").click();
+row("h").querySelector(".turn-quantity .btn--primary").click();
+await tick();
+assert.equal(tokens.h.resource.health,7);
+w.supabase.rpc = originalRpc;
+console.log("OK: Fortaleza, resistencia, daño manual y curación independientes");
+row("h").querySelector(".turn-actions button").click();
+assert.deepEqual(changes.at(-1), ["h", true]);
+const combat = {
+  round: 1, activeInstanceId: "v",
+  instances: [{ id:"v", name:"Selene", initiative:14 }, { id:"h", name:"Guardia", initiative:5 }],
+};
+const publishCombat = () => map.channels.get("map-turns:e").notify({ new: { data: combat } });
+publishCombat();
+assert.deepEqual(turnOrder(), ["v", "h"]);
+combat.instances[0].visible = false;
+publishCombat();
+assert.deepEqual(turnOrder(), ["v", "h"]);
+assert.equal(row("v").getAttribute("aria-current"), "step");
+opening.turnsPreview(true);
+assert.deepEqual(turnOrder(), ["h"]);
+assert.equal(map.get("#map-turns-round").textContent, "Ronda 1");
+assert(!map.get("#map-turns-list [aria-current]"));
+assert(map.get(".turn-marker").hidden);
+opening.turnsPreview(false);
+combat.instances[0].visible = true;
+combat.instances[1].visible = false;
+publishCombat();
+assert.deepEqual(turnOrder(), ["v", "h"]);
+const prevRpc = w.supabase.rpc;
+let advanced;
+w.supabase.rpc = async (rpc, args) => {
+  assert.equal(rpc, "change_map_initiative");
+  assert.equal(args.p_action, "advance");
+  advanced = args.p_target;
+  return { data: { ...combat, activeInstanceId: advanced } };
+};
+row("v").querySelector(".turn-toggle").click();
+assert.deepEqual(tokenActions("v").map(b => b.getAttribute("aria-label")), ["Ocultar"]);
+const nextTurnButton = map.get("#map-turns-controls #map-turns-next");
+assert.equal(nextTurnButton.textContent, "Siguiente turno");
+nextTurnButton.click();
+await tick();
+assert.equal(advanced, "h");
+assert.deepEqual([...following].map(m => m.id), ["h"]);
+w.supabase.rpc = prevRpc;
+const sentBefore = resistanceNotices.length;
+row("h").querySelector(".turn-toggle").click();
+actionsOf("Resistir").click();
+actionsOf("Solo Fortaleza · 2d10").click();
+await tick();
+assert.equal(resistanceRolls.length, 3);
+assert.equal(resistanceNotices.length, sentBefore);
+combat.instances.push({ id:"extra", isExtraAction:true, extraActionSourceInstanceId:"v", initiative:1 });
+combat.activeInstanceId = "extra";
+publishCombat();
+assert.equal(row("extra").getAttribute("aria-current"), "step");
+assert(!row("extra").querySelector(".turn-toggle"));
+assert(!nextTurnButton.disabled);
+pointer("v", "pointerenter");
+assert(!map.get(".turn-spotlight").hidden);
+pointer("v", "pointerleave");
+assert(map.get(".turn-spotlight").hidden);
+stop();
+assert.equal(following.size, 0);
+assert.equal(selectionChanged, null);
+assert(!map.get(".turn-marker") && !map.get(".turn-spotlight"));
+console.log("OK: foco y cámara locales, aro activo, Celeridad, controles y vista de jugador");
+active = true;
+await sheet.change();
+assert.equal(bridge.state.connected, true);
+bridge.destroy();
+assert.equal(sheet.channels.size, 0);
+player.w.ABNChronicleDetail.mesa.destroy();
+assert.equal(player.channels.size, 0);
+w.location.hash = "#map-scene?id=otra";
+await w.ABNMapScene.init();
+assert.match(map.get("#map-scene-empty").textContent, /no está disponible/);
+// El narrador puede ocultar las líneas sin escribir los campos de escala y posición.
+const batches = [];
+const previews = [];
+const updates = [];
+view.previewGridOpacity = (value) => previews.push(value);
+w.ABNMapEngine.openScene = async () => ({
+  role: "narrator",
+  scene: { chronicleId: "c", status: "in_game", name: "Nuevo" },
+  async addTokens(tokens) { batches.push(tokens); },
+  async updateScene(patch) {
+    updates.push({ ...patch });
+    grid.alpha = patch.gridOpacity / 100;
+  },
+  close: noop,
+});
+w.location.hash = "#map-scene?id=s";
+await w.ABNMapScene.init();
+const opacity = map.get('#map-scene-grid-opacity [role="slider"]');
+assert.equal(opacity.getAttribute("aria-valuetext"), "67%");
+for (const [key, percent] of [["Home", 0], ["ArrowRight", 33], ["ArrowRight", 67], ["End", 100]]) {
+  opacity.dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true }));
+  await tick();
+  assert.equal(map.get("#map-scene-grid-percent").textContent, percent + "%");
+  assert.equal(opacity.getAttribute("aria-valuetext"), percent + "%");
+}
+assert.deepEqual(previews, [0, 33, 67, 100]);
+assert.deepEqual(updates, previews.map((gridOpacity) => ({ gridOpacity })));
+
+// Probar el selector sobre los controladores reales, sin escribir en una crónica.
+map.get("#mesa-panel").hidePopover = noop;
+w.structuredClone = structuredClone;
+w.abnGetSession = async () => ({ data: { session: { user: { id: "n" } } } });
+view.freeTokenSpots = (count) => Array.from({ length: count }, (_, i) => ({ x: i * 70, y: 0 }));
+view.store.getState = () => ({ grid, lighting: {}, tokens: { a: { characterSheetId: "p1", name: "Selene" } } });
+const silhouette = { version: 1, aspect: 2.5, rings: [[{ x: 0.1, y: 0.5 }, { x: 0.9, y: 0.1 }, { x: 0.9, y: 0.9 }]] };
+const resources = {
+  chronicle_characters: [{ character: { id: "p1", name: "Selene" } }, { character: { id: "p2", name: "Mora" } }],
+  chronicle_entities: [{ id: "n1", kind: "npc", name: "Roberto", tags: ["Comisaría"] },
+    { id: "o1", kind: "object", name: "Llave" }],
+  encounter_design_assets: [{ id: "car", name: "Auto", image_path: "auto.png", silhouette, tags: ["Vehículo"] }],
+  templates: [{ id: "t1", name: "Policía", data: { maxHealth: 6, groups: [{ fields: [] }] } }],
+};
+w.Image = class {
+  constructor() { assert.fail("Una silueta ya guardada no debe volver a analizarse"); }
+};
+w.supabase.storage = { from: (bucket) => ({ getPublicUrl: (path) => ({ data: { publicUrl: bucket + "/" + path } }) }) };
+w.supabase.from = (table) => ({
+  select() { return this; }, eq() { return this; }, in() { return this; },
+  is() { return this; }, or() { return this; }, abortSignal() { return { data: resources[table] }; },
+});
+openLibrary();
+await tick();
+assert(library.open);
+assert.equal(map.get(".library-card:disabled .library-name").textContent, "Selene");
+const search = (q) => {
+  const input = map.get(".library-search input");
+  input.value = q;
+  input.dispatchEvent(new w.Event("input"));
+};
+for (const q of ["mora", "comisaria", "llave", "policia"]) {
+  search(q);
+  assert.equal(library.querySelectorAll(".library-card").length, 1);
+  map.get(".library-card").click();
+}
+map.get('.library-pick [aria-label="Sumar Policía"]').click();
+map.get('.app-tab[data-kind="decor"]').click();
+search("vehiculo");
+map.get(".library-card").click();
+map.get('.library-pick [aria-label="Sumar Auto"]').click();
+assert.equal(map.get(".library-count").textContent, "7");
+map.get(".library-selection input").checked = true;
+map.get(".library-add").click();
+await tick();
+assert(!library.open);
+assert.equal(batches.length, 1);
+const [pc, npc, object, one, two, car, other] = batches[0];
+assert.equal(car.imageUrl, "encounter-assets/auto.png");
+assert.equal(JSON.stringify(car.resource), JSON.stringify({ kind: "decor", assetId: "car", width: 1, aspect: 2.5, contours: silhouette.rings }));
+assert.notEqual(car.resource, other.resource);
+assert.equal(pc.characterSheetId, "p2");
+assert.equal(npc.resource.entityId, "n1");
+assert.equal(object.resource.entityId, "o1");
+assert.equal(one.name, "Policía 1");
+assert.equal(two.name, "Policía 2");
+assert.notEqual(one.resource.groups, two.resource.groups);
+assert.equal(one.resource.health, 6);
+assert(batches[0].every((t) => t.hidden));
+openLibrary();
+await tick();
+assert.equal(map.get(".library-count").textContent, "0");
+assert(!map.get(".library-selection input").checked);
+library.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+assert(!library.open);
+// La cama ocupa media imagen de alto, con márgenes transparentes. El ancho
+// de la textura completa en casillas cambia con la grilla, su lado visible no.
+const bed = {
+  id: "bed", name: "Cama", image_path: "cama.png", length_meters: 2,
+  silhouette: { version: 1, aspect: 0.5, rings: [[
+    { x: 0.1, y: 0.25 }, { x: 0.9, y: 0.25 }, { x: 0.9, y: 0.75 }, { x: 0.1, y: 0.75 },
+  ]] },
+};
+resources.encounter_design_assets.push(bed);
+resources.encounter_design_assets[0].length_meters = 4;
+for (const metersPerCell of [1, 1.5, 0.5]) {
+  grid.metersPerCell = metersPerCell;
+  openLibrary();
+  await tick();
+  map.get('.app-tab[data-kind="decor"]').click();
+  search("cama");
+  assert.match(map.get(".library-summary").textContent, /2 m/);
+  map.get(".library-card").click();
+  map.get('.library-pick [aria-label="Sumar Cama"]').click();
+  search("auto");
+  map.get(".library-card").click();
+  map.get(".library-add").click();
+  await tick();
+  const [firstBed, secondBed, sizedCar] = batches.at(-1);
+  assert.equal(firstBed.resource.width, secondBed.resource.width);
+  assert.equal(firstBed.resource.width / firstBed.resource.aspect * 0.5 * metersPerCell, 2);
+  assert.equal(sizedCar.resource.width * 0.8 * metersPerCell, 4);
+  assert.equal(car.resource.width, 1);
+}
+console.log("OK: lado mayor de decorados, márgenes, distintas grillas y copias independientes");
+console.log("OK: biblioteca, rol, búsqueda por etiqueta, selección múltiple, arquetipos, decorados y ocultos");
+console.log(
+  "OK: visibilidad de la grilla, Mesa, jugador, legado, enlace embebido, hoja, cierre del mapa, reapertura, canales y enlace inaccesible",
+);
+for (const ctx of [gm, map, sheet, player]) ctx.w.close();
+
+
+// Un píxel de sombra con alfa 1 también debe conservarse al quitar márgenes.
+const editor = world(read("fragments/resource-manager.html")).w;
+load(editor, "features/resource-manager/decor-crop.js");
+const dialog = editor.document.querySelector("#modal-decor");
+const picture = dialog.querySelector(".ct-crop-image img");
+picture.decode = async () => {};
+Object.defineProperties(picture, { naturalWidth: { value: 6 }, naturalHeight: { value: 4 } });
+const rgba = new Uint8ClampedArray(6 * 4 * 4);
+rgba[(6 + 1) * 4 + 3] = 1;
+rgba[(12 + 4) * 4 + 3] = 255;
+editor.HTMLCanvasElement.prototype.getContext = () => ({ drawImage: noop, getImageData: () => ({ data: rgba }) });
+let changed;
+const crop = editor.ABNDecorCrop.create(dialog, (value) => { changed = value; });
+const lengthHint = dialog.querySelector("#decor-length-hint").textContent;
+await crop.load("decor.png");
+assert.equal(dialog.querySelector("#decor-length-hint").textContent, lengthHint);
+const dimensions = () => dialog.querySelector(".ct-crop-size").textContent;
+assert.equal(dimensions(), "6 × 4 px");
+dialog.querySelector('[data-crop="trim"]').click();
+assert.equal(dimensions(), "4 × 2 px");
+assert(changed);
+dialog.querySelector('[data-edge="e"]').dispatchEvent(new editor.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+assert.equal(dimensions(), "3 × 2 px");
+dialog.querySelector('[data-crop="reset"]').click();
+assert.equal(dimensions(), "6 × 4 px");
+assert(!changed);
+crop.clear();
+assert(picture.parentElement.hidden);
+console.log("OK: secciones del narrador, ajuste de transparencia, edición y restablecimiento del recorte");
+
+// Un PJ solo renueva el gasto cada ronda, también si repite el turno al cambiar de ronda.
+const tracker = world('<input id="turn-tracker-state">');
+let hooks;
+tracker.w.ABNSheetHealthBlood = { setConsumeHooks: (h) => { hooks = h; } };
+load(tracker.w, "features/character-sheets/modules/encounter-blood-tracker.js");
+tracker.w.ABNEncounterBloodTracker.init();
+const stateFor = (round,isMyTurn) => tracker.w.dispatchEvent(new tracker.w.MessageEvent("message", {data:{
+  type:"abn-encounter-state", encounterId:"e", connected:true, round,isMyTurn,
+}}));
+stateFor(1,false);
+stateFor(1,true);
+hooks.afterConsume(1);
+stateFor(1,false);
+stateFor(1,true);
+assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),1);
+stateFor(2,true);
+assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),0);
+tracker.w.close();
+console.log("OK: ficha, iniciativa cero, poderes, Celeridad y gasto de sangre por ronda");
+
+// Un autoguardado con salud anterior no puede borrar el daño de la mesa.
+{
+  const client = new JSDOM('<input class="inputHealth" id="magullado-value" value="0">', {
+    runScripts: "outside-only", url: "http://localhost/",
+  });
+  const win = client.window;
+  const field = win.document.querySelector("input");
+  const writes = [];
+  let listener, pending;
+  const db = {
+    channel() { return this; },
+    on(event, config, callback) { listener = callback; return this; },
+    subscribe() { return this; },
+    from() { pending = null; return this; },
+    update(patch) { pending = patch.data; return this; },
+    eq(key, value) { if (key !== "id") assert.equal(value, "updated"); return this; },
+    is(key, value) { assert.equal(key, "data->>mapHealthRevision"); assert.equal(value, null); return this; },
+    select() { return this; },
+    async maybeSingle() {
+      if (!pending) return { data: { h0: "updated", h1: "2" } };
+      writes.push(pending);
+      return { data: pending.mapHealthRevision ? { id: "pc" } : null };
+    },
+  };
+  load(win,"features/character-sheets/modules/persistence.js");
+  const persistence = win.ABNSheetPersistence;
+  let updates=0;
+  win.ABNSheetHealthBlood = { updateHealthSquares() { updates++; }, updateDamagePenalty: noop };
+  persistence.configure({
+    supabaseClient: db, getCurrentSheetId: () => "pc",
+    getCharacterData: () => JSON.stringify({nombre:"Selene", "magullado-value":field.value}),
+  });
+  persistence.watchHealth("pc", {});
+  await persistence.flushPendingSave();
+  assert.equal(field.value,"2");
+  await persistence.flushPendingSave();
+  assert.equal(writes[1].mapHealthRevision,"updated");
+  assert.equal(writes[1]["magullado-value"],"2");
+  listener({new:{data:writes[1]}});
+  assert.equal(updates,1);
+  win.close();
+  console.log("OK: el autoguardado desactualizado recupera la salud y no duplica cambios");
+}

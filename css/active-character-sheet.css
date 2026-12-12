@@ -1,14 +1,24 @@
+/* La barra de navegación móvil ya tiene su espacio en .content. */
+#content:has(> .active-character-sheet-container) {
+  height: 100%;
+}
+
 .active-character-sheet-container {
-  height: 100dvh;
+  height: 100%;
   padding: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
   position: relative;
 }
 
+/* La persiana y la ficha comparten el espacio que queda debajo del encabezado. */
+.acs-frame-wrap,
+.acs-encounter-embed {
+  grid-area: 2 / 1;
+}
+
 .acs-frame-wrap {
-  flex: 1;
   min-height: 0;
   overflow: hidden;
   background: transparent;
@@ -23,6 +33,7 @@
 
 /* ── Encounter Status Bar ── */
 .acs-encounter-bar {
+  grid-area: 1 / 1;
   background: #1a1a1c;
   border-bottom: 1px solid #333;
   overflow: hidden;

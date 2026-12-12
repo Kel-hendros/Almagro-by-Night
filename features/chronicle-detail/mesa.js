@@ -7,7 +7,6 @@
     emptyNarratorActive:
       "No hay encuentros activos todavía. Crea el primero para iniciar la mesa virtual.",
     emptyNarratorArchived: "No hay encuentros archivados.",
-    emptyPlayer: "No hay encuentros disponibles en juego para tu rol.",
     defaultEncounterName: "Encuentro",
     createPrompt: "Nombre del nuevo encuentro:",
     creating: "Creando...",
@@ -51,8 +50,62 @@
       .join("");
   }
 
+  // Solo el narrador carga los editores, la primera vez que abre una sección de recursos.
+  function setupSections(config, list) {
+    const nav = document.getElementById("cd-mesa-sections");
+    const host = document.getElementById("cd-mesa-resources");
+    const head = list.parentElement.querySelector(".cd-mesa-head");
+    if (!nav || !host || !head) return;
+    const { chronicleId, currentUserId } = config;
+    let manager;
+    let section = "list";
+    async function load() {
+      const response = await fetch("fragments/resource-manager.html");
+      if (!response.ok) throw new Error("No se pudo cargar el gestor");
+      const template = document.createElement("template");
+      template.innerHTML = await response.text();
+      if (!host.isConnected) return;
+      host.replaceChildren(template.content);
+      return ns.initResourceManager({ host, chronicleId, currentUserId });
+    }
+    function select(next) {
+      section = next;
+      for (const button of nav.children) {
+        const active = button.dataset.section === section;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      }
+      head.classList.toggle("hidden", section !== "list");
+      list.classList.toggle("hidden", section !== "list");
+      host.classList.toggle("hidden", section === "list");
+      if (section === "list") return;
+      if (!manager) {
+        host.textContent = "Cargando recursos…";
+        manager = load().catch(() => {
+          manager = null;
+          host.textContent = "No se pudieron cargar los recursos. Volvé a elegir la sección para reintentar.";
+        });
+      }
+      manager.then((show) => {
+        if (section === next) show?.(section);
+      });
+    }
+    nav.classList.remove("hidden");
+    nav.onclick = (event) => {
+      const button = event.target.closest("[data-section]");
+      if (button) select(button.dataset.section);
+    };
+    select("list");
+  }
+
+  function destroy() {
+    document.querySelector("#cd-mesa-resources #modal-decor[open]")?.close();
+  }
+
   async function init(config) {
     const { chronicleId, isNarrator, currentUserId, isChronicleOwner } = config;
+    // La ficha del jugador ya recibe el encuentro en juego mediante encounter-bridge.
+    if (!isNarrator) return;
 
     const listEl = document.getElementById("cd-mesa-encounters-list");
     const createBtn = document.getElementById("cd-mesa-create-encounter");
@@ -62,16 +115,12 @@
     if (!listEl || !createBtn || !filtersWrap || !filterActiveBtn || !filterArchivedBtn)
       return;
 
+    setupSections(config, listEl);
     let allEncounters = [];
     let currentFilter = "active";
 
-    if (isNarrator) {
-      createBtn.classList.remove("hidden");
-      filtersWrap.classList.remove("hidden");
-    } else {
-      createBtn.classList.add("hidden");
-      filtersWrap.classList.add("hidden");
-    }
+    createBtn.classList.remove("hidden");
+    filtersWrap.classList.remove("hidden");
 
     function setFilter(nextFilter) {
       currentFilter = nextFilter === "archived" ? "archived" : "active";
@@ -80,33 +129,17 @@
       renderEncounters();
     }
 
-    function openEncounter(encounterId) {
-      window.location.hash = `active-encounter?id=${encodeURIComponent(encounterId)}`;
+    function openEncounter(encounter) {
+      const query = new URLSearchParams({ id: encounter.sceneId, chronicle: chronicleId });
+      window.location.hash = "map-scene?" + query;
     }
 
     function renderEncounters() {
-      let encounters = allEncounters;
-      if (isNarrator) {
-        encounters =
-          currentFilter === "archived"
-            ? allEncounters.filter(
-                (encounter) =>
-                  normalizeEncounterStatus(encounter.status) === "archived",
-              )
-            : allEncounters.filter(
-                (encounter) =>
-                  normalizeEncounterStatus(encounter.status) !== "archived",
-              );
-      }
-
+      const archived = currentFilter === "archived";
+      const encounters = allEncounters.filter((encounter) =>
+        (normalizeEncounterStatus(encounter.status) === "archived") === archived);
       if (!encounters.length) {
-        listEl.innerHTML = `<span class="cd-card-muted">${
-          isNarrator
-            ? currentFilter === "archived"
-              ? TEXT.emptyNarratorArchived
-              : TEXT.emptyNarratorActive
-            : TEXT.emptyPlayer
-        }</span>`;
+        listEl.innerHTML = `<span class="cd-card-muted">${archived ? TEXT.emptyNarratorArchived : TEXT.emptyNarratorActive}</span>`;
         return;
       }
 
@@ -123,14 +156,10 @@
           "aria-label",
           `Abrir ${encounter.name || TEXT.defaultEncounterName}`,
         );
-        const statusControl = isNarrator
-          ? `<select class="cd-mesa-status-select ${status}" data-encounter-id="${
-              encounter.id
-            }">${statusOptionsMarkup(status)}</select>`
-          : `<span class="cd-mesa-status ${status}">${encounterStatusLabel(
-              status,
-            )}</span>`;
-        const deleteControl = isNarrator && canDeleteEncounter && status === "archived"
+        const statusControl = `<select class="cd-mesa-status-select ${status}" data-encounter-id="${escapeHtml(encounter.id)}">
+          ${statusOptionsMarkup(status)}
+        </select>`;
+        const deleteControl = canDeleteEncounter && status === "archived"
           ? `
             <button
               type="button"
@@ -156,13 +185,13 @@
         `;
 
         card.addEventListener("click", () => {
-          openEncounter(encounter.id);
+          openEncounter(encounter);
         });
 
         card.addEventListener("keydown", (event) => {
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
-          openEncounter(encounter.id);
+          openEncounter(encounter);
         });
 
         card
@@ -192,7 +221,7 @@
             select.disabled = false;
 
             if (error) {
-              alert("No se pudo actualizar el estado del encuentro.");
+              alert(global.ABNShared.mapEncounters.statusError(error));
               select.value = previousStatus;
               return;
             }
@@ -242,13 +271,16 @@
       }
     }
 
+    let loadId = 0;
     async function loadEncounters() {
+      const mine = ++loadId;
       listEl.innerHTML = `<span class="cd-card-muted">${TEXT.loading}</span>`;
       const { data, error } = await service().fetchEncountersForChronicle({
         chronicleId,
         isNarrator,
       });
 
+      if (mine !== loadId || !listEl.isConnected) return;
       if (error) {
         console.error("chronicle-detail.mesa.loadEncounters:", error);
         listEl.innerHTML = `<span class="cd-card-muted">${TEXT.loadError}</span>`;
@@ -260,7 +292,6 @@
     }
 
     async function createEncounter() {
-      if (!isNarrator) return;
       const name = window.prompt(TEXT.createPrompt);
       const cleanName = (name || "").trim();
       if (!cleanName) return;
@@ -271,7 +302,6 @@
       try {
         const { data, error } = await service().createEncounter({
           chronicleId,
-          userId: currentUserId,
           name: cleanName,
         });
         if (error || !data) {
@@ -299,5 +329,6 @@
 
   ns.mesa = {
     init,
+    destroy,
   };
 })(window);

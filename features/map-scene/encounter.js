@@ -1,0 +1,482 @@
+// Controles del encuentro sobre el mapa. El estado de combate vive en encounters.data.
+(function initMapEncounter(global) {
+  const ns = (global.ABNMapScene = global.ABNMapScene || {});
+  const el = (id) => document.getElementById(id);
+
+  function bindTitle(encounterId, narrator, name, notify) {
+    const title = el("map-scene-title");
+    const edit = el("map-scene-edit");
+    const form = el("map-scene-rename");
+    const input = el("map-scene-name");
+    const cancel = el("map-scene-cancel");
+    const save = el("map-scene-save");
+    const editable = Boolean(encounterId && narrator);
+    title.textContent = name;
+    edit.disabled = !editable;
+    edit.title = editable ? "Editar nombre del encuentro" : name;
+    let disposed = false;
+
+    function finish() {
+      form.hidden = true;
+      edit.hidden = false;
+      edit.focus();
+    }
+    edit.onclick = () => {
+      if (!editable) return;
+      input.value = title.textContent;
+      edit.hidden = true;
+      form.hidden = false;
+      input.setCustomValidity("");
+      input.focus();
+      input.select();
+    };
+    cancel.onclick = finish;
+    form.onkeydown = (event) => {
+      event.stopPropagation();
+      if (event.key === "Escape" && !save.disabled) finish();
+    };
+    input.oninput = () => input.setCustomValidity("");
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (!editable || save.disabled) return;
+      const next = input.value.trim();
+      if (!next) {
+        input.setCustomValidity("Ingresá un nombre para el encuentro.");
+        input.reportValidity();
+        return;
+      }
+      if (next === title.textContent) return finish();
+      input.disabled = cancel.disabled = save.disabled = true;
+      try {
+        const { data, error } = await global.ABNShared.mapEncounters.rename(encounterId, next);
+        if (disposed) return;
+        if (error) throw error;
+        title.textContent = data;
+        finish();
+      } catch (error) {
+        if (!disposed) notify("No se pudo guardar el nombre. Volvé a intentarlo.", true);
+      } finally {
+        input.disabled = cancel.disabled = save.disabled = false;
+      }
+    };
+    return () => {
+      disposed = true;
+      edit.disabled = true;
+      form.hidden = true;
+      edit.hidden = false;
+      title.textContent = "";
+    };
+  }
+
+  function bindTurns(opening, narrator, notify) {
+    const panel = el("map-turns");
+    const list = el("map-turns-list");
+    const round = el("map-turns-round");
+    const empty = el("map-turns-empty");
+    const controls = el("map-turns-controls");
+    const npcs = el("map-turns-npcs");
+    const next = el("map-turns-next");
+    const reset = el("map-turns-reset");
+    const turns = global.AEEncounterTurns;
+    let disposed = false, preview = false, busy = false;
+    let data, error, expanded, rows = [], startedOnce = false;
+    panel.hidden = false;
+    panel.open = false;
+    const gm = () => narrator && !preview;
+    const participants = ns.participants.watch(opening, () => { if (data) render(); });
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+    // Los aros van encima del lienzo, sin alterar la luz, la selección ni el color del token.
+    function marker(className) {
+      const ring = element("span", className);
+      ring.hidden = true;
+      ring.setAttribute("aria-hidden", "true");
+      panel.before(ring);
+      let current, stop;
+      function follow(id) {
+        if (current === id) return;
+        stop?.();
+        stop = null;
+        current = id;
+        ring.hidden = true;
+        if (!id) return;
+        stop = opening.view.followToken(id, (x, y, radius) => {
+          ring.hidden = !radius;
+          if (!radius) return;
+          ring.style.left = x + "px";
+          ring.style.top = y + "px";
+          ring.style.width = ring.style.height = (2 * radius) + "px";
+        });
+      }
+      return { follow, remove() { stop?.(); ring.remove(); } };
+    }
+    const activeRing = marker("turn-marker");
+    const spotlight = marker("turn-spotlight");
+    const clearHover = () => spotlight.follow(null);
+    let lastActiveId;
+    function revealRow(row) {
+      if (!row || !panel.open) return;
+      // Desplazar sólo la lista. La hoja puede estar abierta detrás del mapa.
+      const box = list.getBoundingClientRect();
+      const rect = row.getBoundingClientRect();
+      if (rect.top < box.top) list.scrollTop += rect.top - box.top;
+      else if (rect.bottom > box.bottom) list.scrollTop += rect.bottom - box.bottom;
+    }
+
+    // La selección es local. Marcar las filas sin recrear los controles ni cambiar el turno.
+    function syncSelection(reveal = false) {
+      const ids = new Set(gm() ? opening.view.selectedTokens : []);
+      const tokens = opening.view.store.getState().tokens;
+      // Varias copias del mismo PJ comparten una sola iniciativa.
+      const sheets = new Set();
+      for (const id of ids) {
+        const sheet = tokens[id]?.characterSheetId;
+        if (sheet) sheets.add(sheet);
+      }
+      let firstNew;
+      rows.forEach(({ token }, index) => {
+        const li = list.children[index];
+        const selected = !!token && (ids.has(token.id) || sheets.has(token.characterSheetId));
+        if (selected && !li.classList.contains("turn-selected")) firstNew ??= li;
+        li.classList.toggle("turn-selected", selected);
+      });
+      if (reveal && firstNew) revealRow(firstNew);
+    }
+    const stopSelection = narrator ? opening.view.onSelectionChange(() => syncSelection(true)) : null;
+    panel.ontoggle = () => {
+      if (panel.open) revealRow(list.querySelector(".turn-selected") || list.querySelector("[aria-current]"));
+      else clearHover();
+    };
+    list.onpointerleave = clearHover;
+    global.addEventListener("blur", clearHover);
+
+    function rollNpc(item) {
+      return save("score", item.id, turns.calculateInitiative({
+        stats: { Destreza: item.profile.dex, Astucia: item.profile.wits },
+      }));
+    }
+
+    const combat = ns.combatActions({
+      opening, element, notify, participants,
+      allowed: () => !disposed && gm() && !busy,
+      redraw(id) {
+        if (disposed || expanded !== id) return;
+        render();
+        const current = [...list.children].find((r) => r.dataset.id === id);
+        current?.scrollIntoView?.({ block: "nearest" });
+      },
+    });
+
+    function actions(item) {
+      const box = element("div", "turn-actions");
+      const row = element("div", "turn-action-row");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Acciones de " + item.name);
+      box.append(row);
+      function add(icon, label, run, subtitle) {
+        const button = element("button", "btn-icon btn-icon--lg");
+        button.type = "button";
+        button.setAttribute("aria-label", label);
+        button.append(ns.atlasControls.icon(icon));
+        ns.atlasControls.tooltip(button, () => ({ label, subtitle }));
+        button.onclick = () => {
+          if (!disposed && gm() && !busy) run();
+        };
+        row.append(button);
+        return button;
+      }
+      const hidden = !!item.token.hidden;
+      add(hidden ? "eye" : "eye-off", hidden ? "Mostrar" : "Ocultar", () => {
+        void opening.scene.updateTokens([item.token.id], { hidden: !hidden });
+      });
+      combat.append(item, box, add);
+      if (pendingNpc(item)) add("list-ordered", "Tirar iniciativa", () => rollNpc(item));
+      return box;
+    }
+
+    async function save(action, target = null, value = null) {
+      if (!gm() || busy || disposed) return false;
+      busy = true;
+      const before = data;
+      controls.inert = true;
+      list.inert = true;
+      try {
+        const result = await global.supabase.rpc("change_map_initiative", {
+          p_encounter_id: opening.encounterId, p_action: action, p_target: target, p_value: value,
+          p_previous: action === "score" ? null : before,
+        });
+        if (result.error) throw result.error;
+        if (!disposed && data === before) data = result.data;
+        return true;
+      } catch (err) {
+        if (!disposed) notify(err.code === "40001" ? "Cambió la iniciativa. Revisá el orden y volvé a intentar." :
+          "No se pudo guardar la iniciativa.", true);
+      } finally {
+        busy = false;
+        if (!disposed) {
+          controls.inert = list.inert = false;
+          render();
+        }
+      }
+    }
+
+    function score(item) {
+      const editable = gm() && !item.isExtraAction;
+      const field = element(editable ? "input" : "span", "turn-score");
+      const value = item.isExtraAction ? "⚡" : item.initiative;
+      if (!editable) {
+        field.textContent = value ?? "—";
+        return field;
+      }
+      field.type = "text";
+      field.inputMode = "numeric";
+      field.maxLength = 3;
+      field.placeholder = "—";
+      field.value = value ?? "";
+      field.title = "Editar iniciativa";
+      field.setAttribute("aria-label", "Iniciativa de " + item.name);
+      field.onfocus = () => field.select();
+      field.oninput = () => { field.dataset.dirty = "true"; };
+      field.onkeydown = (e) => {
+        if (e.key === "Escape") {
+          field.value = value ?? "";
+          delete field.dataset.dirty;
+        }
+        if (e.key === "Enter" || e.key === "Escape") field.blur();
+      };
+      field.onblur = () => {
+        if (!field.dataset.dirty || !field.isConnected || disposed || !gm()) return;
+        const raw = field.value.trim();
+        if (!/^[0-9]{0,3}$/.test(raw)) {
+          field.value = value ?? "";
+          notify("Usá un valor de 0 a 999 o dejalo vacío.", true);
+          return;
+        }
+        const change = raw ? Number(raw) : null;
+        if (change !== (value ?? null)) void save("score", item.id, change);
+      };
+      return field;
+    }
+
+    function entry(item) {
+      const li = element("li", "turn-entry");
+      li.dataset.id = item.id;
+      if (item.concealed) li.classList.add("turn-concealed");
+      if (item.id === data.activeInstanceId) li.setAttribute("aria-current", "step");
+      const line = element("div", "turn-line");
+      const token = item.token;
+      const body = element(token ? "button" : "div", "turn-person");
+      const avatar = element("span", "turn-avatar");
+      const label = token?.name || item.name;
+      avatar.dataset.initial = label.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+      if (Number.isInteger(token?.color)) {
+        avatar.style.setProperty("--token-color", "#" + token.color.toString(16).padStart(6, "0"));
+      }
+      if (token?.imageUrl) {
+        const img = element("img", "");
+        img.alt = "";
+        img.onerror = () => img.remove();
+        img.src = token.imageUrl;
+        avatar.append(img);
+      }
+      if (item.concealed) {
+        const badge = element("span", "turn-hidden");
+        badge.setAttribute("role", "img");
+        badge.setAttribute("aria-label", "Oculto para los jugadores");
+        badge.title = "Oculto para los jugadores";
+        badge.append(ns.atlasControls.icon("eye-off"));
+        avatar.append(badge);
+      }
+      const info = element("span", "turn-info");
+      info.append(element("span", "turn-name", item.name));
+      const tags = [];
+      if (item.isExtraAction) tags.push("Acción adicional");
+      else if (item.isPC) tags.push(!narrator && item.canRead ? "Tu personaje" : "PJ");
+      else if (item.token) tags.push("PNJ");
+      if (item.profile?.down) tags.push("Fuera de acción");
+      const meta = element("span", "turn-meta", tags.join(" · "));
+      if (item.profile && !item.isExtraAction && !item.profile.down) {
+        const { remaining, max } = item.profile;
+        const bar = element("span", "turn-health");
+        bar.title = ["Salud " + remaining + " / " + max, item.profile.condition].filter(Boolean).join(" · ");
+        bar.setAttribute("aria-label", bar.title);
+        for (let i = 0; i < Math.min(max, 12); i++) bar.append(element("i", i < remaining ? "filled" : ""));
+        meta.append(bar);
+      }
+      if (tags.length) info.append(meta);
+      body.append(avatar, info);
+      if (gm() && token) {
+        const check = element("span", "turn-selection");
+        check.setAttribute("role", "img");
+        check.setAttribute("aria-label", "Seleccionado en el mapa");
+        check.append(ns.atlasControls.icon("check"));
+        body.append(check);
+      }
+      if (token) {
+        body.type = "button";
+        body.title = "Centrar en " + item.name;
+        body.onclick = () => {
+          if (!opening.view.centerToken(token.id)) {
+            notify("El personaje está fuera de tu campo de visión.");
+            return;
+          }
+          if (panel.offsetWidth > panel.parentElement.clientWidth / 2) panel.open = false;
+        };
+        li.onpointerenter = (event) => {
+          if (event.pointerType !== "touch") spotlight.follow(token.id);
+        };
+        li.onpointerleave = clearHover;
+      }
+      line.append(score(item), body);
+      li.append(line);
+      if (gm() && token && !item.isExtraAction) {
+        const toggle = element("button", "btn-icon turn-toggle");
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", String(expanded === item.id));
+        toggle.setAttribute("aria-label", "Acciones de " + item.name);
+        toggle.append(ns.atlasControls.icon("chevron-down"));
+        toggle.onclick = () => {
+          combat.reset();
+          expanded = expanded === item.id ? null : item.id;
+          render();
+          const selected = [...list.children].find((r) => r.dataset.id === item.id);
+          selected?.querySelector(".turn-toggle")?.focus({ preventScroll: true });
+          selected?.scrollIntoView?.({ block: "nearest" });
+        };
+        line.append(toggle);
+        if (expanded === item.id) li.append(actions(item));
+      }
+      return li;
+    }
+
+    const eligible = (r) => !!r.profile && !r.profile.down;
+    const pendingNpc = (r) => !r.isPC && !!r.profile && !r.profile.down && r.initiative == null;
+
+    function render() {
+      const all = Array.isArray(data?.instances) ? data.instances : [];
+      const source = new Map(all.map((i) => [i.id, i]));
+      rows = [];
+      for (const item of all) {
+        const owner = item.isExtraAction || item.extraActionSourceInstanceId ? source.get(item.extraActionSourceInstanceId) : item;
+        if (!owner) continue;
+        const ref = participants.get(owner, preview);
+        const concealed = item.visible === false || owner.visible === false || ref.token?.hidden;
+        if (concealed && !gm()) continue;
+        rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, concealed: !!concealed });
+      }
+      rows.sort((a, b) =>
+        Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity));
+      const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
+      activeRing.follow(activeRow?.token?.id);
+      next.hidden = opening.scene.scene.status !== "in_game";
+      next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.initiative != null);
+      const focus = document.activeElement;
+      const editing = list.contains(focus) && focus.matches("input") && focus.dataset.dirty && gm() &&
+        rows.find((r) => r.id === focus.closest("li").dataset.id);
+      const content = rows.map(entry);
+      if (editing) {
+        const replacement = content[rows.indexOf(editing)].querySelector("input");
+        if (replacement) {
+          replacement.value = focus.value;
+          replacement.dataset.dirty = "true";
+        }
+      }
+      if (list.contains(focus)) focus.onblur = null;
+      clearHover();
+      list.replaceChildren(...content);
+      syncSelection();
+      ns.atlasControls.dropStaleTooltip();
+      global.ABNMapEngine?.drawAtlasIcons?.(list);
+      if (editing) {
+        const updated = content[rows.indexOf(editing)].querySelector("input");
+        updated?.focus({ preventScroll: true });
+        updated?.setSelectionRange(updated.value.length, updated.value.length);
+      }
+      empty.hidden = rows.length > 0;
+      empty.textContent = error ? "No se pudo leer la iniciativa." : "Todavía no hay participantes.";
+      const active = !!data?.activeInstanceId;
+      round.textContent = !rows.length ? "" : active ? "Ronda " + (data.round || 1) : rows.length + (rows.length === 1 ? " participante" : " participantes");
+      if (activeRow && !startedOnce) panel.open = true;
+      if (activeRow) startedOnce = true;
+      if (activeRow?.id !== lastActiveId) revealRow(list.querySelector("[aria-current]"));
+      lastActiveId = activeRow?.id;
+      if (!data?.activeInstanceId) startedOnce = false;
+      controls.hidden = !gm() || !rows.length;
+      npcs.hidden = !rows.some(pendingNpc);
+      npcs.title = "Tirar iniciativa de los PNJ sin resultado, incluidos los ocultos";
+      next.title = next.disabled ? "Hace falta un participante con iniciativa que pueda actuar." : "";
+      next.textContent = active ? "Siguiente turno" : "Iniciar combate";
+      reset.disabled = !active && !rows.some((r) => r.initiative != null);
+      reset.title = active ? "Finalizar combate" : "Reiniciar iniciativa";
+      reset.setAttribute("aria-label", reset.title);
+    }
+
+    npcs.onclick = async () => {
+      for (const r of rows.filter(pendingNpc)) {
+        if (disposed || !gm()) break;
+        const current = rows.find((t) => t.id === r.id);
+        if (!current || !pendingNpc(current)) continue;
+        if (!await rollNpc(current)) break;
+      }
+    };
+    function advanceTurn() {
+      const state = {
+        round: data.round || 1, activeInstanceId: data.activeInstanceId,
+        instances: rows.filter((r) => r.initiative != null).map((r) => ({
+          ...r, canAct: eligible(r), health: r.profile?.remaining ?? 0,
+        })),
+      };
+      if (turns.nextTurn(state) && state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
+    }
+    next.onclick = advanceTurn;
+    reset.onclick = () => {
+      if (global.confirm("¿Reiniciar la iniciativa y volver a la primera ronda? Se quitarán las acciones adicionales.")) {
+        void save("reset");
+      }
+    };
+    opening.updateTurns = render;
+    opening.turnsPreview = (enabled) => {
+      combat.reset();
+      preview = enabled;
+      expanded = null;
+      render();
+    };
+    const stop = global.ABNShared.mapEncounters.watchTurns(opening.encounterId, (latest, failure) => {
+      data = latest;
+      error = failure;
+      render();
+    });
+    return () => {
+      disposed = true;
+      stop();
+      stopSelection?.();
+      participants.stop();
+      global.removeEventListener("blur", clearHover);
+      panel.ontoggle = list.onpointerleave = null;
+      activeRing.remove();
+      spotlight.remove();
+      panel.hidden = true;
+      controls.inert = list.inert = false;
+      opening.updateTurns = opening.turnsPreview = null;
+      npcs.onclick = next.onclick = reset.onclick = null;
+      list.replaceChildren();
+      ns.atlasControls.dropStaleTooltip();
+      round.textContent = "";
+    };
+  }
+
+  ns.bindEncounter = (opening, notify) => {
+    const narrator = opening.scene.role === "narrator";
+    const stopTitle = bindTitle(opening.encounterId, narrator, opening.scene.scene.name, notify);
+    const stopTurns = opening.encounterId ? bindTurns(opening, narrator, notify) : null;
+    return () => {
+      stopTitle();
+      stopTurns?.();
+    };
+  };
+})(window);

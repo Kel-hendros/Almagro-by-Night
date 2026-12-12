@@ -1,0 +1,32 @@
+{
+  "name": "abn-map-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Motor de mapa de encuentros de Buenos Aires by Night. Incluye código de Atlas VTT (AGPL-3.0), ver src/atlas/UPSTREAM.md.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && vite build --config vite.decor.config.ts",
+    "typecheck": "tsc --noEmit",
+    "lift-atlas": "python3 scripts/lift_atlas.py",
+    "postinstall": "node scripts/nosync.mjs"
+  },
+  "dependencies": {
+    "clipper2-ts": "2.0.1-19",
+    "immer": "11.2.10",
+    "lucide": "1.79.0",
+    "pixi-viewport": "^7.0.3",
+    "pixi.js": "^8.23.0",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.0.0",
+    "sass": "^1.108.2",
+    "typescript": "6.0.3",
+    "vite": "8.3.8"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

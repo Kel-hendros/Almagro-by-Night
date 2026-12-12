@@ -1,0 +1,325 @@
+import { Matrix, type Application, type Container, type Texture } from 'pixi.js';
+import type { ExploredEdit } from '../atlas/lighting/exploredEdits';
+import { ExploredMemory } from '../atlas/pixi/lighting/ExploredMemory';
+import { exploredShapes, type ExploredShapes } from '../atlas/vision/exploredShapes';
+import { LightReaches } from '../atlas/vision/lightReaches';
+import { pointInPolygon } from '../atlas/vision/visibility';
+import type { Viewport } from 'pixi-viewport';
+import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
+import { MIN_SOFTNESS, worldTexel } from '../atlas/lighting/lightingConstants';
+import { LightingEngine } from '../atlas/pixi/lighting/engine/LightingEngine';
+import type { EngineLight, EngineZone } from '../atlas/pixi/lighting/engine/types';
+import { lightZoneList } from '../atlas/lighting/lightZones';
+import { requestRender } from '../atlas/pixi/RenderScheduler';
+import { frameTime } from '../atlas/pixi/utils/animationFrames';
+import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
+import { activeLights, engineLight } from '../atlas/vision/lightSources';
+import { sourcesInDarkness } from '../atlas/vision/magicalDarkness';
+import { computeSight, sightSources, SightCache, type AmbientLight, type Sight } from '../atlas/vision/sight';
+import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '../atlas/vision/tokenSightPolicy';
+import type { TokenEntity } from '../atlas/types';
+import { lightSourcesOf, tokensOf } from './atlasStore';
+import type { MapToken, SceneState, SceneStore } from './sceneStore';
+import { doorsInSight } from '../atlas/vision/doorSight';
+import { blockingWalls, isDecor, lightingBarriers } from './decor';
+import { wallSegments } from './wallSegments';
+
+/** El parpadeo de las luces se mira en lo que se ve más la mitad de su tamaño hacia cada lado, como en Atlas. */
+const FLICKER_MARGIN = { share: 0.5 };
+/** Radio de la llama de una luz, en celdas: de ahí sale lo blando del borde de sus sombras. */
+const FLAME_CELLS = 0.2;
+/** Mientras se arrastra un token, lo que ve se graba en la memoria como mucho cada tanto (ms), como en Atlas. */
+const EXPLORED_STAMP_MS = 100;
+
+export interface LightingDeps {
+  app: Application;
+  viewport: Viewport;
+  store: SceneStore;
+  /** El tamaño del mapa en unidades de mundo, o null si todavía no hay. */
+  bounds(): { width: number; height: number } | null;
+  /** Los colores del mapa, de donde rebota la luz; null sin imagen. */
+  albedo(): Texture | null;
+  grid(): UnlitGrid | null;
+  /** Lo que ve este token cuenta para quien mira: todos para el narrador, los propios para un jugador. */
+  seesFor(token: MapToken): boolean;
+  /** Quien mira ve el mapa como jugador: lo que sus tokens no ven queda oculto. */
+  playerView(): boolean;
+  /** La textura de lo explorado cambió (o dejó de haber). */
+  onExploredTexture(texture: Texture | null): void;
+  /** Puertas visibles ahora. Sin iluminación dinámica se decide por proximidad y niebla. */
+  onDoors(ids: ReadonlySet<string> | null): void;
+  /** Los tokens que quien mira no ve ahora: están en lo que no ve o en lo que solo recuerda. */
+  onHidden(ids: ReadonlySet<string>): void;
+}
+
+/** Si `point` está en lo que los tokens ven ahora mismo (`shapes`: lo que se grabaría en la memoria). */
+function seenNow(point: { x: number; y: number }, shapes: ExploredShapes): boolean {
+  if (shapes.clip && !shapes.clip.some((polygon) => pointInPolygon(point, polygon))) return false;
+  return shapes.polygons.some((polygon) => pointInPolygon(point, polygon));
+}
+
+/** Los tokens donde están ahora: uno que se arrastra, por donde va. */
+function placedTokens(tokens: SceneState['tokens'], held: ReadonlyMap<string, { x: number; y: number }>): MapToken[] {
+  return Object.values(tokens).map((token) => {
+    const at = held.get(token.id);
+    return at ? { ...token, ...at } : token;
+  });
+}
+
+/**
+ * Las luces de la escena que alumbran ahora, como las pide el motor: las arma Atlas (`activeLights`,
+ * `engineLight`), así una luz apagada no alumbra y una con haz alumbra para donde apunta. La luz
+ * ambiente que decide si una luz se prende es la de la zona de luz donde está, o la de la escena.
+ * Las que llevan los tokens van con ellos. Una luz sin tamaño de llama propio tiene la de siempre.
+ */
+function engineLights(lights: SceneState['lights'], tokens: Record<string, TokenEntity>, grid: SceneState['grid'], ambient: AmbientLight): EngineLight[] {
+  const { size: cellSize, metersPerCell: unitDistance } = grid;
+  const scale = { unitDistance, cellSize };
+  return activeLights(lightSourcesOf(lights, unitDistance), tokens, ambient).map((light) => {
+    const made = engineLight(light, scale);
+    return light.emission.sourceRadius === undefined ? { ...made, flame: Math.max(FLAME_CELLS * cellSize, made.dim * MIN_SOFTNESS) } : made;
+  });
+}
+
+/** La luz ambiente de la escena como la leen las reglas: con sus zonas cuando tiene (`withZones` de Atlas). */
+function ambientWithZones(ambient: number, zones: AmbientLight['zones'] & object): AmbientLight {
+  return zones.length > 0 ? { ambient, zones } : { ambient };
+}
+
+/** Una escena sin zonas de luz: la misma lista cada vez, como en Atlas. */
+const NO_ZONES: readonly EngineZone[] = [];
+
+/**
+ * Las zonas de luz como las dibuja el motor, como las arma Atlas (`SceneModelBuilder`): con un
+ * borde suave de media celda más allá del contorno.
+ */
+function engineZones(zones: SceneState['lightZones'], cellSize: number): readonly EngineZone[] {
+  const list = lightZoneList(zones).map(({ polygon, ambient, ambientColor }) => ({ polygon, ambient, ...(ambientColor && { ambientColor }), soft: cellSize / 2 }));
+  return list.length > 0 ? list : NO_ZONES;
+}
+
+/**
+ * Luces, sombras y visión de una escena, con el motor de iluminación de Atlas.
+ *
+ * Acá solo se arma lo que el motor pide (paredes, luces y qué ve cada token) a partir del estado
+ * de la escena, y se le avisa de la cámara en cada cuadro. El motor dibuja su capa encima del
+ * mapa y los tokens: ilumina lo que hay debajo y, para un jugador, tapa lo que sus tokens no ven.
+ *
+ * Lo que los tokens ven se va grabando en la memoria de lo explorado (`ExploredMemory` de Atlas):
+ * lo ya visto queda a la vista, apagado, aunque ningún token lo vea ahora. Los tokens ajenos que
+ * están en lo que solo se recuerda no se le muestran a un jugador.
+ */
+export class Lighting {
+  private readonly engine: LightingEngine;
+  private readonly sightCache = new SightCache();
+  private readonly reaches = new LightReaches();
+  private readonly memory: ExploredMemory;
+  private hidden: ReadonlySet<string> = new Set();
+  private readonly unsubscribe: () => void;
+  /** Tokens que se están arrastrando: ven desde donde van, no desde donde están guardados. */
+  private readonly held = new Map<string, { x: number; y: number }>();
+  private lights: { from: SceneState['lights']; tokens: Record<string, TokenEntity>; grid: SceneState['grid']; ambient: AmbientLight; list: EngineLight[] } | null = null;
+  /** Los tokens como los lee Atlas, con los que se arrastran por donde van; el mismo objeto mientras no cambien. */
+  private placed: { from: SceneState['tokens']; held: string; tokens: Record<string, TokenEntity> } | null = null;
+  /**
+   * Con qué tokens ve quien mira como jugador (`ownPolicy` de Atlas): los suyos que ven y no están
+   * ocultos. El mismo objeto siempre: Atlas guarda cuentas por política.
+   */
+  private readonly playerPolicy: SightPolicy = ownPolicy((token) => this.mine(token), (token) => this.mine(token));
+  /** La luz ambiente como la leen las reglas: la de la escena, con sus zonas si tiene; el mismo objeto mientras no cambien. */
+  private ambient: { level: number; zones: SceneState['lightZones']; light: AmbientLight } | null = null;
+  private zones: { from: SceneState['lightZones']; cellSize: number; list: readonly EngineZone[] } | null = null;
+  private dirty = true;
+
+  constructor(private readonly deps: LightingDeps) {
+    this.engine = new LightingEngine(deps.app.renderer);
+    this.memory = new ExploredMemory({
+      renderer: deps.app.renderer,
+      store: deps.store,
+      onTexture: (texture) => {
+        if (texture) this.engine.setExplored(texture);
+        deps.onExploredTexture(texture);
+      },
+      onTravel: () => undefined,
+      onChange: () => requestRender(deps.app),
+      guard: (work) => work(),
+      stampEveryMs: EXPLORED_STAMP_MS,
+    });
+    const { layer } = this.engine;
+    layer.onRender = (): void => this.onLayerRender();
+    deps.viewport.addChild(layer);
+    this.unsubscribe = deps.store.subscribe(() => { this.dirty = true; });
+    deps.app.ticker.add(this.tick);
+  }
+
+  /** La capa donde se dibuja la iluminación: lo que va debajo o encima de ella se pone contra esta. */
+  get layer(): Container {
+    return this.engine.layer;
+  }
+
+  /** El motor no puede iluminar en este equipo: el mapa se ve sin luces. */
+  get failed(): boolean {
+    return this.engine.failed;
+  }
+
+  /** Algo que no está en el estado cambió (el fondo, quién mira): la escena se arma de nuevo. */
+  refresh(): void {
+    this.dirty = true;
+  }
+
+  /** El token `id` se arrastra por `point`; null cuando se soltó. */
+  hold(id: string, point: { x: number; y: number } | null): void {
+    if (point) this.held.set(id, point);
+    else if (!this.held.delete(id)) return;
+    this.dirty = true;
+  }
+
+  /** Edita la memoria a mano: un trazo que revela u olvida, o el mapa entero. Devuelve si cambió algo. */
+  editExplored(edit: ExploredEdit): boolean {
+    return this.deps.store.getState().lighting.enabled && this.memory.edit(edit);
+  }
+
+  /** Olvida todo lo explorado. */
+  resetExplored(): void {
+    if (this.deps.store.getState().lighting.enabled) this.memory.reset();
+  }
+
+  /** Toma una memoria guardada en otra pantalla: la reemplaza (`replace`) o se suma a lo visto acá. */
+  takeExplored(mask: string | null, replace: boolean): void {
+    this.memory.take(mask, replace);
+  }
+
+  /** La escena se cierra: lo explorado que esperaba su turno para guardarse sale ahora. */
+  flushExplored(): void {
+    this.memory.beforeMapUnload();
+  }
+
+  destroy(): void {
+    this.unsubscribe();
+    this.deps.app.ticker.remove(this.tick);
+    this.memory.destroy();
+    this.engine.destroy();
+  }
+
+  private readonly tick = (): void => {
+    if (this.dirty) {
+      this.dirty = false;
+      this.update();
+      requestRender(this.deps.app);
+    }
+    // Lo que un arrastre vio y esperaba su turno entra en la memoria.
+    if (this.memory.stampDue(this.held.size > 0 ? performance.now() : undefined)) requestRender(this.deps.app);
+    if (!this.engine.layer.visible || !this.engine.busy()) return;
+    const camera = cameraBox(this.deps.viewport);
+    const view = camera ? grownBox(camera, FLICKER_MARGIN) : undefined;
+    if (this.engine.animate(frameTime(this.deps.app.ticker), view)) requestRender(this.deps.app);
+  };
+
+  private update(): void {
+    const state = this.deps.store.getState();
+    const bounds = this.deps.bounds();
+    if (!state.lighting.enabled || !bounds || this.engine.failed) {
+      this.engine.setEnabled(false);
+      // Ocultar un token es una decisión del narrador, incluso en escenas sin iluminación.
+      const hidden = new Set<string>();
+      if (this.deps.playerView()) {
+        for (const token of Object.values(state.tokens)) if (token.hidden) hidden.add(token.id);
+      }
+      if (this.deps.playerView()) this.deps.onDoors(state.lighting.enabled ? new Set() : null);
+      this.hide(hidden);
+      return;
+    }
+    this.engine.setEnabled(true);
+    const playerView = this.deps.playerView();
+    this.engine.setMode(playerView ? 'player' : 'gm');
+
+    const cellSize = state.grid.size;
+    const level = state.lighting.ambient;
+    if (this.ambient?.level !== level || this.ambient.zones !== state.lightZones) {
+      this.ambient = { level, zones: state.lightZones, light: ambientWithZones(level, lightZoneList(state.lightZones)) };
+    }
+    const ambient = this.ambient.light;
+    if (this.zones?.from !== state.lightZones || this.zones.cellSize !== cellSize) {
+      this.zones = { from: state.lightZones, cellSize, list: engineZones(state.lightZones, cellSize) };
+    }
+    const tokens = this.placedTokens(state.tokens);
+    if (this.lights?.from !== state.lights || this.lights.tokens !== tokens || this.lights.grid !== state.grid || this.lights.ambient !== ambient) {
+      this.lights = { from: state.lights, tokens, grid: state.grid, ambient, list: engineLights(state.lights, tokens, state.grid, ambient) };
+    }
+    // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
+    const barriers = blockingWalls(state);
+    const segments = wallSegments(barriers);
+    const walls = lightingBarriers(barriers, worldTexel(bounds));
+
+    // Quién ve y cómo lo dice Atlas (`sightSources`): cada token con su alcance, su ángulo y sus sentidos.
+    // El narrador ve con todos, también con los ocultos; un jugador, con los suyos.
+    const reaches = this.reaches.sync(this.lights.list, walls);
+    const scale = { unitDistance: state.grid.metersPerCell, cellSize };
+    const policy = playerView ? this.playerPolicy : GM_SIGHT_POLICY;
+    const sources = sourcesInDarkness(sightSources(tokens, scale, bounds, undefined, policy), ambient, reaches);
+    this.sightCache.useWalls(walls);
+    this.sightCache.retain(new Set(sources.map((source) => source.tokenId)));
+    // Sin ningún token que vea en la escena se ve todo; con alguno, quien no tiene uno propio no ve nada.
+    const sight = computeSight(sources, walls, this.sightCache, sceneHasVision(tokens));
+
+    if (playerView) this.deps.onDoors(doorsInSight(segments, sight, ambient, reaches));
+    this.memory.sync(bounds, state.exploredMask);
+    const explored = exploredShapes(sight, ambient, reaches);
+    if (explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
+    this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored) : new Set());
+
+    this.engine.update({
+      bounds,
+      albedo: this.deps.albedo(),
+      walls,
+      lights: this.lights.list,
+      sight,
+      sightRadius: cellSize * 0.5,
+      cellSize,
+      ambient: state.lighting.ambient,
+      zones: this.zones.list,
+      ...(state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
+      exploredMemory: true,
+    });
+  }
+
+  /** Los tokens que un jugador no ve ahora: los ocultos, y los ajenos fuera de lo que ven los suyos. */
+  private unseen(tokens: readonly MapToken[], sight: Sight, explored: ExploredShapes | null): Set<string> {
+    // El decorado queda bajo la máscara como el fondo, aunque su centro esté en sombra.
+    return new Set(tokens.filter((token) => token.hidden || (
+      !isDecor(token) && !sight.all && !this.deps.seesFor(token) && !(explored && seenNow(token, explored))
+    )).map((token) => token.id));
+  }
+
+  /** El token de Atlas `token` es de quien mira. */
+  private mine(token: TokenEntity): boolean {
+    const own = this.deps.store.getState().tokens[token.id];
+    return !!own && this.deps.seesFor(own);
+  }
+
+  /** Los tokens como los lee Atlas, con los que se arrastran puestos por donde van. */
+  private placedTokens(tokens: SceneState['tokens']): Record<string, TokenEntity> {
+    if (this.held.size === 0) return tokensOf(tokens);
+    const held = [...this.held].map(([id, at]) => `${id}:${at.x},${at.y}`).join('|');
+    if (this.placed?.from !== tokens || this.placed.held !== held) {
+      const record = { ...tokensOf(tokens) };
+      for (const [id, at] of this.held) if (record[id]) record[id] = { ...record[id]!, ...at };
+      this.placed = { from: tokens, held, tokens: record };
+    }
+    return this.placed.tokens;
+  }
+
+  private hide(ids: ReadonlySet<string>): void {
+    if (ids.size === this.hidden.size && [...ids].every((id) => this.hidden.has(id))) return;
+    this.hidden = ids;
+    this.deps.onHidden(ids);
+  }
+
+  /** El motor necesita la cámara del cuadro que se está por dibujar. */
+  private onLayerRender(): void {
+    const { viewport } = this.deps;
+    const worldToScreen = new Matrix(viewport.scale.x, 0, 0, viewport.scale.y, viewport.x, viewport.y);
+    this.engine.setView(worldToScreen.invert(), viewport.scale.x);
+    this.engine.setGrid(this.deps.grid());
+  }
+}

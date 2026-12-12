@@ -1,0 +1,167 @@
+-- Después de map_encounters.sql y map_tokens_vision_light.sql.
+-- Las fichas conservan sus datos privados. El encuentro sólo necesita la identidad
+-- y el orden de los participantes, incluso cuando el jugador pliega la mesa.
+begin;
+create schema if not exists map_combat;
+
+create or replace function map_combat.refresh_map_roster(scene uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  enc uuid;
+  d jsonb;
+  roster jsonb;
+  extra jsonb;
+  active text;
+begin
+  select e.id, e.data into enc, d from public.map_scenes s
+    join public.encounters e on e.id = s.encounter_id
+    where s.id = scene for update of e;
+  if not found then return; end if;
+
+  -- Una única iniciativa por ficha, incluso con varias representaciones del PJ.
+  -- Conservar los ids que la ficha y las acciones adicionales ya conocen.
+  with previous as (
+    select item, pos from jsonb_array_elements(d->'instances') with ordinality as i(item,pos)
+      where not coalesce((item->>'isExtraAction')::boolean,false)
+  ), tokens as (
+    select distinct on (coalesce(t.character_sheet_id,t.id)) t.*
+    from public.map_tokens t where t.scene_id = scene
+      and (t.character_sheet_id is not null or t.resource->>'kind' in ('npc','archetype')
+        or (t.resource is null and exists (select from previous where item->>'id'=t.id::text and item->>'mapTokenId' is null)))
+    order by coalesce(t.character_sheet_id,t.id), t.hidden, t.id
+  )
+  select coalesce(jsonb_agg(coalesce(p.item,'{}'::jsonb) || jsonb_build_object(
+    'id',coalesce(p.item->>'id',t.id::text), 'mapTokenId',t.id,
+    'name',t.name, 'visible',not t.hidden, 'isPC',t.character_sheet_id is not null,
+    'characterSheetId',t.character_sheet_id
+  ) order by p.pos, t.name, t.id),'[]'::jsonb) into roster
+  from tokens t left join lateral (
+    select * from previous where
+      (t.character_sheet_id is not null and item->>'characterSheetId'=t.character_sheet_id::text)
+      or (t.character_sheet_id is null and item->>'characterSheetId' is null and coalesce(item->>'mapTokenId',item->>'id')=t.id::text)
+    order by pos limit 1
+  ) p on true;
+
+  -- No descartar participantes manuales anteriores que no provienen de un token.
+  roster := roster || coalesce((
+    select jsonb_agg(i order by pos)
+      from jsonb_array_elements(d->'instances') with ordinality a(i,pos)
+      where i->>'mapTokenId' is null and i->>'isExtraAction' is distinct from 'true'
+        and not exists (select from jsonb_array_elements(roster) r where r->>'id'=i->>'id')
+  ),'[]'::jsonb);
+  select coalesce(jsonb_agg(a.item order by a.pos),'[]'::jsonb) into extra
+    from jsonb_array_elements(d->'instances') with ordinality a(item,pos)
+    where (a.item->>'isExtraAction')::boolean
+      and exists (select from jsonb_array_elements(roster) r where r->>'id'=a.item->>'extraActionSourceInstanceId');
+  roster := roster || extra;
+  active := d->>'activeInstanceId';
+  -- Ocultar al participante conserva su turno, incluidas sus acciones adicionales.
+  if active is not null and not exists (
+    select from jsonb_array_elements(roster) i where i->>'id'=active
+  ) then active := null; end if;
+  d := coalesce(d,'{}'::jsonb) || jsonb_build_object('instances',roster,'activeInstanceId',active);
+  update public.encounters set data=d where id=enc and data is distinct from d;
+end;
+$$;
+
+create or replace function map_combat.on_map_participant()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and
+    (old.scene_id,old.character_sheet_id,old.name,old.hidden,old.resource->>'kind') is not distinct from
+    (new.scene_id,new.character_sheet_id,new.name,new.hidden,new.resource->>'kind') then return null; end if;
+  if tg_op = 'DELETE' or (tg_op = 'UPDATE' and old.scene_id <> new.scene_id) then
+    perform map_combat.refresh_map_roster(old.scene_id);
+  end if;
+  if tg_op <> 'DELETE' then perform map_combat.refresh_map_roster(new.scene_id); end if;
+  return null;
+end;
+$$;
+revoke all on function map_combat.on_map_participant(), map_combat.refresh_map_roster(uuid) from public, anon, authenticated;
+drop trigger if exists map_participants on public.map_tokens;
+create trigger map_participants after insert or delete or update of scene_id, character_sheet_id, name, hidden, resource
+  on public.map_tokens for each row execute function map_combat.on_map_participant();
+
+-- Sólo los encuentros de Atlas, sin tocar encuentros anteriores ni mapas independientes.
+do $$ declare s uuid; begin
+  for s in select id from public.map_scenes where encounter_id is not null loop
+    perform map_combat.refresh_map_roster(s);
+  end loop;
+end $$;
+
+-- Actualizar bajo bloqueo de fila. Dos fichas que tiran juntas no se pisan.
+-- El cliente nunca reemplaza el documento del encuentro.
+create or replace function map_combat.change_map_initiative(
+  p_encounter_id uuid, p_action text, p_target text, p_value integer, p_previous jsonb
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  d jsonb;
+  scene uuid;
+  playing boolean;
+  gm boolean;
+  roster jsonb;
+  target jsonb;
+  turn_round integer;
+begin
+  select e.data, s.id, e.status='in_game' into d, scene, playing
+    from public.encounters e join public.map_scenes s on s.encounter_id=e.id
+    where e.id=p_encounter_id for update of e;
+  if scene is null or auth.uid() is null or public.map_scene_role(scene) is null then raise insufficient_privilege; end if;
+  gm := public.map_scene_role(scene)='narrator';
+  roster := d->'instances';
+  turn_round := coalesce((d->>'round')::integer,1);
+  if p_action='sheet' then
+    if playing is not true or p_value is null or p_value not between 0 and 999
+       or not exists (select from public.get_my_character_sheet_ids() sid where sid::text=p_target) then
+      raise insufficient_privilege;
+    end if;
+    select i into target from jsonb_array_elements(roster) i
+      where i->>'characterSheetId'=p_target and i->>'isPC'='true'
+        and i->>'isExtraAction' is distinct from 'true' limit 1;
+    if target is null then return null; end if;
+    p_target := target->>'id';
+  elsif not gm then raise insufficient_privilege;
+  end if;
+
+  if p_action in ('sheet','score') then
+    if p_value not between 0 and 999 or not exists (
+      select from jsonb_array_elements(roster) i where i->>'id'=p_target and i->>'isExtraAction' is distinct from 'true'
+    ) then raise invalid_parameter_value; end if;
+    select jsonb_agg(case when i->>'id'=p_target then i || jsonb_build_object('initiative',p_value) else i end order by pos)
+      into roster from jsonb_array_elements(roster) with ordinality a(i,pos);
+  elsif p_action in ('advance','reset') then
+    if d is distinct from p_previous then raise serialization_failure; end if;
+    if p_action='reset' then
+      select coalesce(jsonb_agg(i - 'initiative' order by pos),'[]'::jsonb) into roster
+        from jsonb_array_elements(roster) with ordinality a(i,pos) where i->>'isExtraAction' is distinct from 'true';
+      p_target := null;
+      turn_round := 1;
+    else
+      if playing is not true or p_value is null or p_value not in (turn_round,turn_round+1)
+        or not exists (select from jsonb_array_elements(roster) i where i->>'id'=p_target
+            and i->>'initiative' is not null
+            and coalesce((i->>'extraActionRound')::integer,p_value)>=p_value) then raise invalid_parameter_value; end if;
+      turn_round := p_value;
+      select jsonb_agg(i order by pos) into roster from jsonb_array_elements(roster) with ordinality a(i,pos)
+        where i->>'isExtraAction' is distinct from 'true' or (i->>'extraActionRound')::integer>=turn_round;
+    end if;
+    d := d || jsonb_build_object('activeInstanceId',p_target,'round',turn_round);
+  else raise invalid_parameter_value;
+  end if;
+  d := d || jsonb_build_object('instances',roster);
+  update public.encounters set data=d where id=p_encounter_id and data is distinct from d;
+  return d;
+end;
+$$;
+create or replace function public.change_map_initiative(
+  p_encounter_id uuid, p_action text, p_target text default null, p_value integer default null, p_previous jsonb default null
+) returns jsonb language sql security invoker set search_path = '' as $$
+  select map_combat.change_map_initiative(p_encounter_id,p_action,p_target,p_value,p_previous);
+$$;
+grant usage on schema map_combat to authenticated;
+revoke all on function map_combat.change_map_initiative(uuid,text,text,integer,jsonb),
+  public.change_map_initiative(uuid,text,text,integer,jsonb) from public, anon;
+grant execute on function map_combat.change_map_initiative(uuid,text,text,integer,jsonb),
+  public.change_map_initiative(uuid,text,text,integer,jsonb) to authenticated;
+notify pgrst, 'reload schema';
+commit;

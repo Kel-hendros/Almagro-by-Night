@@ -1,0 +1,61 @@
+# Encuentros de la crónica
+
+Pruebas locales desde la raíz del repositorio con Node 24 o posterior. Las dependencias se instalan en una carpeta temporal y las pruebas solo leen los archivos del proyecto.
+
+```sh
+pruebas=$(mktemp -d)
+npm install --prefix "$pruebas" --ignore-scripts @electric-sql/pglite@0.6.3 jsdom@31.2.0
+cp tests/map-encounters/*.mjs "$pruebas/"
+node "$pruebas/database.mjs"
+node "$pruebas/interface.mjs"
+```
+
+La primera ejecuta el SQL de escenas, la consulta de la ficha y la migración de encuentros dos veces sobre PostgreSQL en memoria. Simula la identidad, las tablas previas y la entrega de avisos de Realtime. La segunda usa los fragmentos y controladores reales con Supabase y el renderizador simulados.
+
+Con las dependencias del motor instaladas, ejecutar también `node scripts/grid-scale.mjs` desde `map-engine` para comprobar la regla, el movimiento y las luces al cambiar la escala. En la misma carpeta, `node scripts/duplicate-light.mjs` prueba el menú contextual de una luz, la edición múltiple, los atajos de copia, la ubicación y el estado de las copias, deshacer y rehacer.
+
+Desde `map-engine`, `node scripts/atlas-online.mjs` prueba las colisiones, la visión desde la posición alcanzada, el ajuste a la grilla y el movimiento libre del narrador. Para comparar con otra versión, agregar la ruta al repositorio de Atlas como argumento.
+
+Desde `map-engine`, `node scripts/wall-blocking.mjs` prueba las ocho combinaciones de **Bloquea**, la selección mixta y los cortes. Con dos sesiones, dejar solo **Paso** marcado y comprobar que el jugador ve a través del muro pero se frena. Activar **Visión** y **Luz**, desmarcar **Paso** y recargar. El jugador debe poder cruzar y descubrir el otro lado al pasar.
+
+Para probar la edición de ventanas, ejecutar `node scripts/window.mjs` desde `map-engine`. En el mapa, como narrador, elegir **Iluminación → Dibujar muros**. Hacer clic derecho en un muro, elegir **Colocar ventana**, mover la vista previa y confirmar con un clic. Desde una sesión de jugador se debe poder mirar a través del tramo sin cruzarlo. Con **Quitar ventana** el tramo vuelve a bloquear la visión.
+
+Para los pedidos de apertura, ejecutar `node scripts/door-requests.mjs` desde `map-engine`. Con dos sesiones en el mismo encuentro, acercar un PJ a una puerta cerrada y pulsar su ícono. Verificar el **!** en la puerta del narrador. Probar zoom, desplazar el mapa hasta dejar la puerta fuera de la vista y pulsar la marca del borde. Comprobar que la puerta sigue cerrada, cerrar la tarjeta con Escape, esperar un minuto y volver a pulsar la marca. Rechazar, volver a pedir y aceptar. Probar también dos puertas a la vez y dos PJ ante la misma puerta. La cantidad debe bajar al rechazar uno. Con una traba, solo el narrador debe ver **Destrabar y abrir**. Verificar que la apertura se vea en ambas sesiones, que al alejarse se retire un pedido pendiente y que no aparezcan marcas de jugador en puertas secretas, en la oscuridad o en la niebla.
+
+Para probar el arrastre de tokens en Chrome, compilar el motor y ejecutar desde la raíz con Chrome instalado. Usa dos vistas del motor con el canal y el guardado simulados. Verifica que la selección se mueva en conjunto, que el otro cliente reciba las posiciones durante el arrastre y que un movimiento individual posterior no desplace al grupo.
+
+```sh
+npm --prefix map-engine run build
+npm install --prefix "$pruebas" --ignore-scripts playwright@1.65.1
+cp tests/map-encounters/group-drag.mjs "$pruebas/"
+node "$pruebas/group-drag.mjs"
+```
+
+## Antes de publicar
+
+Aplicar `sql/map_grid_scale.sql` y `sql/map_grid_opacity.sql` después de `sql/map_scenes.sql`. La visibilidad inicial es del 67 %. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.
+
+Revisar en la base de destino las políticas existentes de encounters, los permisos de la función de la ficha, el índice de un único encuentro en juego y la disponibilidad de realtime.send. La migración limita la lectura a los encuentros vinculados a una escena visible. La función de la ficha pasa a respetar esos permisos. La restricción de un único encuentro en juego por crónica pasa al índice parcial de escenas vinculadas. Así un encuentro anterior que quedó en juego no impide iniciar uno nuevo. No volver a crear el índice antiguo de encounter_bridge.sql. Las filas y archivos anteriores se conservan y siguen ocupando espacio. Eliminar un encuentro nuevo elimina su escena en cascada.
+
+Probar con dos sesiones reales después de aplicar la migración en un entorno de prueba.
+
+1. Crear un encuentro en Crónica → Encuentros y abrir su mapa como narrador. Verificar que el jugador no lo vea en preparación ni en Listo, incluso con el enlace directo.
+2. Pasarlo a En juego. Comprobar que el encabezado de la ficha del jugador aparece sin recargar y despliega el mapa por encima de la hoja. El jugador sigue sin ver la pestaña Encuentros ni el gestor lateral.
+3. Intentar activar otro encuentro. Debe conservarse el primero.
+4. Volver a Listo desde el mapa y repetir desde Encuentros. Debe desaparecer el aviso de la ficha y cerrarse el mapa del jugador. Repetir tras desconectar y reconectar.
+5. Verificar que un encuentro anterior sin escena no aparece en Encuentros, Archivados, Sesión Activa ni la hoja. Un enlace viejo sin escena debe volver a la crónica.
+
+
+### Recursos del narrador
+
+En Encuentros, cambiar entre Listado, Arquetipos y Decorados. Editar una imagen con márgenes transparentes, pulsar Quitar márgenes y comprobar la selección. Ajustar un borde con el puntero y con las flechas. Restablecer debe recuperar las dimensiones completas. Cancelar no debe crear archivos. Guardar copia debe conservar el decorado de origen, sus colocaciones en mapas y la transparencia del nuevo PNG. Probar también el recorte al subir un archivo nuevo.
+
+### Zoom en la ficha del jugador
+
+Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo con la rueda y con el gesto de pinza. Repetir por debajo de 980 px de ancho, donde aparece la navegación inferior. El mapa debe cambiar de escala alrededor del puntero. El encabezado de la ficha, la iniciativa y el marco del mapa deben quedarse quietos, incluso al llegar a los límites de zoom. Cambiar el ancho de la ventana debe conservar el centro de la cámara. Cerrar y volver a desplegar el encuentro debe conservar la vista.
+
+## Fichas e iniciativa
+
+`database.mjs` aplica dos veces `sql/map_initiative.sql` y comprueba la sincronización de participantes, los permisos de tirada, la preservación de resultados, los cambios de turno y el rechazo de una versión desactualizada. `interface.mjs` cubre el mensaje de la ficha, la iniciativa cero, los datos de salud, las disciplinas, la visibilidad, Celeridad y el gasto por ronda.
+
+Para probar con dos sesiones locales, abrir el encuentro **En juego** como narrador y la hoja de un PJ que tenga un token. Con el mapa plegado, tirar iniciativa en la ficha. El resultado debe aparecer en el panel sin recargar. Verificar que los PNJ ocultos sólo figuren para el narrador. Tirar por los PNJ, mostrar uno e iniciar combate. Pasar de turno y comprobar el aviso de la hoja. Cada vez que el ciclo vuelve al primer personaje aumenta la ronda. La flecha circular restablece la iniciativa tras confirmar. Todavía se puede mover fuera de turno.

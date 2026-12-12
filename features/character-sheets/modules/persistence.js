@@ -35,20 +35,62 @@
     };
   }
 
+  // El guardado de la hoja reemplaza el JSON entero. Una revisión nueva impide
+  // que un autoguardado pendiente borre un ajuste del narrador.
+  let healthRevision = null, healthChannel = null;
+  function withHealthRevision(data) {
+    if (healthRevision) data.mapHealthRevision = healthRevision;
+    return data;
+  }
+
+  function receiveHealth(data) {
+    if (!data?.mapHealthRevision || data.mapHealthRevision === healthRevision) return;
+    healthRevision = data.mapHealthRevision;
+    healthFields().forEach((field) => {
+      field.value = data[field.id] || "0";
+    });
+    global.ABNSheetHealthBlood.updateHealthSquares();
+    global.ABNSheetHealthBlood.updateDamagePenalty();
+  }
+
+  const healthFields = () => Array.from(document.querySelectorAll(".inputHealth"));
+  async function refreshHealth(id) {
+    const before = healthRevision;
+    const fields = ["mapHealthRevision", ...healthFields().map((field) => field.id)];
+    const query = fields.map((key, i) => 'h' + i + ':data->>"' + key + '"').join(",");
+    const { data } = await deps.supabaseClient.from("character_sheets").select(query).eq("id", id).maybeSingle();
+    if (data && before === healthRevision && deps.getCurrentSheetId() === id) {
+      receiveHealth(Object.fromEntries(fields.map((key, i) => [key, data["h" + i]])));
+    }
+  }
+
+  function watchHealth(id, initial) {
+    const db = deps.supabaseClient;
+    healthRevision = initial?.mapHealthRevision || null;
+    if (healthChannel) void db.removeChannel(healthChannel);
+    healthChannel = db.channel("sheet-health:" + id)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "character_sheets", filter: "id=eq." + id },
+        ({ new: row }) => { if (deps.getCurrentSheetId() === id) receiveHealth(row.data); })
+      .subscribe((status) => { if (status === "SUBSCRIBED") void refreshHealth(id); });
+  }
+
   async function updateSheetRow(sheetId, name, characterData) {
-    const { data, error } = await deps.supabaseClient
+    const revision = healthRevision;
+    let query = deps.supabaseClient
       .from("character_sheets")
       .update({
         name,
-        data: characterData,
+        data: withHealthRevision(characterData),
         updated_at: new Date(),
       })
-      .eq("id", sheetId)
-      .select("id")
-      .maybeSingle();
+      .eq("id", sheetId);
+    query = revision ? query.eq("data->>mapHealthRevision", revision) : query.is("data->>mapHealthRevision", null);
+    const { data, error } = await query.select("id").maybeSingle();
 
     if (error) return { ok: false, error };
     if (!data?.id) {
+      await refreshHealth(sheetId);
+      if (revision !== healthRevision) return { ok: true, retryScheduled: true };
       return {
         ok: false,
         error: new Error("No se actualizó la hoja. Verificá permisos de edición para este personaje."),
@@ -137,7 +179,7 @@
       bootstrap.writeCache(sheetId, {
         id: sheetId,
         name: characterName || "Sin Nombre",
-        data: characterData,
+        data: withHealthRevision(characterData),
         user_id: sheetMeta.userId || null,
         chronicle_id: sheetMeta.chronicleId || null,
         _cached_at: Date.now(),
@@ -177,5 +219,6 @@
     snapshotToSessionCache,
     setSheetMeta,
     initLifecycleHooks,
+    watchHealth,
   };
 })(window);

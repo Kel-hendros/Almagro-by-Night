@@ -1,0 +1,6 @@
+node_modules
+node_modules.nosync/
+dist/*
+!dist/abn-map-engine.js
+!dist/abn-map-engine.css
+!dist/abn-decor.js
