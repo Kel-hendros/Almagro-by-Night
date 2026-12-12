@@ -1,29 +1,15 @@
+// La visión consulta efectos, sin importar los sistemas de juego completos de Atlas.
+// Conservamos los ids de las condiciones que tenían efecto antes de poder configurarlo.
 import type { ConditionDefinition, ConditionEffect } from '../types/collectionSettingsTypes';
-import { BUILT_IN_SYSTEM_PRESETS } from './builtInPresets';
 
-/** The effects of the built-in conditions, by their ids, which never change. */
-const BUILT_IN_EFFECTS: ReadonlyMap<string, ConditionEffect> = new Map(
-  BUILT_IN_SYSTEM_PRESETS.flatMap((preset) => preset.rules.conditions)
-    .flatMap((condition) => (condition.effect && condition.effect !== 'none' ? [[condition.id, condition.effect] as const] : [])),
-);
-
-/**
- * What a condition does to sight: the effect it sets (`none` is no effect), else that of the
- * built-in condition whose id it has. Collections hold copies of their system's conditions, and
- * those copied before effects existed carry none. Everything that reads an effect reads it here.
- */
-export function conditionEffect(condition: Pick<ConditionDefinition, 'id' | 'effect'>): ConditionEffect | undefined {
-  if (condition.effect === 'none') return undefined;
-  return condition.effect ?? BUILT_IN_EFFECTS.get(condition.id);
+const defaults = new Map<string, ConditionEffect>();
+for (const system of ['dnd5e', 'ose', 'pathfinder2e', 'shadowdark']) {
+  defaults.set(`${system}-blinded`, 'blinded');
+  defaults.set(`${system}-invisible`, 'invisible');
 }
+defaults.set('pathfinder2e-undetected', 'undetected');
+defaults.set('pathfinder2e-unnoticed', 'undetected');
 
-/**
- * `condition` with `effect` as what it does to sight (`none` for nothing), storing only what
- * `conditionEffect` would not read anyway: nothing where the condition's built-in effect is the
- * one chosen, and `none` only where a built-in effect has to be switched off.
- */
-export function withConditionEffect<T extends Pick<ConditionDefinition, 'id' | 'effect'>>(condition: T, effect: ConditionEffect | 'none'): T {
-  const { effect: _effect, ...rest } = condition;
-  const builtIn = BUILT_IN_EFFECTS.get(condition.id);
-  return (effect === (builtIn ?? 'none') ? rest : { ...rest, effect }) as T;
+export function conditionEffect(condition: Pick<ConditionDefinition, 'id' | 'effect'>): ConditionEffect | undefined {
+  return condition.effect === 'none' ? undefined : condition.effect ?? defaults.get(condition.id);
 }

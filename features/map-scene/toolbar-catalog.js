@@ -491,9 +491,6 @@
         menuLabel: "Opciones de chincheta",
         menu: [{ rows: [{ toggle: "pin.snap", label: "Ajustar" }] }],
       },
-      { id: "dice", icon: "dices", label: "Bandeja de dados", key: "R" },
-      // En Atlas, una moneda dibujada por ellos (CoinIcon); la más parecida de los íconos.
-      { id: "loot", icon: "coins", label: "Tablas aleatorias", key: "L" },
       { id: "assets", icon: "image", label: "Gestor de recursos", key: "A" },
       { id: "palette", icon: "command", label: "Paleta de comandos", key: "Space" },
     ],

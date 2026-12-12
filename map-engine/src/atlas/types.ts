@@ -240,7 +240,6 @@ export type ToolMode =
   | 'measure'
   | 'pointer'
   | 'note-pin'
-  | 'dice'
   | 'laser-pointer'
   | 'draw'
   | 'audio';

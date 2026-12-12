@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copia de Atlas VTT los archivos que el motor de mapa usa, sin modificarlos.
+"""Copia de Atlas VTT los archivos que usa el motor de mapa.
 
 Uso:  python3 scripts/lift_atlas.py /ruta/al/checkout/de/atlas-vtt
 
@@ -11,7 +11,7 @@ las actualizaciones de Atlas. Los archivos de src/atlas/ no se editan a mano.
 Reemplazos: un archivo de atlas-shims/ va a src/atlas/ en lugar del de Atlas que tiene esa
 misma ruta. Son nuestros (se editan en atlas-shims/) y existen para los pocos archivos de
 Atlas que arrastran toda su aplicación, como su estado: el código de Atlas que los importa
-se trae sin tocar y encuentra ahí lo nuestro.
+encuentra ahí lo nuestro. Los recortes de archivos compartidos están en MAP_EDITS.
 
 Paquetes: un archivo de atlas-modules/ (obsidian.ts) ocupa el lugar del paquete de ese nombre
 (vite.config.ts y tsconfig.json lo apuntan ahí). Tiene solo lo que el código traído nombra de
@@ -20,7 +20,7 @@ ese paquete; lo que falte no compila. Sin ese archivo, llegar a importar "obsidi
 Estilos: las entradas de scripts/atlas-style-entries.txt (rutas relativas a la raíz de Atlas) y
 todo lo que nombran con @use, @forward o @import. Los de src/app van a src/atlas/ con su ruta,
 como el código; los de la carpeta styles/ de Atlas van a styles/, al lado de src/, así las rutas
-relativas entre unos y otros siguen valiendo sin tocar nada. styles/ tampoco se edita a mano.
+relativas entre unos y otros siguen valiendo. styles/ tampoco se edita a mano.
 """
 import filecmp
 import os, re, shutil, subprocess, sys
@@ -33,6 +33,58 @@ IMPORT = re.compile(r"""(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\s
 STYLES = os.path.normpath(os.path.join(HERE, '..', 'styles'))
 STYLE_USE = re.compile(r"""@(?:use|forward|import)\s+['"]([^'"]+)['"]""")
 DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
+
+
+# En los archivos compartidos quitamos únicamente lo que corresponde al tirador de Atlas.
+# Se comprueba cada recorte: si cambia el original, revisar antes de regenerar.
+PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
+MAP_EDITS = {
+    'types.ts': [(r"^  \| 'dice'\n", '')],
+    'types/widgetIcons.ts': [(rf"^  '{icon}':\n    '[^'\n]+',\n", '') for icon in ('d6', 'd20')],
+    'pixi/pinFace.ts': [
+        (r"^import \{ isEncounterFolderLink \} from '[^']+';\n", ''),
+        (r', createRollMark', ''),
+        (r'a folder of encounters, a pin shown', 'a pin shown'),
+        (r'^    if \(isEncounterFolderLink\(pin.notePath\)\) full.addChild\(createRollMark\(badgeRadius, colors\)\);\n    else if', '    if'),
+    ],
+    'pixi/pinBadgeMarks.ts': [
+        (r'\n/\*\*\n \* The sign that a click on the pin rolls an encounter:[\s\S]*?^export function createRollMark\b[\s\S]*?^\}\n', ''),
+    ],
+    'styles/_tokens.scss': [
+        (r"^// The dice numerals' face:[^\n]*\n\$font-dice-display: [^\n]*\n", ''),
+        (r'^// Rolls shown inside a surface[^\n]*\n//[^\n]*\n\$z-atlas-dice-rolls: [^\n]*\n(?://[^\n]*\n)+\$z-atlas-dice-rolls-front: [^\n]*\n', ''),
+        (r'\$font-dice-scifi', '$font-scifi'),
+    ],
+    'packages/components/toolbar/tool-options-bar.scss': [(r'\$font-dice-scifi', '$font-scifi')],
+    'styles/_main-rules.scss': [
+        (r'\.atlas-dice-tray \*, ', ''),
+        (r" the dice tray's Roll and Clear,", ''),
+        (r"the toolbar's menus and\n  // the dice tray open", "the toolbar's menus\n  // open"),
+    ],
+}
+for language in ('en', 'es'):
+    MAP_EDITS[f'i18n/locales/{language}/pin.ts'] = PIN_TEXT
+    MAP_EDITS[f'i18n/locales/{language}/pinMenu.ts'] = [(r"^  'pinMenu\.rollEncounter': [^\n]*\n", '')]
+
+
+def map_source(relative, source):
+    for pattern, replacement in MAP_EDITS.get(relative, []):
+        source, count = re.subn(pattern, replacement, source, flags=re.M)
+        if count != 1:
+            raise SystemExit(f'Revisar el recorte de {relative}: {count} coincidencias de {pattern!r}, se esperaba una.')
+    return source
+
+
+def check_map_dependency(relative):
+    # Restringir los módulos de tiradas, sin afectar al modo mesa (tableMode) ni a los sellos.
+    if re.search(r'(^|/)(?:dice|[^/]*Dice)(?:[A-Z0-9./-]|$)', relative):
+        feature = 'los dados'
+    elif (re.search(r'(^|/)(?:loot|[^/]*Loot|random[Tt]ables?|random-tables?|[^/]*RandomTables?)(?:[A-Z0-9./-]|$)', relative)
+          or re.fullmatch(r'i18n/locales/[^/]+/tables\.ts', relative)):
+        feature = 'las tablas aleatorias y el botín'
+    else:
+        return
+    raise SystemExit(f'{relative} trae {feature} de Atlas. Revisar sus imports o agregar un reemplazo en atlas-shims/.')
 
 
 def resolve(base, spec):
@@ -139,10 +191,12 @@ def closure(entries, app, replaced):
         if path in seen:
             continue
         seen.add(path)
+        # De un reemplazo se siguen sus imports, no los del archivo de Atlas.
+        relative = os.path.relpath(path, app)
+        check_map_dependency(relative)
         if not path.endswith(('.ts', '.tsx')):
             continue
-        # De un reemplazo se siguen sus imports, no los del archivo de Atlas.
-        source = open(replaced.get(os.path.relpath(path, app), path), encoding='utf-8').read()
+        source = map_source(relative, open(replaced.get(relative, path), encoding='utf-8').read())
         for spec in IMPORT.findall(source) + DYNAMIC.findall(source):
             target = resolve(path, spec)
             if target is None:
@@ -175,6 +229,7 @@ def main():
     shared = os.path.join(atlas, 'styles')
     wanted_shared = {}
     for path in styles:
+        check_map_dependency(os.path.relpath(path, atlas))
         if os.path.commonpath([path, app]) == app:
             wanted[os.path.join(DEST, os.path.relpath(path, app))] = path
         elif os.path.commonpath([path, shared]) == shared:
@@ -183,6 +238,21 @@ def main():
             raise SystemExit(f'El estilo {path} no está en src/app ni en styles de Atlas.')
     wanted[os.path.join(DEST, 'LICENSE')] = os.path.join(atlas, 'LICENSE')
     wanted_shared[os.path.join(STYLES, 'LICENSE')] = os.path.join(atlas, 'LICENSE')
+    # Validar los recortes antes de reemplazar o borrar archivos.
+    wanted.update(wanted_shared)
+    edited = {}
+    for target, path in wanted.items():
+        relative = ('styles/' + os.path.relpath(target, STYLES) if target in wanted_shared
+                    else os.path.relpath(target, DEST))
+        if relative in MAP_EDITS:
+            edited[target] = map_source(relative, open(path, encoding='utf-8').read())
+    rule_names = [line.strip() for line in open(os.path.join(HERE, 'atlas-main-rules.txt')) if line.strip() and not line.startswith('# ')]
+    rules = main_rules(os.path.join(shared, 'main.scss'), rule_names)
+    extract = ('// Reglas de `styles/main.scss` de Atlas VTT, extraídas por `scripts/lift_atlas.py`: las que nombran\n'
+               '// algo de `scripts/atlas-main-rules.txt`. No se edita a mano. Como en Atlas, valen dentro de `.atlas-vtt-plugin`.\n'
+               "@use './tokens' as *;\n@use './mixins' as *;\n\n" + '\n\n'.join(rules) + '\n')
+    extract_path = os.path.join(STYLES, '_main-rules.scss')
+    edited[extract_path] = map_source('styles/_main-rules.scss', extract)
     upstream = os.path.join(DEST, 'UPSTREAM.md')
     for folder, _, names in os.walk(DEST, topdown=False):
         for name in names:
@@ -195,16 +265,13 @@ def main():
     for name in os.listdir(STYLES):
         if os.path.join(STYLES, name) not in wanted_shared and name != '_main-rules.scss':
             os.remove(os.path.join(STYLES, name))
-    wanted.update(wanted_shared)
-    rule_names = [line.strip() for line in open(os.path.join(HERE, 'atlas-main-rules.txt')) if line.strip() and not line.startswith('# ')]
-    rules = main_rules(os.path.join(shared, 'main.scss'), rule_names)
-    extract = ('// Reglas de `styles/main.scss` de Atlas VTT, copiadas sin tocar por `scripts/lift_atlas.py`: las que nombran\n'
-               '// algo de `scripts/atlas-main-rules.txt`. No se edita a mano. Como en Atlas, valen dentro de `.atlas-vtt-plugin`.\n'
-               "@use './tokens' as *;\n@use './mixins' as *;\n\n" + '\n\n'.join(rules) + '\n')
-    extract_path = os.path.join(STYLES, '_main-rules.scss')
-    if not (os.path.isfile(extract_path) and open(extract_path, encoding='utf-8').read() == extract):
-        open(extract_path, 'w', encoding='utf-8').write(extract)
+    for target, content in edited.items():
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if not os.path.isfile(target) or open(target, encoding='utf-8').read() != content:
+            open(target, 'w', encoding='utf-8').write(content)
     for target, path in sorted(wanted.items()):
+        if target in edited:
+            continue
         os.makedirs(os.path.dirname(target), exist_ok=True)
         if not (os.path.isfile(target) and filecmp.cmp(path, target, shallow=False)):
             shutil.copyfile(path, target)
@@ -214,18 +281,23 @@ def main():
         out.write('# Código de Atlas VTT\n\n'
                   'Todo lo que hay en esta carpeta viene de [Atlas VTT](https://github.com/atlas-vtt/atlas-vtt), '
                   'de Fabian Urbanek y sus colaboradores, bajo la licencia GNU AGPL v3.0 (ver `LICENSE`).\n\n'
-                  'Los archivos están copiados sin modificar desde `src/app/` de Atlas, con las mismas rutas. '
+                  'Los archivos se traen desde `src/app/` de Atlas, con las mismas rutas. '
                   'No se editan a mano: los trae `scripts/lift_atlas.py`.\n\n'
                   f'- Versión de Atlas: {version}\n- Commit: {commit}\n- Archivos: {len(files)}\n'
                   f'- Paquetes externos que usan: {", ".join(sorted(external))}\n')
-        out.write(f'\n## Estilos\n\n{len(styles)} hojas de estilo de Atlas, también sin modificar: las de `src/app/` están acá con su ruta, '
+        out.write(f'\n## Estilos\n\n{len(styles)} hojas de estilo de Atlas: las de `src/app/` están acá con su ruta, '
                   'y las de la carpeta `styles/` de Atlas (sus medidas y sus mixins) en `map-engine/styles/`. '
                   'De `styles/main.scss`, la hoja de toda la aplicación de Atlas, solo las reglas que nombra '
-                  f'`scripts/atlas-main-rules.txt` ({len(rules)}), copiadas sin tocar a `styles/_main-rules.scss`. '
+                  f'`scripts/atlas-main-rules.txt` ({len(rules)}), extraídas a `styles/_main-rules.scss`. '
                   'Las compone `src/ui/atlas-ui.scss`, que es nuestro.\n')
+        out.write('\n## Archivos compartidos\n\n'
+                  'El mapa recibe el resultado de la ficha por las notificaciones de la app. '
+                  'El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. '
+                  'El script también retira sus referencias en estos archivos compartidos (`MAP_EDITS`):\n\n'
+                  + ''.join(f'- `{name}`\n' for name in sorted(MAP_EDITS)))
         if used:
             out.write('\n## Reemplazos\n\n'
-                      'Estos archivos no son de Atlas: ocupan el lugar del archivo de Atlas con esa ruta, que arrastra '
+                      'Estas adaptaciones ocupan el lugar del archivo de Atlas con esa ruta para evitar importar '
                       'toda su aplicación. Se editan en `atlas-shims/`, y el script los copia acá.\n\n'
                       + ''.join(f'- `{relative}`\n' for relative in used))
         if ours:

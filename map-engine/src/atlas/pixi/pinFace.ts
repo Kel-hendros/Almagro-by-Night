@@ -4,9 +4,8 @@ import { pinSize } from '../styles/designTokens';
 import { isPinLabelKind } from '../tools/pinLabels';
 import { pinName, showsPinName } from '../tools/pinNames';
 import { getPinIconDefinition, resolvePinIcon, type PinIconId } from '../types/pinIcons';
-import { isEncounterFolderLink } from '../links/atlasLinkTargets';
 import { canvasBadgeColors, isDarkTheme } from './utils/canvasBadgeColors';
-import { createReadableMark, createRollMark } from './pinBadgeMarks';
+import { createReadableMark } from './pinBadgeMarks';
 import { PinNameLabel } from './pinNameLabel';
 import { PIN_DOT_BELOW } from './pinSizing';
 
@@ -27,7 +26,7 @@ const DOT_SHARE = 0.55;
 const LABEL_DOT_BELOW = 16;
 
 export interface PinFaceOptions {
-  /** The GM's marks on the badge: a folder of encounters, a pin shown to players. */
+  /** The GM's marks on the badge: a pin shown to players. */
   readonly marks: boolean;
   /** The name under the badge, where the pin shows one. */
   readonly named: boolean;
@@ -78,8 +77,7 @@ export function drawPinFace(pin: NotePin, iconTexture: (icon: PinIconId) => Text
     }
   }
   if (marks) {
-    if (isEncounterFolderLink(pin.notePath)) full.addChild(createRollMark(badgeRadius, colors));
-    else if (pin.readable === true) full.addChild(createReadableMark(badgeRadius, colors));
+    if (pin.readable === true) full.addChild(createReadableMark(badgeRadius, colors));
   }
 
   // The name stands in a layer of its own above the fog (`PinNameLayer`), placed like the pin

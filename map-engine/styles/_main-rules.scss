@@ -1,4 +1,4 @@
-// Reglas de `styles/main.scss` de Atlas VTT, copiadas sin tocar por `scripts/lift_atlas.py`: las que nombran
+// Reglas de `styles/main.scss` de Atlas VTT, extraídas por `scripts/lift_atlas.py`: las que nombran
 // algo de `scripts/atlas-main-rules.txt`. No se edita a mano. Como en Atlas, valen dentro de `.atlas-vtt-plugin`.
 @use './tokens' as *;
 @use './mixins' as *;
@@ -43,8 +43,8 @@
 
   // The active tool's own bars, from the toolbar's left edge (absolute, so the row's
   // lines are named: an absolute grid child's auto line is the row's edge). The turn banner
-  // stands clear of them (`--atlas-toolbar-lift`, BottomToolbarRow); the toolbar's menus and
-  // the dice tray open in their own place, over the bars, so the bars lie below the toolbar
+  // stands clear of them (`--atlas-toolbar-lift`, BottomToolbarRow); the toolbar's menus
+  // open in their own place, over the bars, so the bars lie below the toolbar
   // and everything that hangs from it. One cell holds them all: the bars of the tool that was
   // left fade where the next tool's rise, so those never start beside the ones leaving.
   .atlas-bottom-toolbar-row__options {
@@ -180,9 +180,9 @@
     border-radius: $surface-radius !important;
   }
 
-  // Buttons in the toolbar's menus that keep their own look: the dice tray's Roll and Clear,
+  // Buttons in the toolbar's menus that keep their own look:
   // the options of a segmented control, which is filled where it is chosen, and the editor tray's Done.
-  $own-look: '.atlas-dice-tray *, .atlas-segmented__option, .atlas-toolbar-tray__done';
+  $own-look: '.atlas-segmented__option, .atlas-toolbar-tray__done';
 
   // The bars whose buttons these rules shape: the toolbars, the toolbar editor's tray, and the
   // ghost of a tool moving between them.

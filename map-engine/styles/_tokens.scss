@@ -80,9 +80,7 @@ $font-ui-medium:  var(--font-ui-medium);  // 15px – section titles
 $font-ui-large:   var(--font-ui-large);   // 20px – modal titles
 // Atlas' own display face (@font-face in main.scss): medieval Fantaisie Artistique, with one weight.
 $font-atlas-display: 'Atlas Fantaisie Artistique', 'Palatino Linotype', Palatino, Georgia, serif;
-// The dice numerals' face: Atlas' own, or Oxanium where `.atlas-dice-font--scifi` sets --atlas-dice-font.
-$font-dice-display: var(--atlas-dice-font, #{$font-atlas-display});
-$font-dice-scifi: 'Atlas Oxanium', 'Rajdhani', 'Segoe UI', sans-serif;
+$font-scifi: 'Atlas Oxanium', 'Rajdhani', 'Segoe UI', sans-serif;
 $font-weight-normal:   var(--font-normal);
 $font-weight-medium:   var(--font-medium);
 $font-weight-semibold: var(--font-semibold);
@@ -111,14 +109,6 @@ $z-atlas-map-panel: 200;
 // Inside a map's UI layer: note previews and the statblock previews of its tokens stack above its bars (100) and below
 // its overlays, such as the DM screen (1000) and the command palette (999)
 $z-atlas-note-preview: 500;
-// Rolls shown inside a surface (the statblock beside its note, the player window)
-// stand above that surface's own overlays.
-$z-atlas-dice-rolls: 1100;
-// A map's rolls (`.atlas-dice-rolls--front`, in the portal host under <body>) stand in
-// front of every Atlas surface, the asset manager, statblock previews (modal + 2) and
-// dialogs included: a roll answers the user's own click and must be seen. Only
-// notices and the onboarding stand above them; menus (9999) open below them.
-$z-atlas-dice-rolls-front: $z-atlas-modal + 3;
 // The top of Atlas' layers, in the order they always had: notices (modal + 100, atlas-toast.scss), the onboarding
 // (modal + $z-notification), then a tooltip, which may name a control of any of them, and last the loading screen of
 // a map, which covers what its view shows until the scene stands. Nothing of Atlas stands higher.

@@ -26,18 +26,3 @@ export function createReadableMark(badgeRadius: number, colors: CanvasBadgeColor
   mark.poly([0.7, -2.8, 5.6, -4.2, 5.6, 3.4, 0.7, 4.6]).fill({ color: colors.background });
   return mark;
 }
-
-/**
- * The sign that a click on the pin rolls an encounter: a twenty-sided die seen face on, its
- * outline in the paper colour and its front face in ink, on the rim mark.
- */
-export function createRollMark(badgeRadius: number, colors: CanvasBadgeColors): Graphics {
-  const mark = rimMark('pin-roll-mark', badgeRadius, colors);
-  const hexagon = Array.from({ length: 6 }, (_, corner) => {
-    const angle = (Math.PI / 3) * corner - Math.PI / 2;
-    return [Math.cos(angle) * 5.8, Math.sin(angle) * 5.8];
-  }).flat();
-  mark.poly(hexagon).fill({ color: colors.background });
-  mark.poly([0, -3.1, 2.8, 1.9, -2.8, 1.9]).fill({ color: colors.stroke });
-  return mark;
-}
