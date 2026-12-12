@@ -41,7 +41,7 @@ export type MemoryChoice = ExploredBrushOptions;
 export interface RoomChoice {
   action: RoomToolOptions['action'];
   shape: Exclude<RoomToolOptions['shape'], 'bucket'>;
-  /** Las esquinas caen en el cruce de cuadrícula más cercano. Mayús hace lo contrario mientras se aprieta. */
+  /** Las esquinas caen en el cruce de grilla más cercano. Mayús hace lo contrario mientras se aprieta. */
   snap: boolean;
 }
 
@@ -587,7 +587,7 @@ export class SceneTools {
     if (this.current === 'room') {
       // En el modo salas el ícono de una puerta la sigue abriendo y cerrando: ahí es donde se ponen.
       if (this.doorClick(point)) return;
-      // Un muro o su extremo se toma como en el modo de muros, salvo con una forma en curso o con Mayús (que ajusta a la cuadrícula).
+      // Un muro o su extremo se toma como en el modo de muros, salvo con una forma en curso o con Mayús (que ajusta a la grilla).
       if (this.roomsAtRest && editor.takesPress(point) && !event.shiftKey) {
         editor.pointerDown(point, false, ctrl, event.altKey);
         return;

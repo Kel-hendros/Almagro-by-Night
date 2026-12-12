@@ -50,7 +50,7 @@ type AtlasTool = ViewAtlasState['activeTool'];
 
 const grids = new WeakMap<SceneGrid, GridState>();
 
-/** La cuadrícula de la escena como la lee Atlas: mide en metros, y lo que se pone cae en ella salvo que se pida otra cosa. */
+/** La grilla de la escena como la lee Atlas: mide en metros, y lo que se pone cae en ella salvo que se pida otra cosa. */
 export function atlasGrid(grid: SceneGrid): GridState {
   let known = grids.get(grid);
   if (!known) {
@@ -205,7 +205,7 @@ function patched<T extends object>(object: T, changes: object): T {
  * traen enteras (sus "directores", que piden `ViewAtlasStore`). Qué partes tiene lo dice
  * `atlas-shims/storeFactory.ts`; acá se arma cada una desde lo nuestro y se mantiene al día.
  *
- * - Lo que es de la escena (muros, luces, niebla, dibujos y textos, cuadrícula, iluminación) sale de nuestro estado,
+ * - Lo que es de la escena (muros, luces, niebla, dibujos y textos, grilla, iluminación) sale de nuestro estado,
  *   que es el que se guarda y se comparte. Las acciones de Atlas sobre eso (`addObject`,
  *   `patchObject`, `removeObjects`, `editWalls`, `toggleDoor`, las de la niebla) escriben en
  *   nuestro estado, y la vista lo sigue.

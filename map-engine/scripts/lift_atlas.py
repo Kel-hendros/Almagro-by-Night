@@ -68,6 +68,9 @@ for language in ('en', 'es'):
 
 
 def map_source(relative, source):
+    # En el VTT de la crónica usamos «grilla» en todos los mensajes en español.
+    if relative.startswith('i18n/locales/es/'):
+        source = source.replace('cuadrícula', 'grilla').replace('Cuadrícula', 'Grilla')
     for pattern, replacement in MAP_EDITS.get(relative, []):
         source, count = re.subn(pattern, replacement, source, flags=re.M)
         if count != 1:
@@ -244,7 +247,7 @@ def main():
     for target, path in wanted.items():
         relative = ('styles/' + os.path.relpath(target, STYLES) if target in wanted_shared
                     else os.path.relpath(target, DEST))
-        if relative in MAP_EDITS:
+        if relative in MAP_EDITS or relative.startswith('i18n/locales/es/'):
             edited[target] = map_source(relative, open(path, encoding='utf-8').read())
     rule_names = [line.strip() for line in open(os.path.join(HERE, 'atlas-main-rules.txt')) if line.strip() and not line.startswith('# ')]
     rules = main_rules(os.path.join(shared, 'main.scss'), rule_names)

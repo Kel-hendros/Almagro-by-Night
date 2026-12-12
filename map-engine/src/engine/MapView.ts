@@ -489,7 +489,7 @@ export class MapView {
     this.tools.setRoomBrush(changes);
   }
 
-  /** Qué hace el modo salas y con qué forma; `snap` es su imán: las esquinas caen en la cuadrícula (Mayús hace lo contrario). */
+  /** Qué hace el modo salas y con qué forma; `snap` es su imán: las esquinas caen en la grilla (Mayús hace lo contrario). */
   setRoomChoice(choice: RoomChoice): void {
     this.tools.setRoomChoice(choice);
   }
@@ -532,7 +532,7 @@ export class MapView {
     this.dragDistance.on = on;
   }
 
-  /** Los interruptores de la regla: sus puntos caen en la cuadrícula (`measureSnap`). */
+  /** Los interruptores de la regla: sus puntos caen en la grilla (`measureSnap`). */
   get measureSnap(): boolean {
     return this.atlas.store.getState().toolSwitches.measureSnap;
   }
@@ -617,7 +617,7 @@ export class MapView {
     this.scheduler.requestRender();
   }
 
-  /** Los interruptores de la niebla: sus esquinas caen en la cuadrícula y los muros (`fogSnap`), y un rectángulo es un cuadrado (`fogConstrain`). */
+  /** Los interruptores de la niebla: sus esquinas caen en la grilla y los muros (`fogSnap`), y un rectángulo es un cuadrado (`fogConstrain`). */
   get fogSnap(): boolean {
     return this.atlas.store.getState().toolSwitches.fogSnap;
   }
@@ -869,7 +869,7 @@ export class MapView {
     this.laser?.setLook(changes);
   }
 
-  /** Si los tokens que se sueltan o se giran se ajustan a la cuadrícula (el interruptor "Ajustar" de Mover: `selectSnap` de Atlas). */
+  /** Si los tokens que se sueltan o se giran se ajustan a la grilla (el interruptor "Ajustar" de Mover: `selectSnap` de Atlas). */
   get selectSnap(): boolean {
     return this.atlas.store.getState().toolSwitches.selectSnap;
   }

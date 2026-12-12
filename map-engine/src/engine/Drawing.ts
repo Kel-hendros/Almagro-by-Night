@@ -78,7 +78,7 @@ export class Drawing {
   /**
    * Pone las capas donde las pide Atlas (`MAP_LAYER_Z`). El mapa ordena sus capas por `zIndex` y, a
    * igual número, por el orden en que están. Lo dibujado sobre el mapa va con el número de Atlas:
-   * encima de la imagen, que toma el suyo, y debajo de la cuadrícula y los tokens. Lo demás va al
+   * encima de la imagen, que toma el suyo, y debajo de la grilla y los tokens. Lo demás va al
    * lado de capas que acá no tienen número, así que toma el de su vecina y se pone junto a ella: lo
    * dibujado arriba, sobre los tokens y debajo de la iluminación, que lo ilumina como al piso; y
    * las marcas del lápiz (manijas, la goma), sobre la iluminación y debajo de la niebla.

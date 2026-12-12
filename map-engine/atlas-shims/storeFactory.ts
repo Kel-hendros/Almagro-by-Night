@@ -52,7 +52,7 @@ type ShownState = Pick<
   & Pick<LevelView, 'viewedLevel'>
   // El plugin de Obsidian, por donde Atlas lee imágenes de la bóveda: acá nunca hay
   & { plugin?: { app: App } | undefined }
-  // Del modo salas: qué hace y con qué forma, y los tamaños propios de la escena (sin ellos, los da la cuadrícula)
+  // Del modo salas: qué hace y con qué forma, y los tamaños propios de la escena (sin ellos, los da la grilla)
   & Pick<RoomsSlice, 'roomTool' | 'roomSizes'>
   // La pelea en curso, por la que Atlas cuenta lo que un token se movió en su turno: acá nunca hay
   & { initiative: undefined };

@@ -33,7 +33,7 @@ Agregar un sistema de "pintura de tiles" en la grilla de encuentros. El narrador
 |----|--------|-------------|
 | `grass` | Pasto | Verde con variación |
 | `concrete` | Cemento | Gris claro uniforme |
-| `tiles` | Baldosas | Patrón de cuadrícula |
+| `tiles` | Baldosas | Patrón de grilla |
 | `dirt` | Tierra | Marrón con textura |
 | `water` | Agua | Azul con efecto sutil |
 | `wood` | Madera | Tablas horizontales |

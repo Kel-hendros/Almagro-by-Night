@@ -24,10 +24,10 @@
     fogSquare: " Con Mayús, un cuadrado.",
     reveal: "Pintá para marcar esa parte del mapa como ya explorada: los jugadores la ven apagada, como algo que recuerdan.",
     forget: "Pintá para que los jugadores olviden esa parte del mapa: vuelve a quedar sin explorar.",
-    ruler: "Arrastrá para medir de un punto a otro. Con clics, punto a punto: Espacio suma una esquina, Enter termina, Retroceso quita la última. Con Alt, sin ajustar a la cuadrícula.",
+    ruler: "Arrastrá para medir de un punto a otro. Con clics, punto a punto: Espacio suma una esquina, Enter termina, Retroceso quita la última. Con Alt, sin ajustar a la grilla.",
     ranges: "Clic en un token o en un lugar muestra sus alcances alrededor; otro clic los pasa ahí y Escape los saca.",
     kept: " Lo medido queda en el mapa: arrastrá su marca para moverlo, clic en ella abre su panel y Suprimir lo borra.",
-    area: "Arrastrá desde el origen para medir el área: se corta en los muros y cuenta los tokens que alcanza. Con Alt, sin ajustar a la cuadrícula.",
+    area: "Arrastrá desde el origen para medir el área: se corta en los muros y cuenta los tokens que alcanza. Con Alt, sin ajustar a la grilla.",
     draw: "Arrastrá para dibujar. Con Mover, o con el lápiz sobre algo ya dibujado, un clic lo elige: se arrastra, se cambia de tamaño por sus manijas y Suprimir lo borra. Clic derecho abre su menú.",
     drawLine: "Arrastrá para una línea, o hacé clic punto a punto: Enter o doble clic termina, Escape la deja. Con Mayús, derecha.",
     drawText: "Hacé clic y escribí; Enter termina, Mayús+Enter baja de renglón. Doble clic en un texto lo vuelve a abrir.",
@@ -45,7 +45,7 @@
 
   /** Lo elegido en la barra: la herramienta y, de cada una, su modo y sus opciones. */
   const picked = {};
-  /** "Ajustar" del modo salas: las esquinas caen en la cuadrícula. */
+  /** "Ajustar" del modo salas: las esquinas caen en la grilla. */
   let roomSnap = false;
   // El imán fuera del modo salas (muros): prendido de entrada, como en Atlas.
   let lightingSnap = true;
@@ -679,7 +679,7 @@
     } else if (id === "move.laserColour") changeLaser({ color: value });
     else if (id === "move.laserSize") changeLaser({ size: value });
     else if (id === "lighting.snap") {
-      // Como en Atlas, el imán es otro en el modo salas (la cuadrícula) que en los demás (los extremos de los muros).
+      // Como en Atlas, el imán es otro en el modo salas (la grilla) que en los demás (los extremos de los muros).
       if (picked.lightingMode === "rooms") roomSnap = !!value;
       else lightingSnap = !!value;
       applyTool();
@@ -1333,7 +1333,7 @@
       event.currentTarget.setAttribute("aria-expanded", String(open));
       el("map-scene-scene-holder").dataset.state = open ? "open" : "closed";
     });
-    ns.atlasControls.tooltip(el("map-scene-scene-button").parentElement, () => ({ label: "Mapa y cuadrícula" }));
+    ns.atlasControls.tooltip(el("map-scene-scene-button").parentElement, () => ({ label: "Mapa y grilla" }));
     el("map-scene-align-button").addEventListener("click", openAlignment);
     el("map-scene-align-find").addEventListener("click", () => alignment?.find());
     el("map-scene-align-measure").addEventListener("click", () => alignment?.measure());
