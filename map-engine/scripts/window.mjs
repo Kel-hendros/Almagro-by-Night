@@ -12,6 +12,8 @@ try {
   await server.ssrLoadModule('/src/engine/locale.ts');
   const { createSceneStore, squareGrid } = await server.ssrLoadModule('/src/engine/sceneStore.ts');
   const { createAtlasStore } = await server.ssrLoadModule('/src/engine/atlasStore.ts');
+  const { Graphics } = await import('pixi.js');
+  const { drawWindowIcons } = await server.ssrLoadModule('/src/engine/windowIcons.ts');
   const { DoorPlacement } = await server.ssrLoadModule('/src/atlas/pixi/vision/DoorPlacement.ts');
   const { WallInteraction } = await server.ssrLoadModule('/src/atlas/pixi/vision/WallInteraction.ts');
   const { showWallMenu } = await server.ssrLoadModule('/src/atlas/pixi/lighting/lightingMenus.ts');
@@ -47,6 +49,17 @@ try {
     ['solid', 0, 125, undefined], ['solid', 125, 175, 'movement'], ['solid', 175, 300, undefined],
   ]);
   assert(placed.every((w) => w.chainId === 'sala' && !w.open));
+  // La marca acompaña al tramo central y escala con la grilla, incluso si hay puertas al lado.
+  const icons = new Graphics();
+  const iconBounds = () => {
+    drawWindowIcons(icons, store.getState());
+    const { x, y, width, height } = icons.getLocalBounds();
+    return { x: x + width / 2, y: y + height / 2, width };
+  };
+  const badge = iconBounds();
+  assert.equal(badge.x, 150);
+  assert.equal(badge.y, 150);
+  assert(badge.width > 0);
   const history = getHistoryStore(scene);
   history.getState().undo();
   assert.deepEqual(pieces(), [source]);
@@ -54,15 +67,20 @@ try {
   hit = placed[1].id;
   click('Quitar ventana');
   assert(pieces().every((w) => w.blocks === undefined));
+  assert.equal(iconBounds().width, 0);
   history.getState().undo();
   assert.deepEqual(pieces(), placed);
   hit = placed[0].id;
   click('Colocar puerta');
   doors.confirm();
+  assert.deepEqual(iconBounds(), badge);
   hit = pieces().find((w) => w.type === 'door').id;
   click('Quitar puerta');
   assert.deepEqual(pieces().filter((w) => w.blocks === 'movement'), [placed[1]]);
-  console.log('OK: menú, cancelar, colocar y quitar ventana, deshacer, rehacer y puerta contigua');
+  scene.getState().setGrid(squareGrid(100));
+  assert(Math.abs(iconBounds().width - badge.width * 2) < 0.001);
+  icons.destroy();
+  console.log('OK: ícono, escala, menú, cancelar, colocar y quitar ventana, deshacer, rehacer y puerta contigua');
 } finally {
   await server.close();
 }

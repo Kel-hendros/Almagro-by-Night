@@ -1,6 +1,6 @@
 import { takenByDrawing, type Drawing } from './Drawing';
 import { MouseDrag } from '../atlas/pixi/input/MouseDrag';
-import type { Application, Container, FederatedPointerEvent } from 'pixi.js';
+import { Graphics, type Application, type Container, type FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import { DEFAULT_FOG_EDGE } from '../atlas/fog/fogEdge';
 import type { FogShape } from '../atlas/fog/fogToolChoices';
@@ -10,6 +10,7 @@ import { showDoorMenu, showLightMenu, showWallMenu, wallMenuAt, type LightingMen
 import { watchClick } from '../atlas/pixi/utils/clickRelease';
 import { isCtrlClick, isSecondaryPress } from '../atlas/pixi/utils/pointerButtons';
 import { DoorIcons } from '../atlas/pixi/lighting/DoorIcons';
+import { drawWindowIcons } from './windowIcons';
 import { ExploredBrush } from '../atlas/pixi/lighting/ExploredBrush';
 import { followLightingTool } from '../atlas/pixi/lighting/followLightingTool';
 import { LightInteraction } from '../atlas/pixi/lighting/LightInteraction';
@@ -178,6 +179,9 @@ export class SceneTools {
     this.rangeRings = new LightRangeRings(viewport, store, atlas.measurement);
     this.editor = new WallEditor(viewport, store, this.events, (lightIds) => this.lightMarkers.setSelected(lightIds), atlas.lightPresets);
     this.doors = new DoorIcons(store, deps.app.canvas);
+    // Las ventanas comparten la capa del narrador y su visibilidad. El clic queda en el muro.
+    const windows = this.doors.view.addChild(new Graphics({ label: 'window-icons', eventMode: 'none' }));
+    drawWindowIcons(windows, store.getState());
     viewport.addChild(this.doors.view, this.doors.playerView);
     this.lights = new LightInteraction({
       viewport,
@@ -248,6 +252,7 @@ export class SceneTools {
       // Lo que la barra elige (modo, forma de dibujar, tipo de luz) llega a los editores como en Atlas.
       followLightingTool(store, this.events),
       store.subscribe((state, previous) => {
+        if (state.objects.walls !== previous.objects.walls || state.grid?.size !== previous.grid?.size) drawWindowIcons(windows, state);
         if (state.activeTool !== previous.activeTool || state.lighting.enabled !== previous.lighting.enabled) this.syncLayers();
         // Los directores de Atlas no piden que se dibuje: cualquier cambio de lo que muestran lo pide acá.
         deps.requestRender();
