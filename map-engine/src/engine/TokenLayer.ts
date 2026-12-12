@@ -239,6 +239,15 @@ export class TokenLayer {
     this.deps.requestRender();
   }
 
+  /** Misma posición y anillo que se ven al arrastrar, sujetos a la visión de esta cámara. */
+  visibleToken(id: string): { x: number; y: number; radius: number } | null {
+    const view = this.views.get(id);
+    if (!view?.root.visible || !view.group || isDecor(view.drawn)) return null;
+    const { x, y } = view.root;
+    const radius = getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2;
+    return { x, y, radius };
+  }
+
   /** El dibujo de cada token, por id: lo que la selección de Atlas mira y enmarca. */
   containers(): Record<string, Container> {
     return Object.fromEntries([...this.views].filter(([, view]) => !isDecor(view.drawn)).map(([id, view]) => [id, view.root]));

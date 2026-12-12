@@ -872,6 +872,41 @@ export class MapView {
     this.atlas.store.getState().setSelectMore(on);
   }
 
+  /** La iniciativa sólo mueve la cámara local. No selecciona ni mueve al personaje. */
+  centerToken(id: string): boolean {
+    const token = this.tokens.visibleToken(id);
+    if (!token) return false;
+    this.viewport.moveCenter(token.x, token.y);
+    this.scheduler.requestRender();
+    return true;
+  }
+
+  /** Sigue un token mientras sea visible. Un radio cero retira la marca de pantalla. */
+  followToken(id: string, place: (x: number, y: number, radius: number) => void): () => void {
+    let lastX = NaN, lastY = NaN, lastRadius = NaN;
+    const update = () => {
+      const token = this.tokens.visibleToken(id);
+      if (!token) {
+        if (lastRadius !== 0) place(0, 0, 0);
+        lastRadius = 0;
+        return;
+      }
+      const { x, y } = this.viewport.toScreen(token.x, token.y);
+      const radius = token.radius * this.viewport.scale.x;
+      const { width, height } = this.app.screen;
+      const shown = x + radius > 0 && y + radius > 0 && x - radius < width && y - radius < height;
+      const r = shown ? radius : 0;
+      if (x === lastX && y === lastY && r === lastRadius) return;
+      lastX = x;
+      lastY = y;
+      lastRadius = r;
+      place(x, y, r);
+    };
+    update();
+    this.app.ticker.add(update);
+    return () => { this.app.ticker.remove(update); };
+  }
+
   /** El aviso sigue a la puerta con el zoom y el desplazamiento del mapa. */
   followDoor(id: string, place: (x: number, y: number, radius: number) => void): () => void {
     let lastX = NaN, lastY = NaN, lastRadius = NaN;

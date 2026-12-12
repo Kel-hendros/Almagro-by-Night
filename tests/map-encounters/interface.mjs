@@ -343,10 +343,26 @@ const roster = {
   getState: () => ({ tokens }),
   subscribe: (callback) => { syncTokens = callback; },
 };
-const stop = w.ABNMapScene.bindEncounter(
-  { encounterId: "e", view: { store: roster }, scene: { role: "narrator", scene: { name: "Nuevo" } } },
-  noop,
-);
+const following = new Set(), centered = [], changes = [];
+const opening = {
+  encounterId: "e",
+  view: {
+    store: roster,
+    centerToken(id) { centered.push(id); return true; },
+    followToken(id, place) {
+      const mark = { id, place };
+      following.add(mark);
+      place(40, 90, 20);
+      return () => following.delete(mark);
+    },
+  },
+  scene: {
+    role: "narrator",
+    scene: { name: "Nuevo", status: "in_game" },
+    updateTokens(ids, patch) { changes.push([ids[0], patch.hidden]); },
+  },
+};
+const stop = w.ABNMapScene.bindEncounter(opening, noop);
 map.get("#map-scene-edit").click();
 const input = map.get("#map-scene-name");
 input.value = "Sin guardar";
@@ -367,6 +383,31 @@ assert.equal(avatar("v").style.getPropertyValue("--token-color"), "#000000");
 assert(avatar("v").querySelector("img"));
 assert(!avatar("v").querySelector(".turn-hidden"));
 for (const id of ["h","x"]) assert(avatar(id).querySelector('.turn-hidden [data-atlas-icon="eye-off"]'));
+const row = (id) => map.get(`#map-turns-list [data-id="${id}"]`);
+const pointer = (id, type) => row(id).dispatchEvent(new w.Event(type));
+assert.equal(map.get(".turn-marker").hidden, false);
+assert.equal(map.get(".turn-marker").style.width, "40px");
+assert.deepEqual([...following].map(m => m.id), ["v"]);
+pointer("x", "pointerenter");
+assert.deepEqual([...following].map(m => m.id), ["v", "h"]);
+assert(!map.get(".turn-spotlight").hidden);
+[...following][1].place(0, 0, 0);
+assert(map.get(".turn-spotlight").hidden);
+pointer("x", "pointerleave");
+assert.equal(following.size, 1);
+row("x").querySelector(".turn-person").click();
+assert.deepEqual(centered, ["h"]);
+assert(!map.get(".turn-actions"));
+row("h").querySelector(".turn-toggle").click();
+const showButton = row("h").querySelector(".turn-actions button");
+assert.equal(showButton.textContent, "Mostrar");
+showButton.click();
+assert.deepEqual(changes, [["h", false]]);
+opening.turnsPreview(true);
+assert(!row("h") && !row("x") && !map.get(".turn-toggle"));
+row("v").querySelector(".turn-person").click();
+assert.deepEqual(centered, ["h", "v"]);
+opening.turnsPreview(false);
 const before = tokens;
 tokens = { ...tokens, h: { ...tokens.h, color: 0x00ccff } };
 syncTokens({ tokens }, { tokens: before });
@@ -379,7 +420,38 @@ tokens = visibleTokens;
 syncTokens({ tokens }, { tokens: hiddenTokens });
 assert(!avatar("h").querySelector(".turn-hidden"));
 assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#00ccff");
+assert.equal(following.size, 0);
+row("h").querySelector(".turn-toggle").click();
+assert.deepEqual(Array.from(row("h").querySelectorAll(".turn-actions button"), b => b.textContent), ["Ocultar", "Tirar iniciativa"]);
+row("h").querySelector(".turn-actions button").click();
+assert.deepEqual(changes.at(-1), ["h", true]);
+const combat = {
+  round: 1, activeInstanceId: "v",
+  instances: [{ id:"v", name:"Selene", initiative:14 }, { id:"h", name:"Guardia", initiative:5 }],
+};
+map.channels.get("map-turns:e").notify({ new: { data: combat } });
+const prevRpc = w.supabase.rpc;
+let advanced;
+w.supabase.rpc = async (rpc, args) => {
+  assert.equal(rpc, "change_map_initiative");
+  assert.equal(args.p_action, "advance");
+  advanced = args.p_target;
+  return { data: { ...combat, activeInstanceId: advanced } };
+};
+row("v").querySelector(".turn-toggle").click();
+row("v").querySelector(".turn-actions button:last-child").click();
+await tick();
+assert.equal(advanced, "h");
+assert.deepEqual([...following].map(m => m.id), ["h"]);
+w.supabase.rpc = prevRpc;
+pointer("v", "pointerenter");
+assert(!map.get(".turn-spotlight").hidden);
+pointer("v", "pointerleave");
+assert(map.get(".turn-spotlight").hidden);
 stop();
+assert.equal(following.size, 0);
+assert(!map.get(".turn-marker") && !map.get(".turn-spotlight"));
+console.log("OK: foco y cámara locales, aro activo, Celeridad, controles y vista de jugador");
 active = true;
 await sheet.change();
 assert.equal(bridge.state.connected, true);

@@ -91,29 +91,76 @@
       if (text != null) node.textContent = text;
       return node;
     }
-    function profileDetails(item) {
-      const box = element("div", "turn-profile");
-      const p = item.profile;
-      if (!p) {
-        box.textContent = "Ficha no disponible.";
-        return box;
+    // Los aros van encima del lienzo, sin alterar la luz, la selección ni el color del token.
+    function marker(className) {
+      const ring = element("span", className);
+      ring.hidden = true;
+      ring.setAttribute("aria-hidden", "true");
+      panel.before(ring);
+      let current, stop;
+      function follow(id) {
+        if (current === id) return;
+        stop?.();
+        stop = null;
+        current = id;
+        ring.hidden = true;
+        if (!id) return;
+        stop = opening.view.followToken(id, (x, y, radius) => {
+          ring.hidden = !radius;
+          if (!radius) return;
+          ring.style.left = x + "px";
+          ring.style.top = y + "px";
+          ring.style.width = ring.style.height = (2 * radius) + "px";
+        });
       }
-      const line = (key, value) => {
-        const row = element("div", "turn-attribute");
-        row.append(element("span", "", key), element("span", "", value));
-        box.append(row);
-      };
-      line("Salud", [p.condition, p.remaining + " / " + p.max].filter(Boolean).join(" · "));
-      line("Destreza", p.dex);
-      line("Astucia", p.wits);
-      if (item.token?.speed != null) line("Velocidad manual", item.token.speed + " m");
-      if (!p.speeds.length) line("Movimiento", "Inmóvil");
-      for (const speed of p.speeds) {
-        const current = item.token?.speed == null && (item.token?.speedKind || p.speeds[0]?.name) === speed.name;
-        line(speed.name, speed.speed + " m" + (current ? " ✓" : ""));
+      return { follow, remove() { stop?.(); ring.remove(); } };
+    }
+    const activeRing = marker("turn-marker");
+    const spotlight = marker("turn-spotlight");
+    const clearHover = () => spotlight.follow(null);
+    let lastActiveId;
+    function revealActive() {
+      const row = list.querySelector("[aria-current]");
+      if (!row || !panel.open) return;
+      // Desplazar sólo la lista. La hoja puede estar abierta detrás del mapa.
+      const box = list.getBoundingClientRect();
+      const rect = row.getBoundingClientRect();
+      if (rect.top < box.top) list.scrollTop += rect.top - box.top;
+      else if (rect.bottom > box.bottom) list.scrollTop += rect.bottom - box.bottom;
+    }
+    panel.ontoggle = () => { if (panel.open) revealActive(); else clearHover(); };
+    list.onpointerleave = clearHover;
+    global.addEventListener("blur", clearHover);
+
+    function rollNpc(item) {
+      return save("score", item.id, turns.calculateInitiative({
+        stats: { Destreza: item.profile.dex, Astucia: item.profile.wits },
+      }));
+    }
+
+    const canPass = (item) => item.id === data.activeInstanceId && !next.hidden && !next.disabled;
+
+    function actions(item) {
+      const box = element("div", "turn-actions");
+      function add(icon, text, run) {
+        const button = element("button", "btn btn--secondary btn--sm", text);
+        button.type = "button";
+        button.prepend(ns.atlasControls.icon(icon));
+        button.onclick = () => {
+          if (!disposed && gm() && !busy) run();
+        };
+        box.append(button);
       }
-      if (p.disciplines.length) line("Disciplinas", p.disciplines.join(" · "));
-      if (p.powers.length) line("Poderes de mapa", p.powers.join(" · "));
+      if (!item.isExtraAction) {
+        const hidden = !!item.token.hidden;
+        add(hidden ? "eye" : "eye-off", hidden ? "Mostrar" : "Ocultar", () => {
+          void opening.scene.updateTokens([item.token.id], { hidden: !hidden });
+        });
+        if (pendingNpc(item)) add("list-ordered", "Tirar iniciativa", () => rollNpc(item));
+      }
+      if (canPass(item)) {
+        add("skip-forward", "Pasar turno", advanceTurn);
+      }
       return box;
     }
 
@@ -187,10 +234,9 @@
       if (item.concealed) li.classList.add("turn-concealed");
       if (item.id === data.activeInstanceId) li.setAttribute("aria-current", "step");
       const line = element("div", "turn-line");
-      const show = item.canRead && !item.isExtraAction;
-      const body = element(show ? "button" : "div", "turn-person");
-      const avatar = element("span", "turn-avatar");
       const token = item.token;
+      const body = element(token ? "button" : "div", "turn-person");
+      const avatar = element("span", "turn-avatar");
       const label = token?.name || item.name;
       avatar.dataset.initial = label.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
       if (Number.isInteger(token?.color)) {
@@ -222,29 +268,46 @@
       if (item.profile && !item.isExtraAction && !item.profile.down) {
         const { remaining, max } = item.profile;
         const bar = element("span", "turn-health");
-        bar.title = "Salud " + remaining + " / " + max;
+        bar.title = ["Salud " + remaining + " / " + max, item.profile.condition].filter(Boolean).join(" · ");
         bar.setAttribute("aria-label", bar.title);
         for (let i = 0; i < Math.min(max, 12); i++) bar.append(element("i", i < remaining ? "filled" : ""));
         meta.append(bar);
       }
       if (tags.length) info.append(meta);
       body.append(avatar, info);
-      if (show) {
+      if (token) {
         body.type = "button";
-        body.setAttribute("aria-expanded", String(expanded === item.id));
-        body.title = "Ver datos de " + item.name;
+        body.title = "Centrar en " + item.name;
         body.onclick = () => {
-          expanded = expanded === item.id ? null : item.id;
-          render();
-          const selected = [...list.children].find((r) => r.dataset.id === item.id);
-          selected?.querySelector("button")?.focus({ preventScroll: true });
-          selected?.scrollIntoView?.({ block: "nearest" });
+          if (!opening.view.centerToken(token.id)) {
+            notify("El personaje está fuera de tu campo de visión.");
+            return;
+          }
+          if (panel.offsetWidth > panel.parentElement.clientWidth / 2) panel.open = false;
         };
-        body.append(element("span", "turn-chevron"));
+        li.onpointerenter = (event) => {
+          if (event.pointerType !== "touch") spotlight.follow(token.id);
+        };
+        li.onpointerleave = clearHover;
       }
       line.append(score(item), body);
       li.append(line);
-      if (show && expanded === item.id) li.append(profileDetails(item));
+      if (gm() && token && (!item.isExtraAction || canPass(item))) {
+        const toggle = element("button", "btn-icon turn-toggle");
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", String(expanded === item.id));
+        toggle.setAttribute("aria-label", "Acciones de " + item.name);
+        toggle.append(ns.atlasControls.icon("chevron-down"));
+        toggle.onclick = () => {
+          expanded = expanded === item.id ? null : item.id;
+          render();
+          const selected = [...list.children].find((r) => r.dataset.id === item.id);
+          selected?.querySelector(".turn-toggle")?.focus({ preventScroll: true });
+          selected?.scrollIntoView?.({ block: "nearest" });
+        };
+        line.append(toggle);
+        if (expanded === item.id) li.append(actions(item));
+      }
       return li;
     }
 
@@ -265,6 +328,10 @@
       }
       rows.sort((a, b) => Number(a.concealed) - Number(b.concealed) ||
         Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity));
+      const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
+      activeRing.follow(activeRow?.token?.id);
+      next.hidden = opening.scene.scene.status !== "in_game";
+      next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.initiative != null);
       const focus = document.activeElement;
       const editing = list.contains(focus) && focus.matches("input") && focus.dataset.dirty && gm() &&
         rows.find((r) => r.id === focus.closest("li").dataset.id);
@@ -277,6 +344,7 @@
         }
       }
       if (list.contains(focus)) focus.onblur = null;
+      clearHover();
       list.replaceChildren(...content);
       global.ABNMapEngine?.drawAtlasIcons?.(list);
       if (editing) {
@@ -286,16 +354,16 @@
       }
       empty.hidden = rows.length > 0;
       empty.textContent = error ? "No se pudo leer la iniciativa." : "Todavía no hay participantes.";
-      const active = !!list.querySelector("[aria-current]");
+      const active = !!activeRow;
       round.textContent = !rows.length ? "" : active ? "Ronda " + (data.round || 1) : rows.length + (rows.length === 1 ? " participante" : " participantes");
       if (active && !startedOnce) panel.open = true;
       if (active) startedOnce = true;
+      if (activeRow?.id !== lastActiveId) revealActive();
+      lastActiveId = activeRow?.id;
       if (!data?.activeInstanceId) startedOnce = false;
       controls.hidden = !gm() || !rows.length;
       npcs.hidden = !rows.some(pendingNpc);
       npcs.title = "Tirar iniciativa de los PNJ sin resultado, incluidos los ocultos";
-      next.hidden = opening.scene.scene.status !== "in_game";
-      next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.initiative != null);
       next.title = next.disabled ? "Hace falta un participante visible con iniciativa que pueda actuar." : "";
       next.textContent = active ? "Siguiente turno" : "Iniciar combate";
       reset.disabled = !active && !rows.some((r) => r.initiative != null);
@@ -308,13 +376,10 @@
         if (disposed || !gm()) break;
         const current = rows.find((t) => t.id === r.id);
         if (!current || !pendingNpc(current)) continue;
-        const value = turns.calculateInitiative({
-          stats: { Destreza: current.profile.dex, Astucia: current.profile.wits },
-        });
-        if (!await save("score", current.id, value)) break;
+        if (!await rollNpc(current)) break;
       }
     };
-    next.onclick = () => {
+    function advanceTurn() {
       const state = {
         round: data.round || 1, activeInstanceId: data.activeInstanceId,
         instances: rows.filter((r) => r.initiative != null).map((r) => ({
@@ -322,7 +387,8 @@
         })),
       };
       if (turns.nextTurn(state) && state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
-    };
+    }
+    next.onclick = advanceTurn;
     reset.onclick = () => {
       if (global.confirm("¿Reiniciar la iniciativa y volver a la primera ronda? Se quitarán las acciones adicionales.")) {
         void save("reset");
@@ -343,6 +409,10 @@
       disposed = true;
       stop();
       participants.stop();
+      global.removeEventListener("blur", clearHover);
+      panel.ontoggle = list.onpointerleave = null;
+      activeRing.remove();
+      spotlight.remove();
       panel.hidden = true;
       controls.inert = list.inert = false;
       opening.updateTurns = opening.turnsPreview = null;

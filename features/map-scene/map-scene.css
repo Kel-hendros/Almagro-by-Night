@@ -34,6 +34,7 @@ html.embed-mode .mesa-head:has(#map-scene-status.hidden) {
     flex: 1;
     min-height: 0;
     overflow: hidden;
+    --turn-active: color-mix(in srgb, var(--color-danger) 80%, white);
 }
 
 .map-scene__canvas canvas {
@@ -1094,8 +1095,38 @@ button.map-scene__menu-row:disabled {
     padding: 3px 6px;
 }
 #map-turns-list .turn-entry[aria-current] {
-    background: var(--color-accent-soft);
-    box-shadow: inset 3px 0 var(--color-accent);
+    background: color-mix(in srgb, var(--turn-active) 14%, transparent);
+    box-shadow: inset 3px 0 var(--turn-active), inset 0 0 0 1px var(--turn-active);
+}
+.turn-marker, .turn-spotlight {
+    position: absolute;
+    box-sizing: content-box;
+    pointer-events: none;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+}
+.turn-marker {
+    z-index: 2;
+    padding: 4px;
+    border: 3px solid var(--turn-active);
+    box-shadow: 0 0 0 1px #0009, inset 0 0 0 1px #0009, 0 0 9px var(--turn-active);
+}
+.turn-marker::before {
+    content: "";
+    position: absolute;
+    top: -14px;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 7px solid transparent;
+    border-top: 9px solid var(--turn-active);
+    filter: drop-shadow(0 1px 1px #000b);
+}
+.turn-spotlight {
+    z-index: 1;
+    padding: 1px;
+    --turn-focus: color-mix(in srgb, var(--color-success) 72%, white);
+    border: 2px solid var(--turn-focus);
+    box-shadow: 0 0 16px 3px var(--turn-focus), 0 0 0 200vmax #0009;
 }
 .turn-line, .turn-person, .turn-meta, .turn-health, #map-turns-controls:not([hidden]) {
     display: flex;
@@ -1114,7 +1145,7 @@ button.map-scene__menu-row:disabled {
     border-radius: 7px;
 }
 button.turn-person { cursor: pointer; }
-button.turn-person:hover, .turn-person[aria-expanded="true"] {
+button.turn-person:hover {
     background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
 }
 .turn-avatar {
@@ -1165,15 +1196,18 @@ button.turn-person:hover, .turn-person[aria-expanded="true"] {
     background: var(--color-border-strong);
 }
 .turn-health .filled { background: var(--color-success); }
-.turn-chevron {
-    width: 6px;
-    height: 6px;
-    border: solid var(--color-text-secondary);
-    border-width: 0 1px 1px 0;
-    transform: rotate(45deg);
-    margin-right: 6px;
+#map-turns .turn-toggle {
+    flex: none;
+    width: 28px;
+    height: 32px;
+    padding: 5px;
+    color: var(--color-text-secondary);
 }
-.turn-person[aria-expanded="true"] .turn-chevron { transform: rotate(225deg); }
+.turn-toggle svg, .turn-actions svg {
+    width: 15px;
+    height: 15px;
+}
+.turn-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .turn-hidden {
     position: absolute;
     right: -6px;
@@ -1212,22 +1246,20 @@ button.turn-person:hover, .turn-person[aria-expanded="true"] {
 }
 #map-turns input.turn-score::placeholder { text-align: center; }
 #map-turns input.turn-score:focus { outline: 2px solid var(--color-accent); }
-.turn-profile {
-    font-size: 14px;
-    margin: 5px 4px 8px;
-    padding: 7px 9px;
-    border-radius: 6px;
-    background: var(--color-bg-base);
+.turn-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 4px 0 6px;
 }
-.turn-attribute {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    gap: 8px;
-    padding: 3px 0;
-    overflow-wrap: anywhere;
+.turn-actions .btn {
+    flex: 1;
+    white-space: nowrap;
+    gap: 6px;
 }
-.turn-attribute span:first-child { color: var(--color-text-secondary); }
-.turn-attribute span:last-child { text-align: right; }
+#map-scene-align:not(.hidden) ~ .map-scene__canvas :is(.turn-marker, .turn-spotlight) {
+    display: none;
+}
 #map-turns-controls {
     padding: 10px;
     border-top: 1px solid var(--color-border-subtle);
