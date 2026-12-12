@@ -190,8 +190,8 @@ Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 
 | Falta | Cómo quedó listo |
 |---|---|
-| **No hay cómo llegar al mapa nuevo desde la aplicación.** Se entra con la dirección `#map-scene?id=…`. | La ruta existe; falta el enlace y decidir desde dónde (la crónica, el encuentro). |
-| **Atarlo a los encuentros** (turnos, iniciativa, la barra de la ficha). | El mapa nuevo vive aparte del encuentro viejo. De acá sale también lo de contar el movimiento por turno. |
+| **Aplicar y probar en Supabase** `sql/map_encounters.sql` después de `sql/map_scenes.sql` y `encounter_bridge.sql`, antes de publicar el cliente. | Mesa crea juntos un encuentro y una escena. El encuentro controla el acceso. Los enlaces de la ficha también resuelven la escena por `encounter_id`. Los encuentros sin escena quedan fuera de la aplicación y se conservan sus datos y archivos. Ver [pruebas y permisos](../tests/map-encounters/README.md). |
+| **Iniciativa, ronda y turno activo en el mapa.** | Falta vincular los tokens con las instancias de `encounters.data` para compartir turnos y movimiento con la ficha. |
 | **Publicarlo.** | `map-engine/dist/` no se sube al repositorio y GitHub Pages no compila: hay que decidir cómo llega el compilado. |
 | **Crédito de Atlas VTT (AGPL).** | `map-engine/src/atlas/UPSTREAM.md` dice de qué versión de Atlas es cada archivo. Falta mostrarlo en la aplicación. |
 | **La regla "sin grilla en la lógica" de `CLAUDE.md`.** Los tokens se ajustan a la grilla al soltarlos, como en Atlas. | A revisar: o se cambia la regla para el mapa nuevo, o se apaga el ajuste. |

@@ -51,7 +51,14 @@
       .join("");
   }
 
+  let stopWatching;
+  function destroy() {
+    stopWatching?.();
+    stopWatching = null;
+  }
+
   async function init(config) {
+    destroy();
     const { chronicleId, isNarrator, currentUserId, isChronicleOwner } = config;
 
     const listEl = document.getElementById("cd-mesa-encounters-list");
@@ -80,8 +87,9 @@
       renderEncounters();
     }
 
-    function openEncounter(encounterId) {
-      window.location.hash = `active-encounter?id=${encodeURIComponent(encounterId)}`;
+    function openEncounter(encounter) {
+      const query = new URLSearchParams({ id: encounter.sceneId, chronicle: chronicleId });
+      window.location.hash = "map-scene?" + query;
     }
 
     function renderEncounters() {
@@ -156,13 +164,13 @@
         `;
 
         card.addEventListener("click", () => {
-          openEncounter(encounter.id);
+          openEncounter(encounter);
         });
 
         card.addEventListener("keydown", (event) => {
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
-          openEncounter(encounter.id);
+          openEncounter(encounter);
         });
 
         card
@@ -192,7 +200,7 @@
             select.disabled = false;
 
             if (error) {
-              alert("No se pudo actualizar el estado del encuentro.");
+              alert(global.ABNShared.mapEncounters.statusError(error));
               select.value = previousStatus;
               return;
             }
@@ -242,13 +250,16 @@
       }
     }
 
-    async function loadEncounters() {
-      listEl.innerHTML = `<span class="cd-card-muted">${TEXT.loading}</span>`;
+    let loadId = 0;
+    async function loadEncounters(silent = false) {
+      const mine = ++loadId;
+      if (!silent) listEl.innerHTML = `<span class="cd-card-muted">${TEXT.loading}</span>`;
       const { data, error } = await service().fetchEncountersForChronicle({
         chronicleId,
         isNarrator,
       });
 
+      if (mine !== loadId || !listEl.isConnected) return;
       if (error) {
         console.error("chronicle-detail.mesa.loadEncounters:", error);
         listEl.innerHTML = `<span class="cd-card-muted">${TEXT.loadError}</span>`;
@@ -271,7 +282,6 @@
       try {
         const { data, error } = await service().createEncounter({
           chronicleId,
-          userId: currentUserId,
           name: cleanName,
         });
         if (error || !data) {
@@ -291,6 +301,9 @@
     filterActiveBtn.addEventListener("click", () => setFilter("active"));
     filterArchivedBtn.addEventListener("click", () => setFilter("archived"));
 
+    if (!isNarrator) {
+      stopWatching = global.ABNShared.mapEncounters.watch(chronicleId, () => loadEncounters(true));
+    }
     await loadEncounters();
     return {
       reload: loadEncounters,
@@ -299,5 +312,6 @@
 
   ns.mesa = {
     init,
+    destroy,
   };
 })(window);

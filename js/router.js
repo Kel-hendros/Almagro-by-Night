@@ -134,7 +134,6 @@ function setActiveSidebarItem(baseHash) {
     "portrait-generator": "menu-tools",
     "card-creator": "menu-tools",
     "card-creator-local": "menu-tools",
-    "active-encounter": "menu-tools",
     "temporal-codex": "menu-tools",
     "map-scene": "menu-tools",
     dashboard: "menu-dashboard",
@@ -272,7 +271,7 @@ function updateSidebarResponsiveState() {
   // Use current hash or global __currentRoute
   const hash = window.location.hash.slice(1);
   const isForcedMode =
-    hash.startsWith("active-encounter") ||
+    hash.startsWith("map-scene") ||
     hash.startsWith("active-character-sheet");
   const storedMode = localStorage.getItem(SIDEBAR_MODE_KEY);
 
@@ -409,7 +408,6 @@ const routes = {
   "revelations-archive": "fragments/revelations-archive.html",
   "oauth-consent": "fragments/oauth-consent.html",
   "resource-manager": "fragments/resource-manager.html",
-  "active-encounter": "fragments/active-encounter.html",
   "temporal-codex": "fragments/temporal-codex.html",
   "map-scene": "fragments/map-scene.html",
   dashboard: "fragments/dashboard.html",
@@ -480,6 +478,21 @@ async function loadRoute(force = false) {
   // Redirect resolution (compute target hash without causing loops)
   let targetHash = rawHash; // Keep full hash for redirect comparison
 
+  if (session && baseHash === "active-encounter") {
+    let route;
+    try {
+      route = await window.ABNShared.mapEncounters.resolveRoute(new URLSearchParams(queryString));
+    } catch (error) {
+      if (window.location.hash.slice(1) !== rawHash) return;
+      console.error("Router: no se pudo identificar el mapa del encuentro", error);
+      window.alert("No se pudo abrir el encuentro. Volvé a intentarlo.");
+      return;
+    }
+    if (window.location.hash.slice(1) !== rawHash) return;
+    window.location.replace("#" + (route || "chronicle"));
+    return;
+  }
+
   if (baseHash === "revelations-archive") {
     const params = new URLSearchParams(queryString || "");
     if (!params.get("type")) params.set("type", "revelation");
@@ -501,6 +514,8 @@ async function loadRoute(force = false) {
       baseHash === "game" ||
       baseHash === "chronicles" ||
       baseHash === "chronicle" ||
+      baseHash === "active-encounter" ||
+      baseHash === "map-scene" ||
       baseHash === "active-session" ||
       baseHash === "document-archive" ||
       baseHash === "revelations-archive" ||
@@ -542,15 +557,8 @@ async function loadRoute(force = false) {
     return;
   }
 
-  if (
-    previousBaseHash === "active-encounter" &&
-    (baseHash !== "active-encounter" || force || __currentRoute !== targetHash)
-  ) {
-    try {
-      await window.ActiveEncounterFeature?.destroy?.();
-    } catch (error) {
-      console.warn("Router: active-encounter destroy error", error);
-    }
+  if (previousBaseHash === "chronicle") {
+    window.ABNChronicleDetail?.mesa?.destroy?.();
   }
 
   if (previousBaseHash === "map-scene") {
@@ -631,10 +639,6 @@ async function loadRoute(force = false) {
 
     // Execute scripts in deterministic order to avoid feature bootstrap races.
     await executeFragmentScriptsSequentially(contentEl);
-
-    if (baseHash === "active-encounter") {
-      await window.ActiveEncounterFeature?.boot?.();
-    }
 
     if (window.lucide?.createIcons) lucide.createIcons();
     bindFragmentActions(contentEl);
@@ -744,7 +748,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const sidebar = document.querySelector(".sidebar");
       if (!sidebar) return;
       const hash = window.location.hash.slice(1);
-      if (hash.startsWith("active-encounter")) return;
+      if (hash.startsWith("map-scene")) return;
       const isCollapsed = sidebar.classList.toggle("sidebar-slim-mode");
       localStorage.setItem(
         SIDEBAR_MODE_KEY,

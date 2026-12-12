@@ -979,7 +979,9 @@
   }
 
   function goToScene(sceneId) {
-    global.location.hash = `map-scene?id=${encodeURIComponent(sceneId)}`;
+    const query = new URLSearchParams(global.location.hash.split("?")[1]);
+    query.set("id", sceneId);
+    global.location.hash = "map-scene?" + query;
   }
 
   async function closeCurrent() {
@@ -992,6 +994,7 @@
     const open = current;
     current = null;
     if (!open) return;
+    open.stopWatching?.();
     try {
       await open.scene?.close();
     } finally {
@@ -1010,7 +1013,8 @@
     }
   }
 
-  async function openSceneById(sceneId, mine) {
+  async function openSceneById(sceneRow, mine) {
+    const sceneId = sceneRow.id;
     const engine = global.ABNMapEngine;
     const canvas = el("map-scene-canvas");
     el("map-scene-empty").classList.add("hidden");
@@ -1055,6 +1059,7 @@
           el("map-scene-status").value = scene.status;
         },
         onClosed: () => {
+          if (mine !== generation || current !== opening) return;
           void closeCurrent();
           showEmpty("La escena ya no está en juego.");
         },
@@ -1075,6 +1080,18 @@
       return;
     }
     current = opening;
+    opening.encounterId = sceneRow.encounter_id;
+    if (opening.encounterId && opening.scene.role === "player") {
+      opening.stopWatching = global.ABNShared.mapEncounters.watch(opening.scene.scene.chronicleId, async () => {
+        const { data, error } = await global.supabase.rpc("map_scene_role", { p_scene_id: sceneId });
+        if (error || data || current !== opening || mine !== generation) return;
+        void closeCurrent();
+        el("map-scene-select").replaceChildren();
+        el("map-scene-select").classList.add("hidden");
+        setMessage("");
+        showEmpty("El encuentro ya no está en juego.");
+      });
+    }
     opening.view.setLaserLook(savedLaser());
     opening.view.setGmFogOpacity(savedFogOpacity());
     opening.view.setShowsDragDistance(localStorage.getItem(DRAG_DISTANCE_KEY) !== "never");
@@ -1082,6 +1099,7 @@
     opening.view.refreshPermissions();
 
     const status = el("map-scene-status");
+    status.setAttribute("aria-label", opening.encounterId ? "Estado del encuentro" : "Estado de la escena");
     status.value = opening.scene.scene.status;
     status.classList.toggle("hidden", opening.scene.role !== "narrator");
     playerPreview = false;
@@ -1114,17 +1132,13 @@
   }
 
   async function createScene(chronicleId, name) {
-    const { data, error } = await global.supabase
-      .from("map_scenes")
-      .insert({ chronicle_id: chronicleId, name })
-      .select("id")
-      .single();
+    const { data, error } = await global.ABNShared.mapEncounters.create(chronicleId, name);
     if (error) {
       console.error("map-scene: no se pudo crear la escena", error);
-      setMessage("No se pudo crear la escena.", true);
+      setMessage("No se pudo crear el encuentro.", true);
       return;
     }
-    goToScene(data.id);
+    goToScene(data.scene_id);
   }
 
   /** Centro de la primera celda sin token, yendo hacia la derecha desde el centro de lo que se ve. */
@@ -1195,13 +1209,24 @@
     el("map-scene-select").addEventListener("change", (event) => goToScene(event.target.value));
     el("map-scene-status").addEventListener("change", async (event) => {
       if (!current?.scene) return;
+      const open = current;
+      const select = event.target;
+      select.disabled = true;
       try {
-        await current.scene.updateScene({ status: event.target.value });
-        setMessage("Estado guardado.");
+        if (open.encounterId) {
+          const { error } = await global.ABNShared.mapEncounters.setStatus(open.encounterId, select.value);
+          if (error) throw error;
+        } else {
+          await open.scene.updateScene({ status: select.value });
+        }
+        if (current === open) setMessage("Estado guardado.");
       } catch (error) {
+        if (current !== open) return;
         console.error("map-scene: no se pudo cambiar el estado", error);
-        event.target.value = current.scene.scene.status;
-        setMessage("No se pudo cambiar el estado.", true);
+        select.value = open.scene.scene.status;
+        setMessage(global.ABNShared.mapEncounters.statusError(error), true);
+      } finally {
+        select.disabled = false;
       }
     });
     el("map-scene-new-form").addEventListener("submit", (event) => {
@@ -1288,7 +1313,8 @@
     ns.lightingSettings.init();
     ns.pinNote.init();
 
-    const chronicleId = localStorage.getItem("currentChronicleId");
+    const params = new URLSearchParams(global.location.hash.split("?")[1]);
+    const chronicleId = params.get("chronicle") || localStorage.getItem("currentChronicleId");
     if (!chronicleId) {
       showEmpty("Elegí una crónica para ver sus escenas.");
       return;
@@ -1303,7 +1329,7 @@
 
     const [narrator, scenes] = await Promise.all([
       global.supabase.rpc("is_narrator_or_chronicle_owner", { p_chronicle_id: chronicleId }),
-      global.supabase.from("map_scenes").select("id, name, status").eq("chronicle_id", chronicleId).order("created_at"),
+      global.supabase.from("map_scenes").select("id, name, status, encounter_id").eq("chronicle_id", chronicleId).order("created_at"),
     ]);
     if (mine !== generation || !el("map-scene-select")) return;
     if (scenes.error) {
@@ -1321,13 +1347,17 @@
     select.classList.toggle("hidden", scenes.data.length === 0);
 
     const wanted = sceneIdFromHash();
-    const scene = scenes.data.find((candidate) => candidate.id === wanted) || scenes.data[0];
+    const scene = wanted ? scenes.data.find((candidate) => candidate.id === wanted) : scenes.data[0];
+    if (wanted && !scene) {
+      showEmpty("Esta escena no está disponible.");
+      return;
+    }
     if (!scene) {
-      showEmpty(isNarrator ? "Todavía no hay escenas. Creá la primera." : "No hay ninguna escena en juego.");
+      showEmpty(isNarrator ? "Todavía no hay encuentros. Creá el primero." : "No hay ninguna escena en juego.");
       return;
     }
     select.value = scene.id;
-    await openSceneById(scene.id, mine);
+    await openSceneById(scene, mine);
   };
 
   ns.destroy = async function destroy() {

@@ -1,0 +1,25 @@
+# Encuentros de la crónica
+
+Pruebas locales desde la raíz del repositorio con Node 24 o posterior. Las dependencias se instalan en una carpeta temporal y las pruebas solo leen los archivos del proyecto.
+
+```sh
+pruebas=$(mktemp -d)
+npm install --prefix "$pruebas" --ignore-scripts @electric-sql/pglite@0.6.3 jsdom@31.2.0
+cp tests/map-encounters/*.mjs "$pruebas/"
+node "$pruebas/database.mjs"
+node "$pruebas/interface.mjs"
+```
+
+La primera ejecuta el SQL de escenas, la consulta de la ficha y la migración de encuentros dos veces sobre PostgreSQL en memoria. Simula la identidad, las tablas previas y la entrega de avisos de Realtime. La segunda usa los fragmentos y controladores reales con Supabase y el renderizador simulados.
+
+## Antes de publicar
+
+Revisar en la base de destino las políticas existentes de encounters, los permisos de la función de la ficha, el índice de un único encuentro en juego y la disponibilidad de realtime.send. La migración limita la lectura a los encuentros vinculados a una escena visible. La función de la ficha pasa a respetar esos permisos. La restricción de un único encuentro en juego por crónica pasa al índice parcial de escenas vinculadas. Así un encuentro anterior que quedó en juego no impide iniciar uno nuevo. No volver a crear el índice antiguo de encounter_bridge.sql. Las filas y archivos anteriores se conservan y siguen ocupando espacio. Eliminar un encuentro nuevo elimina su escena en cascada.
+
+Probar con dos sesiones reales después de aplicar la migración en un entorno de prueba.
+
+1. Crear un encuentro en Mesa y abrir su mapa como narrador. Verificar que el jugador no lo vea en preparación ni en Listo, incluso con el enlace directo.
+2. Pasarlo a En juego y comprobar que aparece sin recargar la crónica del jugador. Entrar desde la tarjeta y desde la hoja. Verificar que ambos abren el mismo mapa y que otra crónica queda fuera.
+3. Intentar activar otro encuentro. Debe conservarse el primero.
+4. Volver a Listo desde el mapa y repetir desde Mesa. Deben desaparecer la tarjeta y el aviso de la ficha, y cerrarse el mapa del jugador. Repetir tras desconectar y reconectar.
+5. Verificar que un encuentro anterior sin escena no aparece en Mesa, Archivados, Sesión Activa ni la hoja. Un enlace viejo sin escena debe volver a la crónica.
