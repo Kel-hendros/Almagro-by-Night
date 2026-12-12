@@ -2,31 +2,39 @@
 <link rel="stylesheet" href="features/map-scene/map-scene.css">
 
 <div class="map-scene">
-    <header class="map-scene__bar">
-        <div class="map-scene__group">
-            <select id="map-scene-select" class="map-scene__select" aria-label="Escena"></select>
-            <select id="map-scene-status" class="map-scene__select hidden" aria-label="Estado de la escena">
+    <header class="mesa-head">
+        <a id="mesa-back" class="btn btn--ghost btn--sm" href="#chronicle" title="Volver a la crónica">
+            <i data-lucide="arrow-left"></i>Crónica
+        </a>
+        <h1 class="mesa-name">
+            <button id="map-scene-edit" type="button" disabled>
+                <span id="map-scene-title"></span><i data-lucide="pencil"></i>
+            </button>
+        </h1>
+        <form id="map-scene-rename" hidden>
+            <input id="map-scene-name" aria-label="Nombre del encuentro" required autocomplete="off">
+            <button class="btn-icon" type="submit" id="map-scene-save" title="Guardar" aria-label="Guardar nombre">
+                <i data-lucide="check"></i>
+            </button>
+            <button class="btn-icon" type="button" id="map-scene-cancel" title="Cancelar" aria-label="Cancelar edición">
+                <i data-lucide="x"></i>
+            </button>
+        </form>
+        <label class="mesa-state">
+            <select id="map-scene-status" aria-label="Estado del encuentro" class="hidden">
                 <option value="wip">En diseño</option>
-                <option value="ready">Lista</option>
+                <option value="ready">Listo</option>
                 <option value="in_game">En juego</option>
-                <option value="archived">Archivada</option>
+                <option value="archived" hidden disabled>Archivado</option>
             </select>
-        </div>
-
-        <div id="map-scene-narrator-tools" class="map-scene__group hidden">
-            <form id="map-scene-new-form" class="map-scene__form">
-                <input id="map-scene-new-name" class="map-scene__input" type="text" maxlength="80" placeholder="Nombre del encuentro nuevo" required>
-                <button type="submit" class="btn btn--secondary">Crear encuentro</button>
-            </form>
-            <form id="map-scene-token-form" class="map-scene__form">
-                <input id="map-scene-token-name" class="map-scene__input" type="text" maxlength="60" placeholder="Nombre del PNJ" required>
-                <button type="submit" class="btn btn--secondary">Agregar PNJ</button>
-            </form>
-            <button id="map-scene-add-characters" type="button" class="btn btn--secondary">Sumar personajes de la crónica</button>
-        </div>
-
-        <span id="map-scene-message" class="map-scene__message" role="status"></span>
+            <i data-lucide="chevron-down"></i>
+        </label>
     </header>
+    <span class="map-scene__message" id="map-scene-message" role="status"></span>
+    <aside id="mesa-panel" popover="auto">
+        <div class="mesa-panel-head"><strong id="mesa-panel-title"></strong><button type="button" class="btn-icon" popovertarget="mesa-panel" popovertargetaction="hide" aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+        <div id="mesa-panel-body"></div>
+    </aside>
 
     <div id="map-scene-align" class="map-scene__toolbar hidden" role="group" aria-label="Alinear cuadrícula">
         <div class="map-scene__group">
@@ -41,6 +49,15 @@
 
     <div id="map-scene-empty" class="map-scene__empty hidden"></div>
     <div id="map-scene-canvas" class="map-scene__canvas">
+        <details id="map-turns" hidden>
+            <summary>
+                <i data-lucide="list-ordered"></i>Iniciativa
+                <span id="map-turns-round"></span>
+                <i data-lucide="chevron-down"></i>
+            </summary>
+            <p id="map-turns-empty">Cargando iniciativa…</p>
+            <ol id="map-turns-list" aria-live="polite"></ol>
+        </details>
         <span id="map-scene-hint" class="map-scene__hint"></span>
         <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
              la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
@@ -113,6 +130,7 @@
 <script src="features/map-scene/lighting-settings.js"></script>
 <script src="features/map-scene/pin-note.js"></script>
 <script src="features/map-scene/toolbar.js"></script>
+<script src="features/map-scene/encounter.js"></script>
 <script src="features/map-scene/index.js"></script>
 <script>
     if (window.ABNMapScene) window.ABNMapScene.init();

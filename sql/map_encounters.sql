@@ -78,6 +78,27 @@ begin
 end;
 $$;
 
+-- El trigger sync_encounter_scene propaga el nombre al mapa en la misma transacción.
+create or replace function public.rename_map_encounter(p_encounter_id uuid, p_name text)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  saved_name text;
+begin
+  if nullif(btrim(p_name), '') is null then
+    raise exception 'Falta el nombre del encuentro' using errcode = '22023';
+  end if;
+  update public.encounters e set name = btrim(p_name)
+    where e.id = p_encounter_id and auth.uid() is not null
+      and public.is_narrator_or_chronicle_owner(e.chronicle_id)
+      and exists (select 1 from public.map_scenes s where s.encounter_id = e.id)
+    returning e.name into saved_name;
+  if not found then raise insufficient_privilege; end if;
+  return saved_name;
+end;
+$$;
+revoke all on function public.rename_map_encounter(uuid,text) from public, anon;
+grant execute on function public.rename_map_encounter(uuid,text) to authenticated;
+
 create or replace function public.set_map_encounter_status(p_encounter_id uuid, p_status text)
 returns void language plpgsql security definer set search_path = public as $$
 begin

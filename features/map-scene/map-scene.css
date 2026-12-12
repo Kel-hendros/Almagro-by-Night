@@ -9,46 +9,16 @@ body {
     display: flex;
     flex-direction: column;
     height: 100vh;
+    position: relative;
     color: var(--theme-text-primary);
     background: var(--theme-bg-primary);
 }
 
-.map-scene__bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 12px;
-    background: var(--theme-bg-surface);
-    border-bottom: 1px solid var(--theme-border-divider);
-}
-
-.map-scene__group,
-.map-scene__form {
+.map-scene__group {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-}
-
-.map-scene__select,
-.map-scene__input {
-    padding: 6px 10px;
-    color: var(--theme-text-primary);
-    background: var(--theme-bg-elevated);
-    border: 1px solid var(--theme-border-primary);
-    border-radius: 6px;
-    font: inherit;
-}
-
-.map-scene__input {
-    width: 200px;
-}
-
-.map-scene__message {
-    margin-left: auto;
-    color: var(--theme-text-secondary);
-    font-size: 0.9rem;
 }
 
 .map-scene__message--error {
@@ -478,4 +448,314 @@ button.map-scene__menu-row:disabled {
 .map-scene__texture {
     background-image: var(--map-scene-texture);
     background-size: cover;
+}
+
+/* Cabecera y paneles flotantes del encuentro. */
+.mesa-head {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 16px 0 10px;
+    height: 50px;
+    flex-shrink: 0;
+    background: var(--color-bg-surface);
+    border-bottom: 1px solid var(--color-border-subtle);
+    font-family: var(--app-font-body);
+}
+.mesa-head .lucide,
+#mesa-panel .lucide {
+    height: 16px;
+    width: 16px;
+}
+#mesa-back {
+    height: 32px;
+    font-size: 15px;
+    color: var(--color-text-secondary);
+    border: none;
+    text-decoration: none;
+    padding: 0 7px;
+}
+#mesa-back:hover {
+    color: var(--color-text-primary);
+}
+
+.mesa-state {
+    position: relative;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    flex: none;
+}
+.mesa-state:has(select.hidden),
+#map-scene-align.hidden ~ .map-scene__canvas #map-scene-hint {
+    display: none;
+}
+.mesa-state:before {
+    position: absolute;
+    left: 11px;
+    content: "";
+    height: 7px;
+    width: 7px;
+    border-radius: 50%;
+    background: var(--color-text-secondary);
+    pointer-events: none;
+}
+.mesa-state:has(option[value="ready"]:checked):before {
+    background: var(--color-warning);
+}
+.mesa-state:has(option[value="in_game"]:checked):before {
+    background: var(--color-success);
+}
+.mesa-state .lucide {
+    position: absolute;
+    right: 9px;
+    width: 14px;
+    pointer-events: none;
+    color: var(--color-text-secondary);
+}
+#map-scene-status {
+    appearance: none;
+    cursor: pointer;
+    font: 500 15px var(--app-font-body);
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 8px;
+    padding: 0 28px 0 26px;
+    height: 31px;
+    field-sizing: content;
+}
+#map-scene-status:hover {
+    border-color: var(--color-text-secondary);
+}
+#map-scene-message {
+    position: absolute;
+    top: 62px;
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 8px 14px;
+    background: var(--color-bg-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 9px;
+    z-index: 4;
+    pointer-events: none;
+}
+#map-scene-message:empty {
+    display: none;
+}
+#mesa-panel {
+    position: fixed;
+    inset: auto 15px calc(80px + env(safe-area-inset-bottom)) auto;
+    margin: 0;
+    width: min(320px, calc(100vw - 30px));
+    max-height: 65vh;
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 12px;
+    padding: 14px 17px;
+    box-shadow: 0 8px 26px #0005;
+    font: 16px var(--app-font-body);
+}
+.mesa-panel-head,
+#mesa-panel-body > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.mesa-panel-head {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--color-border-subtle);
+    font-size: 18px;
+}
+#mesa-panel-body > div {
+    padding-top: 12px;
+}
+#mesa-panel-body p {
+    line-height: 1.45;
+    color: var(--color-text-secondary);
+}
+#mesa-panel-body kbd {
+    font: 13px var(--app-font-mono);
+    padding: 3px 6px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 5px;
+}
+@media (max-width: 980px) {
+    #mesa-panel {
+        bottom: calc(152px + env(safe-area-inset-bottom));
+    }
+}
+@media (max-width: 980px) {
+    html:not(.embed-mode) .app .content .map-scene {
+        height: calc(100dvh - 76px - env(safe-area-inset-bottom));
+    }
+}
+.mesa-name {
+    min-width: 0;
+    margin: 0;
+    border-left: 1px solid var(--color-border-strong);
+    padding-left: 16px;
+}
+#map-scene-edit,
+#map-scene-name {
+    font: 600 18px/1.25 var(--app-font-body);
+    color: var(--color-text-primary);
+    background: none;
+    border: none;
+}
+#map-scene-edit:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 100%;
+    padding: 0;
+    cursor: pointer;
+}
+#map-scene-edit:disabled {
+    cursor: default;
+}
+#map-scene-edit .lucide {
+    flex: none;
+    color: var(--color-text-secondary);
+    width: 14px;
+}
+#map-scene-edit:disabled .lucide {
+    display: none;
+}
+#map-scene-edit:hover .lucide {
+    color: var(--color-text-primary);
+}
+#map-scene-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mesa-name:has(#map-scene-edit[hidden]),
+.mesa-name:has(#map-scene-title:empty) {
+    display: none;
+}
+#map-scene-rename:not([hidden]) {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+    flex: 0 1 420px;
+}
+#map-scene-name {
+    min-width: 0;
+    flex: 1;
+    border-bottom: 1px solid var(--color-accent);
+    padding: 4px;
+}
+#map-scene-rename .btn-icon,
+#mesa-back {
+    flex: none;
+}
+#map-scene-message.map-scene__message--error {
+    color: var(--color-danger, var(--theme-danger));
+}
+#map-turns {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 3;
+    max-width: calc(100% - 28px);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 12px;
+    box-shadow: 0 6px 18px #0003;
+    background: color-mix(in srgb, var(--color-bg-surface) 95%, transparent);
+    color: var(--color-text-primary);
+    font: 500 15px/1.3 var(--app-font-body);
+    backdrop-filter: blur(12px);
+}
+#map-turns[open] {
+    width: 248px;
+}
+#map-turns summary {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 10px 13px;
+    list-style: none;
+}
+#map-turns summary::-webkit-details-marker {
+    display: none;
+}
+#map-turns summary .lucide {
+    width: 16px;
+    height: 16px;
+    color: var(--color-text-secondary);
+}
+#map-turns summary .lucide:last-child {
+    width: 14px;
+}
+#map-turns[open] summary .lucide:last-child {
+    transform: rotate(180deg);
+}
+#map-turns-round {
+    margin-left: auto;
+    font-size: 14px;
+    color: var(--color-text-secondary);
+}
+#map-turns-empty {
+    color: var(--color-text-secondary);
+    padding: 12px 14px;
+    margin: 0;
+    border-top: 1px solid var(--color-border-subtle);
+}
+#map-turns-list {
+    list-style: none;
+    margin: 0;
+    max-height: min(44dvh, 420px);
+    overflow: auto;
+    padding: 0;
+}
+#map-turns-list:not(:empty) {
+    padding: 0 6px 6px;
+}
+#map-turns-list li {
+    padding: 9px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: 7px;
+}
+#map-turns-list li > span:first-child {
+    font: 13px var(--app-font-mono);
+    width: 2em;
+    text-align: center;
+    color: var(--color-text-secondary);
+}
+#map-turns-list li > span + span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#map-turns-list li[aria-current] {
+    background: var(--color-accent-soft);
+    box-shadow: inset 3px 0 var(--color-accent);
+    font-weight: 700;
+}
+#map-turns-list small {
+    color: var(--color-text-secondary);
+    margin-left: auto;
+}
+#map-scene-align:not(.hidden) ~ .map-scene__canvas #map-turns {
+    display: none;
+}
+@media (max-width: 560px) {
+    .mesa-head {
+        gap: 7px;
+        padding: 0 6px;
+    }
+    .mesa-name {
+        padding-left: 8px;
+    }
+    .mesa-head:has(#map-scene-rename:not([hidden])) .mesa-state {
+        display: none;
+    }
 }

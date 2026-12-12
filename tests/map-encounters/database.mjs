@@ -69,6 +69,13 @@ await assert.rejects(
 );
 await q("delete from map_scenes where id='" + first.scene_id + "'");
 assert.equal(await count("map_scenes"), 2);
+const rename = (value) => q("select public.rename_map_encounter('" + first.id + "', '" + value + "')");
+await assert.rejects(rename("   "), { code: "22023" });
+await rename("  Castelar de noche  ");
+assert.equal(
+  (await q("select name from map_scenes where id='" + first.scene_id + "'"))[0].name,
+  "Castelar de noche",
+);
 await update(first, "ready");
 await as(p);
 assert.equal(await count("map_scenes"), 0);
@@ -83,6 +90,8 @@ assert.equal(await count("encounters"), 1);
 assert.equal(await count("map_scenes"), 1);
 const role = async () => (await q("select public.map_scene_role('" + first.scene_id + "') as role"))[0].role;
 assert.equal(await role(), "player");
+await assert.rejects(rename("Cambio del jugador"), { code: "42501" });
+assert.equal((await active()).name, "Castelar de noche");
 assert.equal((await active()).id, first.id);
 await as(x);
 assert.equal(await active(), null);

@@ -491,8 +491,8 @@
         menuLabel: "Opciones de chincheta",
         menu: [{ rows: [{ toggle: "pin.snap", label: "Ajustar" }] }],
       },
-      { id: "assets", icon: "image", label: "Gestor de recursos", key: "A" },
-      { id: "palette", icon: "command", label: "Paleta de comandos", key: "Space" },
+      { id: "assets", icon: "image", label: "Recursos", key: "A", ready: true },
+
     ],
 
     side: [
@@ -501,6 +501,6 @@
     ],
 
     // Las barras propias del rincón de abajo a la derecha: la de la chuleta de teclas queda en la punta.
-    end: [{ id: "help", icon: "circle-help", label: "Chuleta", key: "?" }],
+    end: [{ id: "help", icon: "circle-help", label: "Ayuda de la herramienta", key: "?", ready: true }],
   };
 })(window);

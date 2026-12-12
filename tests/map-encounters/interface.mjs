@@ -13,11 +13,13 @@ function mock(w) {
     realtime: { setAuth: noop },
     from(table) {
       let filtered = false;
+      let wanted;
       return {
         select() {
           return this;
         },
         eq(key, value) {
+          if (key === "id") wanted = value;
           this.encounterId = key === "encounter_id" ? value : null;
           return this;
         },
@@ -28,7 +30,24 @@ function mock(w) {
         order() {
           return this;
         },
+        limit() {
+          return this;
+        },
         maybeSingle() {
+          if (table === "encounters")
+            return {
+              data: {
+                data: {
+                  round: 2,
+                  activeInstanceId: "v",
+                  instances: [
+                    { id: "h", name: "Secreto", visible: false, initiative: 22 },
+                    { id: "x", name: "Extra", extraActionSourceInstanceId: "h", initiative: 21 },
+                    { id: "v", name: "Selene", initiative: 13 },
+                  ],
+                },
+              },
+            };
           if (this.encounterId === "o") return { data: null };
           return {
             data: table === "chronicle_characters" ? { chronicle_id: "c" } : { id: "s", chronicle_id: "c" },
@@ -42,11 +61,14 @@ function mock(w) {
                   { id: "e", scene: [{ id: "s" }], name: "Nuevo", status: active ? "in_game" : "wip" },
                   { id: "o", name: "Viejo", scene: null, status: "ready" },
                 ];
-          fn({ data: rows.filter((r) => !filtered || r.status === "in_game") });
+          fn({
+            data: rows.filter((r) => (!wanted || wanted === r.id) && (!filtered || r.status === "in_game")),
+          });
         },
       };
     },
     async rpc(name, args) {
+      if (name === "rename_map_encounter") return { data: args.p_name };
       if (name === "map_scene_role") return { data: active ? "player" : null };
       if (name === "get_active_encounter_for_chronicle")
         return { data: active ? { id: "e", name: "Nuevo" } : null };
@@ -169,17 +191,41 @@ w.ABNMapEngine = {
     assert.equal(sceneId, "s");
     return {
       role: "player",
-      scene: { chronicleId: "c", status: "in_game" },
+      scene: { chronicleId: "c", status: "in_game", name: "Nuevo" },
       close() {
         closed = true;
       },
     };
   },
 };
+load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();
 await tick();
 assert(!closed);
+assert.equal(map.get("#map-scene-edit").disabled, true);
+assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
+assert.equal(map.get("#map-turns-list").children.length, 1);
+assert.equal(map.get("#map-turns-list [aria-current]").textContent, "13Selene");
+assert.equal(map.get("#map-turns-round").textContent, "Ronda 2");
+assert.equal(map.get("#map-turns").open, true);
+map.get("#map-turns").open = false;
+map.channels.get("map-turns:e").notify({
+  new: {
+    data: {
+      round: 3,
+      activeInstanceId: "v",
+      instances: [
+        { id: "v", name: "Selene", initiative: 13 },
+        { id: "j", name: "Jorge", initiative: 17 },
+      ],
+    },
+  },
+});
+assert.equal(map.get("#map-turns-list li").textContent, "17Jorge");
+assert.equal(map.get("#map-turns-round").textContent, "Ronda 3");
+assert.equal(map.get("#map-turns").open, false);
+assert.equal(map.get("#mesa-back").getAttribute("href"), "#chronicle?id=c");
 active = false;
 await map.change();
 await player.change();
@@ -189,6 +235,23 @@ assert(closed);
 assert.equal(player.get(".cd-mesa-card"), null);
 assert(map.get("#map-scene-canvas").classList.contains("hidden"));
 assert.equal(map.channels.size, 0);
+assert.equal(map.get("#map-turns").hidden, true);
+const stop = w.ABNMapScene.bindEncounter(
+  { encounterId: "e", scene: { role: "narrator", scene: { name: "Nuevo" } } },
+  noop,
+);
+map.get("#map-scene-edit").click();
+const input = map.get("#map-scene-name");
+input.value = "Sin guardar";
+input.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
+map.get("#map-scene-edit").click();
+input.value = "  Nombre nuevo  ";
+map.get("#map-scene-save").click();
+await tick();
+assert.equal(map.get("#map-scene-title").textContent, "Nombre nuevo");
+assert.equal(map.get("#map-turns-list").children.length, 3);
+stop();
 active = true;
 await sheet.change();
 assert.equal(bridge.state.connected, true);

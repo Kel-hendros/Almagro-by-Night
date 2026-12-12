@@ -15,6 +15,44 @@
     });
   }
 
+  function rename(encounterId, name) {
+    return global.supabase.rpc("rename_map_encounter", {
+      p_encounter_id: encounterId,
+      p_name: name,
+    });
+  }
+
+  // Leemos la iniciativa que ya comparte la ficha. Al reconectar recuperamos
+  // también los cambios que no llegaron por el canal.
+  function watchTurns(encounterId, render) {
+    const client = global.supabase;
+    let revision = 0;
+    let disposed = false;
+    async function refresh() {
+      const mine = ++revision;
+      const { data, error } = await client.from("encounters")
+        .select("data").eq("id", encounterId).maybeSingle();
+      if (disposed || mine !== revision) return;
+      render(data?.data, error);
+    }
+    const channel = client.channel("map-turns:" + encounterId)
+      .on("postgres_changes", {
+        schema: "public", table: "encounters", event: "UPDATE", filter: "id=eq." + encounterId,
+      }, ({ new: row }) => {
+        if (disposed) return;
+        revision++;
+        render(row.data);
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") void refresh();
+      });
+    void refresh();
+    return () => {
+      disposed = true;
+      void client.removeChannel(channel);
+    };
+  }
+
   // El aviso de la hoja y los enlaces guardados conocen el encuentro, no la escena.
   async function resolveRoute(params) {
     const encounterId = params.get("id");
@@ -72,5 +110,5 @@
     };
   }
 
-  shared.mapEncounters = { create, setStatus, resolveRoute, statusError, watch };
+  shared.mapEncounters = { create, rename, setStatus, watchTurns, resolveRoute, statusError, watch };
 })(window);
