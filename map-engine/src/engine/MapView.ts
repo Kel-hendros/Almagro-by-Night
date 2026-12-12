@@ -60,6 +60,7 @@ export interface MapViewOptions {
   navigation?: 'mouse' | 'trackpad';
   /** Si quien mira puede mover este token. Sin esto, todos. */
   canMove?(token: MapToken): boolean;
+  onDoorRequest?(doorId: string, tokenId: string): void;
   onTokenDrag?(id: string, x: number, y: number): void;
   onTokenDrop?(id: string, x: number, y: number): void;
   /** El puntero láser de quien mira, para contárselo a los demás (`showRemoteLaser` en sus pantallas). */
@@ -262,6 +263,7 @@ export class MapView {
       seesFor: (token) => !playerView() || canMove(token),
       playerView,
       onExploredTexture: (texture) => tools.memory.setTexture(texture),
+      onDoors: (ids) => tools.showPlayerDoors(ids),
       onHidden: (ids) => {
         tokens.setHidden(ids);
         hidden.changed(ids);
@@ -332,6 +334,8 @@ export class MapView {
     });
 
     const tools = new SceneTools({
+      canMove,
+      askDoor: (doorId, tokenId) => options.onDoorRequest?.(doorId, tokenId),
       mapImage: () => map.imageSize ? map : null,
       app,
       viewport,
@@ -850,6 +854,31 @@ export class MapView {
 
   setSelectMore(on: boolean): void {
     this.atlas.store.getState().setSelectMore(on);
+  }
+
+  /** El aviso sigue a la puerta con el zoom y el desplazamiento del mapa. */
+  followDoor(id: string, place: (x: number, y: number) => void): () => void {
+    let lastX = NaN, lastY = NaN;
+    const update = () => {
+      const wall = this.store.getState().walls[id];
+      if (!wall) return;
+      const { x, y } = this.viewport.toScreen((wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2);
+      if (x === lastX && y === lastY) return;
+      lastX = x;
+      lastY = y;
+      place(x, y);
+    };
+    // Centrar y encuadrar también mueven la cámara, sin emitir un gesto de desplazamiento.
+    update();
+    this.app.ticker.add(update);
+    return () => { this.app.ticker.remove(update); };
+  }
+
+  centerDoor(id: string): void {
+    const wall = this.store.getState().walls[id];
+    if (!wall) return;
+    this.viewport.moveCenter((wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2);
+    this.scheduler.requestRender();
   }
 
   /** Encuadra el mapa entero. */

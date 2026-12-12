@@ -18,6 +18,8 @@ Desde `map-engine`, `node scripts/atlas-online.mjs` prueba las colisiones, la vi
 
 Para probar la edición de ventanas, ejecutar `node scripts/window.mjs` desde `map-engine`. En el mapa, como narrador, elegir **Iluminación → Dibujar muros**. Hacer clic derecho en un muro, elegir **Colocar ventana**, mover la vista previa y confirmar con un clic. Desde una sesión de jugador se debe poder mirar a través del tramo sin cruzarlo. Con **Quitar ventana** el tramo vuelve a bloquear la visión.
 
+Para los pedidos de apertura, ejecutar `node scripts/door-requests.mjs` desde `map-engine`. Con dos sesiones en el mismo encuentro, acercar un PJ a una puerta cerrada y pulsar su ícono. Probar **Ver puerta**, rechazar, volver a pedir y aceptar. Con una traba, solo el narrador debe ver **Destrabar y abrir**. Verificar que la apertura se vea en ambas sesiones, que al alejarse se retire un pedido pendiente y que no aparezcan marcas de jugador en puertas secretas, en la oscuridad o en la niebla.
+
 ## Antes de publicar
 
 Aplicar `sql/map_grid_scale.sql` y `sql/map_grid_opacity.sql` después de `sql/map_scenes.sql`. La visibilidad inicial es del 67 %. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.

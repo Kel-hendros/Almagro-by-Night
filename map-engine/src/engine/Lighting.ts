@@ -21,6 +21,7 @@ import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '..
 import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
 import type { MapToken, SceneState, SceneStore } from './sceneStore';
+import { doorsInSight } from '../atlas/vision/doorSight';
 import { wallSegments } from './wallSegments';
 
 /** El parpadeo de las luces se mira en lo que se ve más la mitad de su tamaño hacia cada lado, como en Atlas. */
@@ -45,6 +46,8 @@ export interface LightingDeps {
   playerView(): boolean;
   /** La textura de lo explorado cambió (o dejó de haber). */
   onExploredTexture(texture: Texture | null): void;
+  /** Puertas visibles ahora. Sin iluminación dinámica se decide por proximidad y niebla. */
+  onDoors(ids: ReadonlySet<string> | null): void;
   /** Los tokens que quien mira no ve ahora: están en lo que no ve o en lo que solo recuerda. */
   onHidden(ids: ReadonlySet<string>): void;
 }
@@ -222,6 +225,7 @@ export class Lighting {
       if (this.deps.playerView()) {
         for (const token of Object.values(state.tokens)) if (token.hidden) hidden.add(token.id);
       }
+      if (this.deps.playerView()) this.deps.onDoors(state.lighting.enabled ? new Set() : null);
       this.hide(hidden);
       return;
     }
@@ -256,6 +260,7 @@ export class Lighting {
     // Sin ningún token que vea en la escena se ve todo; con alguno, quien no tiene uno propio no ve nada.
     const sight = computeSight(sources, walls, this.sightCache, sceneHasVision(tokens));
 
+    if (playerView) this.deps.onDoors(doorsInSight(wallSegments(state.walls), sight, ambient, reaches));
     this.memory.sync(bounds, state.exploredMask);
     const explored = exploredShapes(sight, ambient, reaches);
     if (explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);

@@ -1102,6 +1102,46 @@
     return new URLSearchParams(query).get("id");
   }
 
+  // El aviso queda a mano aunque la puerta esté fuera de la cámara. El aro sigue al mapa.
+  function showDoorPrompt(open, prompt) {
+    open.stopDoorPrompt?.();
+    open.stopDoorPrompt = null;
+    if (!prompt || current !== open) return;
+    const { element, icon, drawIcons } = ns.atlasControls;
+    const canvas = el("map-scene-canvas");
+    const card = element("section", "map-door-ask");
+    card.setAttribute("aria-label", "Pedido de apertura");
+    const mark = element("span", "map-door-mark");
+    mark.setAttribute("aria-hidden", "true");
+    const description = element("p");
+    description.setAttribute("role", "status");
+    description.append(element("strong", "", prompt.name || "Un personaje"), " quiere abrir esta puerta.");
+    const actions = element("div", "map-door-actions");
+    const button = (label, variant, action) => {
+      const node = element("button", "btn " + variant, label);
+      node.type = "button";
+      node.addEventListener("click", action);
+      actions.append(node);
+      return node;
+    };
+    const locate = button("Ver puerta", "btn--ghost", () => open.view.centerDoor(prompt.doorId));
+    locate.prepend(icon("locate-fixed"));
+    button("Rechazar", "btn--ghost", () => prompt.answer(false));
+    button(prompt.locked ? "Destrabar y abrir" : "Abrir", "btn--primary", () => prompt.answer(true));
+    card.append(description, actions);
+    canvas.append(mark, card);
+    drawIcons();
+    const stop = open.view.followDoor(prompt.doorId, (x, y) => {
+      mark.style.left = x + "px";
+      mark.style.top = y + "px";
+    });
+    open.stopDoorPrompt = () => {
+      stop();
+      card.remove();
+      mark.remove();
+    };
+  }
+
   async function closeCurrent() {
     closeAlignment();
     closeContextMenu();
@@ -1112,6 +1152,7 @@
     const open = current;
     current = null;
     if (!open) return;
+    open.stopDoorPrompt?.();
     open.stopWatching?.();
     open.stopEncounter?.();
     el("mesa-panel")?.hidePopover?.();
@@ -1144,6 +1185,7 @@
     opening.view = await engine.MapView.create({
       container: canvas,
       canMove: (token) => !!opening.scene && opening.scene.canMove(token),
+      onDoorRequest: (doorId, tokenId) => opening.scene?.requestDoor(doorId, tokenId),
       onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
       onLaser: (state) => opening.scene?.sendLaser(state),
       fogPictureUrl,
@@ -1175,6 +1217,8 @@
           console.warn("map-scene:", message, error);
           setMessage(message, true);
         },
+        onDoorPrompt: (prompt) => showDoorPrompt(opening, prompt),
+        onDoorNotice: (message) => { if (current === opening) setMessage(message); },
         onSceneChange: (scene) => {
           if (current !== opening) return;
           el("map-scene-status").value = scene.status;

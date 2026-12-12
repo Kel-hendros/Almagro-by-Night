@@ -10,6 +10,7 @@ import { showDoorMenu, showLightMenu, showWallMenu, wallMenuAt, type LightingMen
 import { watchClick } from '../atlas/pixi/utils/clickRelease';
 import { isCtrlClick, isSecondaryPress } from '../atlas/pixi/utils/pointerButtons';
 import { DoorIcons } from '../atlas/pixi/lighting/DoorIcons';
+import { doorTargets } from './doorRequests';
 import { drawWindowIcons } from './windowIcons';
 import { ExploredBrush } from '../atlas/pixi/lighting/ExploredBrush';
 import { followLightingTool } from '../atlas/pixi/lighting/followLightingTool';
@@ -76,6 +77,8 @@ export interface SceneToolsDeps {
   atlas: AtlasStore;
   /** Si quien mira puede editar la escena. */
   canEdit(): boolean;
+  canMove(token: MapToken): boolean;
+  askDoor(doorId: string, tokenId: string): void;
   /** Los tokens se pueden tomar con el puntero (solo con la herramienta de mover). */
   setTokensInteractive(on: boolean): void;
   /** El tamaño del mapa. */
@@ -146,6 +149,9 @@ export class SceneTools {
   private readonly rangeRings: LightRangeRings;
   private readonly lights: LightInteraction;
   private readonly doors: DoorIcons;
+  private nearby = new Map<string, string>();
+  private doorIds = new Set<string>();
+  private stopDoorClick: (() => void) | undefined;
   /** El modo salas: el editor de Atlas. Su roca oscurecida va dentro del mapa, debajo de las paredes. */
   readonly rooms: RoomEditor;
   /** La niebla del mapa y su herramienta: el director de Atlas, tal cual. Escucha el puntero y sus teclas él mismo. */
@@ -178,7 +184,7 @@ export class SceneTools {
     this.lightMarkers = new LightMarkers(viewport, store);
     this.rangeRings = new LightRangeRings(viewport, store, atlas.measurement);
     this.editor = new WallEditor(viewport, store, this.events, (lightIds) => this.lightMarkers.setSelected(lightIds), atlas.lightPresets);
-    this.doors = new DoorIcons(store, deps.app.canvas);
+    this.doors = new DoorIcons(store, deps.app.canvas, () => this.doorIds);
     // Las ventanas comparten la capa del narrador y su visibilidad. El clic queda en el muro.
     const windows = this.doors.view.addChild(new Graphics({ label: 'window-icons', eventMode: 'none' }));
     drawWindowIcons(windows, store.getState());
@@ -240,6 +246,7 @@ export class SceneTools {
     });
     stage.eventMode = 'static';
     stage.hitArea = deps.app.screen;
+    stage.on('pointerdowncapture', this.onDoorPress);
     stage.on('pointerdown', this.onDown);
     stage.on('pointermove', this.onMove);
     stage.on('pointerup', this.onUp);
@@ -389,6 +396,8 @@ export class SceneTools {
 
   destroy(): void {
     const { stage } = this.deps.app;
+    this.stopDoorClick?.();
+    stage.off('pointerdowncapture', this.onDoorPress);
     stage.off('pointerdown', this.onDown);
     stage.off('pointermove', this.onMove);
     stage.off('pointerup', this.onUp);
@@ -433,7 +442,7 @@ export class SceneTools {
     this.rooms.view.visible = narrator && tool && this.rooms.active;
     this.zones.view.visible = narrator && tool && this.zones.active;
     this.doors.view.visible = narrator && (tool || lighting.enabled);
-    this.doors.playerView.visible = false;
+    this.doors.playerView.visible = !narrator && !this.deps.canEdit();
     this.lightMarkers.setSuppressed(!narrator);
     this.rangeRings.setSuppressed(!narrator);
     if (!narrator) this.lights.cancel();
@@ -448,6 +457,30 @@ export class SceneTools {
     const point = this.deps.viewport.toWorld(event.global);
     return { x: point.x, y: point.y };
   }
+
+  /** Solo las puertas comunes que un PJ propio ve ahora y tiene a mano. */
+  showPlayerDoors(seen: ReadonlySet<string> | null): void {
+    if (this.deps.canEdit()) return;
+    const fog = this.fog.getCommittedCoverage();
+    this.nearby = doorTargets(this.deps.store.getState(), this.deps.canMove, seen, (p) => !!fog?.covers(p));
+    if (this.doorIds.size === this.nearby.size && [...this.nearby.keys()].every((id) => this.doorIds.has(id))) return;
+    this.doorIds = new Set(this.nearby.keys());
+    this.doors.refreshPlayers();
+  }
+
+  // La marca se dibuja por encima del PJ, incluso cuando quedó pegado a la puerta.
+  private readonly onDoorPress = (event: FederatedPointerEvent): void => {
+    if (event.button !== 0 || this.current !== 'move' || !this.doors.playerView.visible) return;
+    const point = this.world(event);
+    const id = this.doors.hitTest(point.x, point.y);
+    if (!id || !this.nearby.has(id)) return;
+    event.stopPropagation();
+    this.stopDoorClick?.();
+    this.stopDoorClick = watchClick(this.deps.viewport, event, () => {
+      const token = this.nearby.get(id);
+      if (token && this.doors.playerView.visible) this.deps.askDoor(id, token);
+    });
+  };
 
   /** Un clic sobre el ícono de una puerta la abre o la cierra. */
   private doorClick(point: Point): boolean {
@@ -647,6 +680,13 @@ export class SceneTools {
   };
 
   private readonly onMove = (event: FederatedPointerEvent): void => {
+    if (this.current === 'move' && this.doors.playerView.visible) {
+      const p = this.world(event);
+      const style = this.deps.app.canvas.style;
+      if (this.doors.hitTest(p.x, p.y)) style.cursor = 'pointer';
+      else if (style.cursor === 'pointer') style.cursor = '';
+      return;
+    }
     if (this.current === 'measure' || this.current === 'fog' || this.current === 'laser' || !this.deps.canEdit()) return;
     const point = this.world(event);
     if (this.current === 'memory') {

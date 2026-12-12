@@ -4,6 +4,7 @@ import { runUntracked } from '../atlas/stores/history';
 import { readSceneLighting } from '../atlas/lighting/sceneLightingOptions';
 import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeather';
 import { readRemoteLaser, type LaserState } from './Laser';
+import { doorRequests, type DoorPrompt } from './doorRequests';
 import type { MapView } from './MapView';
 import { fogLookForFile, readFogLook, type FogLook } from '../atlas/fog/fogLook';
 import { DEFAULT_GRID_ALPHA } from './sceneStore';
@@ -78,6 +79,8 @@ export interface OpenSceneOptions {
   onSceneChange?(scene: SceneInfo): void;
   /** La escena dejó de estar disponible para quien mira (el narrador la sacó de juego o la borró). */
   onClosed?(): void;
+  onDoorPrompt?(prompt: DoorPrompt | null): void;
+  onDoorNotice?(message: string): void;
 }
 
 export interface OpenScene {
@@ -87,6 +90,8 @@ export interface OpenScene {
   canMove(token: MapToken): boolean;
   /** Contar a los demás cómo está el puntero láser de quien mira. */
   sendLaser(state: LaserState): void;
+  /** Pide al narrador abrir la puerta, sin modificar la escena desde el jugador. */
+  requestDoor(doorId: string, tokenId: string): void;
   /** Avisar a los demás que el token `id` se arrastra por `x`, `y`. */
   sendDrag(id: string, x: number, y: number): void;
   /** Guardar que el token `id` quedó en `x`, `y`. */
@@ -777,6 +782,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     view.setFogLook(readFogLook(row.fog_look));
     if (echo && lightingEchoes > 0) lightingEchoes -= 1;
     else applyLighting(row);
+    doors.refresh();
     options.onSceneChange?.(scene);
   };
   /** Vuelve a leer la escena y lo que tiene: tras reconectar, o cuando el narrador avisa un cambio de estado. */
@@ -932,7 +938,17 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     void channel.send({ type: 'broadcast', event, payload });
   };
 
+  const mine = (token: MapToken) => !!token.characterSheetId && mySheets.has(token.characterSheetId);
+  const doors = doorRequests({
+    store, send, mine, narrator: role === 'narrator',
+    inGame: () => scene.status === 'in_game',
+    show: (prompt) => options.onDoorPrompt?.(prompt),
+    notice: (message) => options.onDoorNotice?.(message),
+  });
+
   channel
+    .on('broadcast', { event: 'door-request' }, ({ payload }) => doors.receive(payload))
+    .on('broadcast', { event: 'door-dismiss' }, ({ payload }) => doors.dismiss(payload))
     .on('broadcast', { event: 'drag' }, ({ payload }) => {
       const { id, x, y } = payload as { id: string; x: number; y: number };
       view.showRemoteDrag(id, x, y);
@@ -1068,7 +1084,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   return {
     role,
     get scene() { return scene; },
-    canMove: (token) => role === 'narrator' || (!!token.characterSheetId && mySheets.has(token.characterSheetId)),
+    canMove: (token) => role === 'narrator' || mine(token),
+    requestDoor: doors.request,
     sendLaser(state) {
       send('laser', { who: laserId, ...state });
     },
@@ -1164,6 +1181,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       if (patch.status !== undefined) send('scene-status', { status: patch.status });
     },
     async close() {
+      doors.close();
       // Lo último que se editó puede estar esperando su tanda.
       if (role === 'narrator') view.flushExplored();
       stopSaving?.();

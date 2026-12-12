@@ -854,6 +854,59 @@ button.map-scene__menu-row:disabled {
     display: none;
 }
 
+.map-door-ask {
+    position: absolute;
+    z-index: 5;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 24px);
+    box-sizing: border-box;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    font: 0.925rem/1.4 var(--app-font-body);
+    box-shadow: var(--shadow-popover);
+}
+.map-door-ask p {
+    margin: 0 2px 12px;
+    max-width: 25rem;
+    overflow-wrap: anywhere;
+}
+.map-door-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.map-door-actions .btn {
+    height: 34px;
+    padding: 0 10px;
+}
+.map-door-actions .btn:first-child {
+    margin-right: auto;
+    color: var(--color-text-secondary);
+}
+.map-door-actions svg {
+    width: 16px;
+    height: 16px;
+}
+.map-door-mark {
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 3px solid var(--color-accent);
+    box-shadow: 0 0 0 2px var(--color-text-on-accent), inset 0 0 0 2px var(--color-text-on-accent), var(--shadow-popover);
+}
+
 #mesa-panel {
     position: fixed;
     inset: auto 15px calc(80px + env(safe-area-inset-bottom)) auto;
