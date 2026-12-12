@@ -3,8 +3,8 @@
 
 <div class="map-scene">
     <header class="mesa-head">
-        <a id="mesa-back" class="btn btn--ghost btn--sm" href="#chronicle" title="Volver a la crónica">
-            <i data-lucide="arrow-left"></i>Crónica
+        <a id="mesa-back" class="btn btn--ghost" href="#chronicle" aria-label="Volver a la crónica" title="Volver a la crónica">
+            <i data-lucide="arrow-left"></i><span>Crónica</span>
         </a>
         <h1 class="mesa-name">
             <button id="map-scene-edit" type="button" disabled>
@@ -12,11 +12,11 @@
             </button>
         </h1>
         <form id="map-scene-rename" hidden>
-            <input id="map-scene-name" aria-label="Nombre del encuentro" required autocomplete="off">
-            <button class="btn-icon" type="submit" id="map-scene-save" title="Guardar" aria-label="Guardar nombre">
+            <input id="map-scene-name" class="app-input" aria-label="Nombre del encuentro" required autocomplete="off">
+            <button class="btn-icon btn-icon--md" type="submit" id="map-scene-save" title="Guardar" aria-label="Guardar nombre">
                 <i data-lucide="check"></i>
             </button>
-            <button class="btn-icon" type="button" id="map-scene-cancel" title="Cancelar" aria-label="Cancelar edición">
+            <button class="btn-icon btn-icon--md btn-icon--plain" type="button" id="map-scene-cancel" title="Cancelar" aria-label="Cancelar edición">
                 <i data-lucide="x"></i>
             </button>
         </form>
