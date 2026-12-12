@@ -125,6 +125,7 @@ function setActiveSidebarItem(baseHash) {
     "active-session": "menu-chronicles",
     "document-archive": "menu-chronicles",
     "revelations-archive": "menu-chronicles",
+    entity: "menu-chronicles",
     "character-sheets": "menu-chars",
     "active-character-sheet": "menu-chars",
     games: "menu-games",
@@ -400,6 +401,7 @@ const routes = {
   "active-session": "fragments/active-session.html",
   "document-archive": "fragments/document-archive.html",
   "revelations-archive": "fragments/revelations-archive.html",
+  entity: "fragments/entity.html",
   "oauth-consent": "fragments/oauth-consent.html",
   "temporal-codex": "fragments/temporal-codex.html",
   "map-scene": "fragments/map-scene.html",
@@ -519,6 +521,7 @@ async function loadRoute(force = false) {
       baseHash === "active-session" ||
       baseHash === "document-archive" ||
       baseHash === "revelations-archive" ||
+      baseHash === "entity" ||
       baseHash === "settings" ||
       baseHash === "active-character-sheet" ||
       baseHash === "oauth-consent" ||
