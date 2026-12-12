@@ -334,8 +334,17 @@ assert.equal(player.get(".cd-mesa-card"), null);
 assert(map.get("#map-scene-canvas").classList.contains("hidden"));
 assert.equal(map.channels.size, 0);
 assert.equal(map.get("#map-turns").hidden, true);
+let tokens = {
+  h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype" }, hidden: true, color: 0x65c9f2 },
+  v: { id: "v", name: "Selene", imageUrl: "selene.png", color: 0x000000 },
+};
+let syncTokens;
+const roster = {
+  getState: () => ({ tokens }),
+  subscribe: (callback) => { syncTokens = callback; },
+};
 const stop = w.ABNMapScene.bindEncounter(
-  { encounterId: "e", scene: { role: "narrator", scene: { name: "Nuevo" } } },
+  { encounterId: "e", view: { store: roster }, scene: { role: "narrator", scene: { name: "Nuevo" } } },
   noop,
 );
 map.get("#map-scene-edit").click();
@@ -351,6 +360,25 @@ assert.equal(map.get("#map-scene-title").textContent, "Nombre nuevo");
 assert.equal(map.get("#map-turns-list").children.length, 3);
 assert(!map.get("#map-turns-controls").hidden);
 assert.equal(map.get("#map-turns-list").querySelectorAll("input").length, 2);
+const avatar = (id) => map.get(`#map-turns-list [data-id="${id}"] .turn-avatar`);
+assert.equal(avatar("h").dataset.initial, "GN");
+assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#65c9f2");
+assert.equal(avatar("v").style.getPropertyValue("--token-color"), "#000000");
+assert(avatar("v").querySelector("img"));
+assert(!avatar("v").querySelector(".turn-hidden"));
+for (const id of ["h","x"]) assert(avatar(id).querySelector('.turn-hidden [data-atlas-icon="eye-off"]'));
+const before = tokens;
+tokens = { ...tokens, h: { ...tokens.h, color: 0x00ccff } };
+syncTokens({ tokens }, { tokens: before });
+assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#00ccff");
+assert.equal(avatar("x").style.getPropertyValue("--token-color"), "#00ccff");
+const visibleTokens = { ...tokens, h: { ...tokens.h, hidden: false } };
+map.channels.get("map-turns:e").notify({ new: { data: { instances: [{ id: "h", name: "Guardia Norte", visible: true }] } } });
+const hiddenTokens = tokens;
+tokens = visibleTokens;
+syncTokens({ tokens }, { tokens: hiddenTokens });
+assert(!avatar("h").querySelector(".turn-hidden"));
+assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#00ccff");
 stop();
 active = true;
 await sheet.change();

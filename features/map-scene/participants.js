@@ -57,11 +57,12 @@
       onChange();
     }
     function update() {
-      const tokens = Object.values(getTokens()).filter((t) => t.characterSheetId || ["npc", "archetype"].includes(t.resource?.kind));
+      const tokens = Object.values(getTokens()).filter((t) => !["decor", "object"].includes(t.resource?.kind));
       if (previous.size === tokens.length && tokens.every((t) => {
         const p = previous.get(t.id);
         return p && p.characterSheetId === t.characterSheetId && p.hidden === t.hidden && p.resource === t.resource &&
-          p.imageUrl === t.imageUrl && p.speeds === t.speeds && p.speed === t.speed && p.speedKind === t.speedKind;
+          p.name === t.name && p.color === t.color && p.imageUrl === t.imageUrl &&
+          p.speeds === t.speeds && p.speed === t.speed && p.speedKind === t.speedKind;
       })) return;
       previous = new Map(tokens.map((t) => [t.id, t]));
       const permitted = tokens.filter(allowed);

@@ -190,13 +190,26 @@
       const show = item.canRead && !item.isExtraAction;
       const body = element(show ? "button" : "div", "turn-person");
       const avatar = element("span", "turn-avatar");
-      avatar.dataset.initial = item.name.slice(0, 1).toUpperCase();
-      if (item.token?.imageUrl) {
+      const token = item.token;
+      const label = token?.name || item.name;
+      avatar.dataset.initial = label.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+      if (Number.isInteger(token?.color)) {
+        avatar.style.setProperty("--token-color", "#" + token.color.toString(16).padStart(6, "0"));
+      }
+      if (token?.imageUrl) {
         const img = element("img", "");
         img.alt = "";
         img.onerror = () => img.remove();
-        img.src = item.token.imageUrl;
+        img.src = token.imageUrl;
         avatar.append(img);
+      }
+      if (item.concealed) {
+        const badge = element("span", "turn-hidden");
+        badge.setAttribute("role", "img");
+        badge.setAttribute("aria-label", "Oculto para los jugadores");
+        badge.title = "Oculto para los jugadores";
+        badge.append(ns.atlasControls.icon("eye-off"));
+        avatar.append(badge);
       }
       const info = element("span", "turn-info");
       info.append(element("span", "turn-name", item.name));
@@ -204,7 +217,6 @@
       if (item.isExtraAction) tags.push("Acción adicional");
       else if (item.isPC) tags.push(!narrator && item.canRead ? "Tu personaje" : "PJ");
       else if (item.token) tags.push("PNJ");
-      if (item.concealed) tags.push("Oculto");
       if (item.profile?.down) tags.push("Fuera de acción");
       const meta = element("span", "turn-meta", tags.join(" · "));
       if (item.profile && !item.isExtraAction && !item.profile.down) {
@@ -266,6 +278,7 @@
       }
       if (list.contains(focus)) focus.onblur = null;
       list.replaceChildren(...content);
+      global.ABNMapEngine?.drawAtlasIcons?.(list);
       if (editing) {
         const updated = content[rows.indexOf(editing)].querySelector("input");
         updated?.focus({ preventScroll: true });
