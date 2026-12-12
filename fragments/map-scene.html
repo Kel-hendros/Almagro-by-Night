@@ -36,21 +36,46 @@
         <div id="mesa-panel-body"></div>
     </aside>
 
-    <div id="map-scene-align" class="map-scene__toolbar hidden" role="group" aria-label="Alinear cuadrícula">
-        <div class="map-scene__group">
-            <button id="map-scene-align-find" type="button" class="btn btn--ghost" aria-pressed="false">Buscar grilla</button>
-            <button id="map-scene-align-measure" type="button" class="btn btn--ghost" aria-pressed="false">Medir a mano</button>
-            <button id="map-scene-align-reference" type="button" class="btn btn--ghost" aria-pressed="false">Trazar referencia</button>
+    <section id="map-scene-align" class="map-scene__toolbar hidden" aria-labelledby="map-scene-align-title">
+        <div class="grid-align-head">
+            <h2 id="map-scene-align-title"><span>Alinear </span>cuadrícula</h2>
+            <div class="app-tabs app-tabs--underline grid-align-methods" role="group" aria-label="Método de alineación">
+                <button id="map-scene-align-find" class="app-tab" type="button" aria-pressed="false" title="Buscar la grilla de la imagen">
+                    <i data-lucide="scan-line"></i>Automática
+                </button>
+                <button id="map-scene-align-measure" class="app-tab" type="button" aria-pressed="false" title="Medir las esquinas de una casilla">
+                    <i data-lucide="mouse-pointer-click"></i>Manual
+                </button>
+                <button id="map-scene-align-reference" class="app-tab" type="button" aria-pressed="false" title="Trazar una línea de distancia conocida">
+                    <i data-lucide="ruler"></i>Referencia
+                </button>
+            </div>
+            <div class="btn-row grid-align-actions">
+                <button id="map-scene-align-cancel" type="button" class="btn btn--ghost">Cancelar</button>
+                <button id="map-scene-align-apply" type="button" class="btn btn--primary" disabled>
+                    <i data-lucide="check"></i>Aplicar
+                </button>
+            </div>
+        </div>
+        <div class="grid-align-guide">
+            <div class="grid-align-instruction" role="status" aria-atomic="true">
+                <span class="grid-align-symbol" aria-hidden="true">
+                    <i data-lucide="info"></i><i data-lucide="crosshair"></i>
+                    <i data-lucide="loader"></i><i data-lucide="check-circle"></i>
+                    <i data-lucide="alert-circle"></i>
+                </span>
+                <span id="map-scene-hint"></span>
+            </div>
             <label id="map-scene-reference" hidden>
-                Distancia (m)
-                <input id="map-scene-reference-meters" class="app-input" type="text" inputmode="decimal" autocomplete="off" value="1">
+                Distancia real
+                <span class="grid-align-distance">
+                    <input id="map-scene-reference-meters" class="app-input" type="text" inputmode="decimal"
+                           aria-label="Distancia en metros" autocomplete="off" value="1">
+                    <span aria-hidden="true">m</span>
+                </span>
             </label>
         </div>
-        <div class="map-scene__group">
-            <button id="map-scene-align-apply" type="button" class="btn btn--primary" disabled>Aplicar</button>
-            <button id="map-scene-align-cancel" type="button" class="btn btn--ghost">Cancelar</button>
-        </div>
-    </div>
+    </section>
 
     <div id="map-scene-empty" class="map-scene__empty hidden"></div>
     <div id="map-scene-canvas" class="map-scene__canvas">
@@ -63,7 +88,6 @@
             <p id="map-turns-empty">Cargando iniciativa…</p>
             <ol id="map-turns-list" aria-live="polite"></ol>
         </details>
-        <span id="map-scene-hint" class="map-scene__hint" aria-live="polite"></span>
         <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
              la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
         <div id="map-scene-toolbar" class="map-scene__chrome atlas-vtt-plugin hidden">

@@ -71,6 +71,7 @@ export interface GridAlignmentState {
   busy: boolean;
   /** Hay una grilla a la vista para aplicar. */
   canApply: boolean;
+  invalid: boolean;
   /** Qué hacer ahora, o qué está pasando. */
   hint: string;
 }
@@ -98,6 +99,7 @@ export class GridAlignment {
   private detecting = false;
   private status = '';
   private notice = '';
+  private invalid = false;
   private found: AlignmentResult | null = null;
   private asked: AbortController | null = null;
   /** Los píxeles del mapa, leídos una vez: el motor guarda lo que leyó de ellos. */
@@ -221,7 +223,8 @@ export class GridAlignment {
     this.restoreGrid();
     this.clear();
     this.way = 'reference';
-    this.reference = new GridReference(this.canvas, this.controller, this.deps.sceneGrid, (result, hint) => {
+    this.reference = new GridReference(this.canvas, this.controller, this.deps.sceneGrid, (result, hint, invalid = false) => {
+      this.invalid = invalid;
       this.found = result;
       this.status = hint;
       if (result) this.controller.showPreview(result);
@@ -299,6 +302,7 @@ export class GridAlignment {
     this.controller.cancelScan();
     this.detecting = false;
     this.status = '';
+    this.invalid = false;
     this.notice = '';
     this.found = null;
     this.step = 0;
@@ -411,10 +415,10 @@ export class GridAlignment {
 
   private hint(): string {
     if (this.detecting || this.way === 'reference') return this.status;
-    if (this.result) return 'Así queda la grilla. Si coincide con el mapa, aplicala; si no, buscá o medí de nuevo.';
-    if (this.way !== 'measure') return 'Si la imagen ya tiene grilla, buscala o medila a mano. Si no, trazá una referencia.';
+    if (this.result) return 'Revisá cómo encaja la grilla en la imagen antes de aplicarla.';
+    if (this.way !== 'measure') return 'Elegí un método. Para mapas sin grilla, usá Referencia.';
     const hex = isHexGridType(this.gridType);
-    if (this.step % 2 === 1) return hex ? 'Ahora, clic en la esquina opuesta del mismo hexágono.' : 'Ahora, clic en la esquina de al lado, sobre la misma línea.';
+    if (this.step % 2 === 1) return hex ? 'Marcá la esquina opuesta del mismo hexágono.' : 'Marcá la siguiente esquina sobre la misma línea.';
     if (this.measurements.length > 0 && !this.fitPending) {
       return `${this.notice}Medí otra celda en la parte iluminada (${this.measurements.length} de ${TOTAL_PAIRS}).`;
     }
@@ -423,6 +427,6 @@ export class GridAlignment {
 
   private emit(): void {
     if (this.ended) return;
-    this.deps.onChange({ way: this.way, busy: this.busy, canApply: this.result !== null && !this.busy, hint: this.hint() });
+    this.deps.onChange({ way: this.way, busy: this.busy, invalid: this.invalid, canApply: this.result !== null && !this.busy, hint: this.hint() });
   }
 }

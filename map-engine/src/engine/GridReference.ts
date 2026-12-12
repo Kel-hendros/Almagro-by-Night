@@ -24,7 +24,7 @@ export class GridReference {
     private readonly canvas: HTMLCanvasElement,
     private readonly controller: GridAlignmentController,
     private readonly sceneGrid: () => SceneGrid,
-    private readonly preview: (result: AlignmentResult | null, hint: string) => void,
+    private readonly preview: (result: AlignmentResult | null, hint: string, invalid?: boolean) => void,
   ) {
     const options = { capture: true, signal: this.events.signal };
     window.addEventListener('pointerdown', this.down, options);
@@ -113,22 +113,22 @@ export class GridReference {
   private refresh(): void {
     const grid = this.sceneGrid();
     if (!Number.isFinite(this.meters) || this.meters <= 0) {
-      this.preview(null, 'Ingresá la distancia real de la línea en metros.');
+      this.preview(null, 'Ingresá la distancia real de la línea en metros.', true);
       return;
     }
     const length = number.format(this.meters) + ' m';
     if (!this.start || !this.end) {
       this.preview(null, this.start ? 'Marcá el otro extremo de la línea de ' + length + '.'
-        : 'Trazá una línea de ' + length + ' sobre la imagen. Arrastrá o hacé clic en los dos extremos.');
+        : 'Marcá ' + length + ' en la imagen con un arrastre o dos clics.');
       return;
     }
     const cellSize = referenceSize({ a: this.start, b: this.end }, this.meters, grid.metersPerCell);
     if (cellSize === null) {
-      this.preview(null, 'La casilla debe medir entre 10 y 500 px. Revisá la distancia o trazá otra línea.');
+      this.preview(null, 'La casilla debe medir entre 10 y 500 px. Revisá la distancia o trazá otra línea.', true);
       return;
     }
     const { type: gridType, offsetX, offsetY } = grid;
     this.preview({ gridType, cellSize, offsetX, offsetY },
-      `${number.format(cellSize)} px por casilla de ${number.format(grid.metersPerCell)} m. Aplicá la grilla o trazá otra línea.`);
+      `${number.format(cellSize)} px por casilla de ${number.format(grid.metersPerCell)} m. Podés volver a trazar.`);
   }
 }

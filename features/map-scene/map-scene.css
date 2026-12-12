@@ -14,13 +14,6 @@ body {
     background: var(--color-bg-base);
 }
 
-.map-scene__group {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-}
-
 .map-scene__canvas {
     position: relative;
     flex: 1;
@@ -38,75 +31,222 @@ body {
     text-align: center;
 }
 
+/* La guía y las acciones quedan fuera del lienzo durante la calibración. */
 .map-scene__toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
-    padding: 6px 12px;
+    container-type: inline-size;
+    flex: none;
     background: var(--color-bg-surface);
     border-bottom: 1px solid var(--color-border-subtle);
 }
 
-#map-scene-align .map-scene__group:last-child {
-    margin-left: auto;
+.grid-align-head,
+.grid-align-guide,
+.grid-align-instruction,
+#map-scene-reference:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
 }
 
-#map-scene-align .btn {
-    height: 2.125rem;
+.grid-align-head,
+.grid-align-guide {
+    padding: 0 1rem;
+    justify-content: space-between;
+}
+
+#map-scene-align-title {
+    font: 500 1.125rem/1.2 var(--app-font-heading);
+    margin-right: 0.5rem;
+}
+
+.grid-align-methods {
+    border: 0;
+    align-self: stretch;
+}
+
+.grid-align-methods .app-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.65rem 0.875rem;
+    font-size-adjust: inherit;
+    color: var(--color-text-secondary);
+}
+
+.grid-align-methods .app-tab:hover,
+.grid-align-methods .app-tab.active {
+    color: var(--color-text-primary);
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+.grid-align-methods .app-tab.active .lucide {
+    color: var(--color-accent);
+}
+
+.grid-align-methods .app-tab:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.map-scene__toolbar .lucide {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+}
+
+.grid-align-actions {
+    margin-left: auto;
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+}
+
+.grid-align-actions .btn {
+    height: 2rem;
+    min-height: 2rem;
     padding-inline: 0.75rem;
     font-size-adjust: inherit;
+}
+
+#map-scene-align-cancel {
+    border-color: transparent;
+}
+
+#map-scene-align-cancel:hover {
+    color: var(--color-text-primary);
+    background: var(--color-bg-base);
 }
 
 #map-scene-align-apply {
     color: var(--color-bg-surface);
     background: var(--color-text-primary);
-    border-color: var(--color-text-primary);
+    border-color: transparent;
 }
 
-#map-scene-align .btn[aria-pressed="true"] {
-    color: var(--color-text-primary);
-    border-color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+#map-scene-align-apply:disabled {
+    opacity: 1;
+    background: var(--color-bg-base);
+    border-color: var(--color-border-subtle);
+    color: var(--color-text-muted);
 }
 
-#map-scene-reference:not([hidden]) {
+.map-scene__toolbar :is(button, input):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+}
+
+.grid-align-guide {
+    border-top: 1px solid var(--color-border-subtle);
+    background: var(--color-bg-base);
+    font-size: 0.875rem;
+    line-height: 1.3;
+    min-height: 2.625rem;
+    padding-block: 0.3125rem;
+}
+
+.grid-align-symbol {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.625rem;
+    height: 1.625rem;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    border-radius: 0.5rem;
+    color: var(--color-accent);
+}
+
+.grid-align-symbol .lucide {
+    display: none;
+}
+
+.map-scene__toolbar[data-phase="intro"] .lucide-info,
+.map-scene__toolbar[data-phase="mark"] .lucide-crosshair,
+.map-scene__toolbar[data-phase="busy"] .lucide-loader,
+.map-scene__toolbar[data-phase="preview"] .lucide-check-circle,
+.map-scene__toolbar[data-phase="error"] .lucide-alert-circle {
+    display: block;
+}
+
+.map-scene__toolbar[data-phase="preview"] .grid-align-symbol {
+    color: var(--color-success);
+}
+
+.map-scene__toolbar[data-phase="error"] .grid-align-symbol {
+    color: var(--color-danger);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .map-scene__toolbar[data-phase="busy"] .lucide-loader {
+        animation: grid-align-spin 1s linear infinite;
+    }
+}
+
+@keyframes grid-align-spin {
+    to { transform: rotate(1turn); }
+}
+
+#map-scene-reference {
+    flex: none;
+    color: var(--color-text-secondary);
+}
+
+.grid-align-distance {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 0.875rem;
 }
 
-#map-scene-reference-meters {
-    width: 4.5rem;
-    height: 2.125rem;
-    padding: 0 0.5rem;
-    margin: 0;
-    background: var(--color-bg-base);
-    border: 1px solid var(--color-border-strong);
-}
-
-/* Encima del mapa, para que cambiar de herramienta no mueva el lienzo. Arriba: abajo va la barra. */
-.map-scene__hint {
+.grid-align-distance span {
     position: absolute;
-    left: 12px;
-    right: 12px;
-    top: 12px;
-    z-index: 1;
-    width: fit-content;
-    max-width: calc(100% - 24px);
-    padding: 4px 10px;
-    color: var(--color-text-primary);
-    background: var(--color-bg-surface);
-    border: 1px solid var(--color-border-subtle);
-    border-radius: 6px;
-    font-size: 0.85rem;
-    font-size-adjust: var(--app-font-size-adjust);
+    right: 0.625rem;
     pointer-events: none;
 }
 
-.map-scene__hint:empty {
-    display: none;
+#map-scene-reference-meters {
+    width: 5rem;
+    height: 1.875rem;
+    padding: 0 1.75rem 0 0.625rem;
+    margin: 0;
+    font-size: inherit;
+    font-size-adjust: inherit;
+    font-weight: 600;
+    background: var(--color-bg-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0.5rem;
+}
+
+#map-scene-reference-meters[aria-invalid="true"] {
+    border-color: var(--color-danger);
+}
+
+@container (max-width: 56rem) {
+    #map-scene-align-title { display: none; }
+    .grid-align-head { padding-left: 0; }
+    .grid-align-methods .app-tab { padding-inline: 0.75rem; }
+}
+
+@container (max-width: 41rem) {
+    .grid-align-head { flex-wrap: wrap; padding: 0.5rem 0.75rem 0; gap: 0.25rem; }
+    #map-scene-align-title { display: block; font-size: 1rem; margin: 0; }
+    .grid-align-methods { order: 1; width: 100%; }
+    .grid-align-methods .app-tab { flex: 1; padding: 0.625rem 0.25rem; gap: 0.25rem; }
+    .grid-align-guide { padding-inline: 0.75rem; }
+    .grid-align-actions .btn { padding-inline: 0.5rem; }
+}
+
+@container (max-width: 31rem) {
+    .grid-align-guide { flex-wrap: wrap; gap: 0.375rem; }
+    #map-scene-reference { margin-left: 2.25rem; }
+    .grid-align-actions .btn { font-size: 0.8125rem; }
+    .grid-align-methods .lucide { display: none; }
+    .grid-align-methods .app-tab { font-size: 0.8125rem; }
+}
+
+@container (max-width: 24rem) {
+    #map-scene-align-title span { display: none; }
+    #map-scene-align-title { text-transform: capitalize; }
+    .grid-align-actions .lucide { display: none; }
+    .grid-align-head, .grid-align-guide { padding-inline: 0.5rem; }
 }
 
 /* Una función que la barra muestra pero el mapa todavía no hace. */
@@ -710,8 +850,7 @@ button.map-scene__menu-row:disabled {
     border-color: var(--color-danger);
 }
 
-#map-scene-message:empty,
-#map-scene-align.hidden ~ .map-scene__canvas #map-scene-hint {
+#map-scene-message:empty {
     display: none;
 }
 

@@ -64,6 +64,9 @@
   let current = null;
   /** La alineación de grilla abierta, si hay. */
   let alignment = null;
+  let toolHint = "";
+  let alignmentState = null;
+  let savingAlignment = false;
   /** Cada init pisa al anterior: lo que llega tarde de uno viejo se descarta. */
   let generation = 0;
 
@@ -409,7 +412,7 @@
     else if (tool === "draw") hint = { line: TOOL_HINTS.drawLine, text: TOOL_HINTS.drawText, stamp: TOOL_HINTS.drawStamp, cells: TOOL_HINTS.drawCells, eraser: TOOL_HINTS.drawEraser }[picked.drawMode] ?? TOOL_HINTS.draw;
     else if (tool) hint = TOOL_HINTS[tool];
     else if (picked.tool === "lighting" && picked.lightingMode === "explored-memory") hint = TOOL_HINTS.memoryNeeded;
-    el("map-scene-hint").textContent = current.scene?.role === "narrator" ? hint : "";
+    toolHint = current.scene?.role === "narrator" ? hint : "";
   }
 
   /** Donde este equipo guarda el color y el tamaño de su láser: en Atlas van en los ajustes del narrador, para todos sus mapas. */
@@ -797,15 +800,27 @@
     }
   }
 
-  function showAlignment(state) {
+  function showAlignment(state, error = "") {
+    alignmentState = state;
     for (const way of ["find", "measure", "reference"]) {
       const button = el("map-scene-align-" + way);
-      button.disabled = state.busy;
+      button.disabled = state.busy || savingAlignment;
+      button.classList.toggle("active", state.way === way);
       button.setAttribute("aria-pressed", String(state.way === way));
     }
+    const distance = el("map-scene-reference-meters");
+    const invalid = state.way === "reference" && readMeters(distance) === null;
+    const panel = el("map-scene-align");
+    if (savingAlignment || state.busy) panel.dataset.phase = "busy";
+    else if (error || invalid || state.invalid) panel.dataset.phase = "error";
+    else if (state.canApply) panel.dataset.phase = "preview";
+    else panel.dataset.phase = state.way ? "mark" : "intro";
+    distance.disabled = savingAlignment;
+    el("map-scene-align-cancel").disabled = savingAlignment;
+    distance.setAttribute("aria-invalid", String(invalid));
     el("map-scene-reference").hidden = state.way !== "reference";
-    el("map-scene-align-apply").disabled = !state.canApply;
-    el("map-scene-hint").textContent = state.hint;
+    el("map-scene-align-apply").disabled = savingAlignment || !state.canApply;
+    el("map-scene-hint").textContent = savingAlignment ? "Guardando la grilla…" : error || state.hint;
   }
 
   function openAlignment() {
@@ -817,6 +832,7 @@
     closeSceneMenu();
     choose({ tool: "move" });
     showBars(false);
+    setMessage("");
     el("map-scene-align").classList.remove("hidden");
     el("map-scene-reference-meters").value = "1";
     alignment = current.view.startGridAlignment(showAlignment);
@@ -825,6 +841,8 @@
   function closeAlignment() {
     if (!alignment) return false;
     alignment = null;
+    savingAlignment = false;
+    alignmentState = null;
     current?.view.endGridAlignment();
     el("map-scene-align")?.classList.add("hidden");
     if (current?.scene?.role === "narrator") {
@@ -836,18 +854,24 @@
 
   async function applyAlignment() {
     const result = alignment?.result;
-    if (!result || !current?.scene) return;
+    if (savingAlignment || !result || !current?.scene) return;
+    const session = alignment;
     const grid = current.view.store.getState().grid;
+    savingAlignment = true;
+    showAlignment(alignmentState);
     try {
       await current.scene.updateScene({
         grid: { ...grid, type: result.gridType || grid.type, size: result.cellSize, offsetX: result.offsetX, offsetY: result.offsetY },
       });
+      if (session !== alignment) return;
+      closeAlignment();
       setMessage("Grilla alineada.");
     } catch (error) {
+      if (session !== alignment) return;
       console.error("map-scene: no se pudo guardar la grilla", error);
-      setMessage("No se pudo guardar la grilla.", true);
+      savingAlignment = false;
+      showAlignment(alignmentState, "No se pudo guardar la grilla. Volvé a intentarlo.");
     }
-    closeAlignment();
   }
 
   function uploadKey(prefix, filename) {
@@ -955,7 +979,7 @@
     }
     if (key === "escape" && closeContextMenu()) return;
     if (alignment) {
-      if (key === "escape") closeAlignment();
+      if (key === "escape" && !savingAlignment) closeAlignment();
       return;
     }
     // Escape primero deja lo que se estaba trazando; sin nada a medio hacer, vuelve a mover.
@@ -1180,7 +1204,7 @@
     if (!panel.matches(":popover-open")) panel.showPopover();
     if (help) {
       const text = document.createElement("p");
-      text.textContent = el("map-scene-hint").textContent;
+      text.textContent = toolHint;
       body.append(text);
       for (const [key, label] of [
         ["V", "Mover o señalar"],
