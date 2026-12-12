@@ -2,6 +2,17 @@ import type { WallInput, WallSegment } from '../atlas/types/wallTypes';
 import type { MapWall } from './sceneStore';
 
 const segments = new WeakMap<MapWall, WallSegment>();
+const lists = new WeakMap<Record<string, MapWall>, WallSegment[]>();
+
+/** Visión y movimiento comparten la lista y el sellado de uniones hasta que cambian las paredes. */
+export function wallSegments(walls: Record<string, MapWall>): WallSegment[] {
+  let list = lists.get(walls);
+  if (!list) {
+    list = Object.values(walls).map(toSegment);
+    lists.set(walls, list);
+  }
+  return list;
+}
 
 /** Una pared de la escena como la leen las funciones de Atlas; el mismo objeto mientras la pared no cambie. */
 export function toSegment(wall: MapWall): WallSegment {

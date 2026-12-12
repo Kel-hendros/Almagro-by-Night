@@ -14,6 +14,8 @@ La primera ejecuta el SQL de escenas, la consulta de la ficha y la migración de
 
 Con las dependencias del motor instaladas, ejecutar también `node scripts/grid-scale.mjs` desde `map-engine` para comprobar la regla, el movimiento y las luces al cambiar la escala. En la misma carpeta, `node scripts/duplicate-light.mjs` prueba el menú contextual de una luz, la edición múltiple, los atajos de copia, la ubicación y el estado de las copias, deshacer y rehacer.
 
+Desde `map-engine`, `node scripts/atlas-online.mjs` prueba las colisiones, la visión desde la posición alcanzada, el ajuste a la grilla y el movimiento libre del narrador. Para comparar con otra versión, agregar la ruta al repositorio de Atlas como argumento.
+
 ## Antes de publicar
 
 Aplicar `sql/map_grid_scale.sql` y `sql/map_grid_opacity.sql` después de `sql/map_scenes.sql`. La visibilidad inicial es del 67 %. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.

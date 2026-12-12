@@ -14,7 +14,6 @@ import { lightZoneList } from '../atlas/lighting/lightZones';
 import { requestRender } from '../atlas/pixi/RenderScheduler';
 import { frameTime } from '../atlas/pixi/utils/animationFrames';
 import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
-import type { WallSegment } from '../atlas/types/wallTypes';
 import { activeLights, engineLight } from '../atlas/vision/lightSources';
 import { sourcesInDarkness } from '../atlas/vision/magicalDarkness';
 import { computeSight, sightSources, SightCache, type AmbientLight, type Sight } from '../atlas/vision/sight';
@@ -22,7 +21,7 @@ import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '..
 import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
 import type { MapToken, SceneState, SceneStore } from './sceneStore';
-import { toSegment } from './wallSegments';
+import { wallSegments } from './wallSegments';
 
 /** El parpadeo de las luces se mira en lo que se ve más la mitad de su tamaño hacia cada lado, como en Atlas. */
 const FLICKER_MARGIN = { share: 0.5 };
@@ -116,7 +115,6 @@ export class Lighting {
   private readonly unsubscribe: () => void;
   /** Tokens que se están arrastrando: ven desde donde van, no desde donde están guardados. */
   private readonly held = new Map<string, { x: number; y: number }>();
-  private walls: { from: SceneState['walls']; drawn: WallSegment[] } | null = null;
   private lights: { from: SceneState['lights']; tokens: Record<string, TokenEntity>; grid: SceneState['grid']; ambient: AmbientLight; list: EngineLight[] } | null = null;
   /** Los tokens como los lee Atlas, con los que se arrastran por donde van; el mismo objeto mientras no cambien. */
   private placed: { from: SceneState['tokens']; held: string; tokens: Record<string, TokenEntity> } | null = null;
@@ -219,7 +217,12 @@ export class Lighting {
     const bounds = this.deps.bounds();
     if (!state.lighting.enabled || !bounds || this.engine.failed) {
       this.engine.setEnabled(false);
-      this.hide(new Set());
+      // Ocultar un token es una decisión del narrador, incluso en escenas sin iluminación.
+      const hidden = new Set<string>();
+      if (this.deps.playerView()) {
+        for (const token of Object.values(state.tokens)) if (token.hidden) hidden.add(token.id);
+      }
+      this.hide(hidden);
       return;
     }
     this.engine.setEnabled(true);
@@ -227,7 +230,6 @@ export class Lighting {
     this.engine.setMode(playerView ? 'player' : 'gm');
 
     const cellSize = state.grid.size;
-    if (this.walls?.from !== state.walls) this.walls = { from: state.walls, drawn: Object.values(state.walls).map(toSegment) };
     const level = state.lighting.ambient;
     if (this.ambient?.level !== level || this.ambient.zones !== state.lightZones) {
       this.ambient = { level, zones: state.lightZones, light: ambientWithZones(level, lightZoneList(state.lightZones)) };
@@ -241,7 +243,7 @@ export class Lighting {
       this.lights = { from: state.lights, tokens, grid: state.grid, ambient, list: engineLights(state.lights, tokens, state.grid, ambient) };
     }
     // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
-    const walls = sealedWalls(this.walls.drawn, worldTexel(bounds));
+    const walls = sealedWalls(wallSegments(state.walls), worldTexel(bounds));
 
     // Quién ve y cómo lo dice Atlas (`sightSources`): cada token con su alcance, su ángulo y sus sentidos.
     // El narrador ve con todos, también con los ocultos; un jugador, con los suyos.

@@ -1,5 +1,7 @@
 import { CanvasSource, Circle, Container, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
+import type { MapSize } from '../atlas/online/movement/movementWalls';
+import { dragPosition, dropPosition, movementLimits } from './tokenMovement';
 import type { GridSystem } from '../atlas/grid/GridSystem';
 import type { MeasurementSettings } from '../atlas/grid/measurementFormat';
 import { heightChipText } from '../atlas/measure/tokenHeight';
@@ -33,8 +35,8 @@ export interface TokenLayerDeps {
   grid: GridSystem;
   /** Algo cambió fuera de un cuadro (llegó una imagen): hay que volver a dibujar. */
   requestRender(): void;
-  /** Dónde queda el centro de un token soltado en `point`: la celda de la grilla. */
-  snap(point: { x: number; y: number }, tokenSize: number): { x: number; y: number };
+  canEdit(): boolean;
+  bounds(): MapSize | null;
   /** Si quien mira puede mover este token. */
   canMove(token: MapToken): boolean;
   /** El token se está arrastrando acá y va por `x`, `y`. */
@@ -216,6 +218,7 @@ export class TokenLayer {
   /** El arrastre ajeno de `id` terminó: el token vuelve a seguir la posición guardada. */
   endRemoteDrag(id: string): void {
     this.remoteDrags.delete(id);
+    if (this.dragging?.starts.has(id)) return;
     const view = this.views.get(id);
     const token = this.deps.store.getState().tokens[id];
     if (view && token) view.target = { x: token.x, y: token.y };
@@ -432,12 +435,17 @@ export class TokenLayer {
       selectsOnRelease = !!selection && !isSelected;
     }
     const starts = new Map<string, { x: number; y: number }>();
+    const free = this.deps.canEdit();
     for (const each of ids) {
       const other = this.views.get(each);
-      if (other && this.deps.canMove(other.drawn)) starts.set(each, { x: other.root.x, y: other.root.y });
+      if (!other || !this.deps.canMove(other.drawn)) continue;
+      // Si todavía se anima el ajuste anterior, el jugador parte de la posición de la escena.
+      const origin = free ? other.root : other.drawn;
+      starts.set(each, { x: origin.x, y: origin.y });
     }
+    const grabbed = starts.get(id)!;
     this.dragging = {
-      id, grabX: world.x - view.root.x, grabY: world.y - view.root.y, starts, moved: false, selectsOnRelease, deselectsOnRelease: leaves,
+      id, grabX: world.x - grabbed.x, grabY: world.y - grabbed.y, starts, moved: false, selectsOnRelease, deselectsOnRelease: leaves,
       // Con Mayús, arrastrar gira lo que se lleva en vez de moverlo (`turnsOnDrag` de Atlas).
       turns: event.shiftKey && !!this.deps.turning?.allowed(),
     };
@@ -457,7 +465,8 @@ export class TokenLayer {
     const world = this.deps.viewport.toWorld(event.global);
     const x = world.x - drag.grabX;
     const y = world.y - drag.grabY;
-    if (!drag.moved) {
+    const first = !drag.moved;
+    if (first) {
       const scale = this.deps.viewport.scale.x || 1;
       if (Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
       drag.moved = true;
@@ -468,17 +477,24 @@ export class TokenLayer {
       this.turnTo(drag.turn, world, event.altKey);
       return;
     }
+    const limits = this.movementLimits();
     const dx = x - start.x;
     const dy = y - start.y;
     for (const [each, from] of drag.starts) {
       const other = this.views.get(each);
       if (!other) continue;
-      other.root.position.set(from.x + dx, from.y + dy);
-      other.target = { x: from.x + dx, y: from.y + dy };
-      this.deps.onDrag(each, from.x + dx, from.y + dy);
+      // La visión, la regla y el arrastre remoto reciben solo el punto alcanzado.
+      const at = dragPosition(limits, first ? from : other.target, { x: from.x + dx, y: from.y + dy });
+      other.root.position.set(at.x, at.y);
+      other.target = at;
+      this.deps.onDrag(each, at.x, at.y);
     }
-    this.deps.ruler?.update({ x: start.x + dx, y: start.y + dy });
+    this.deps.ruler?.update(view.target);
     this.deps.onShownChange?.();
+  }
+
+  private movementLimits() {
+    return movementLimits(this.deps.canEdit(), this.deps.store.getState().walls, this.deps.bounds());
   }
 
   private endDrag(id: string): void {
@@ -504,10 +520,11 @@ export class TokenLayer {
       if (drag.turn) this.endTurn(drag.turn);
       return;
     }
+    const limits = this.movementLimits();
     for (const each of drag.starts.keys()) {
       const other = this.views.get(each);
       if (!other) continue;
-      const snapped = this.deps.snap({ x: other.root.x, y: other.root.y }, other.drawn.size);
+      const snapped = dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
       other.target = snapped;
       this.deps.store.getState().moveToken(each, snapped.x, snapped.y);
       this.deps.onDrop(each, snapped.x, snapped.y);

@@ -6,7 +6,7 @@ Los archivos se traen desde `src/app/` de Atlas, con las mismas rutas. No se edi
 
 - Versión de Atlas: 0.23.0
 - Commit: 601aa3d3def9c4282959ff7f1a2d078655002c16 2026-12-11
-- Archivos: 803
+- Archivos: 805
 - Paquetes externos que usan: clipper2-ts, obsidian, pixi-viewport, pixi.js, zustand, zustand/middleware, zustand/vanilla, zustand/vanilla/shallow
 
 ## Estilos

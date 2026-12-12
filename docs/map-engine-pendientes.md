@@ -7,7 +7,7 @@ atarlo. Se va sumando a medida que se trae cada parte de Atlas. Cuando algo se a
 
 ## Movimiento
 
-Ver la [revisión de Atlas Online](atlas-online.md) para bloquear el paso de jugadores por paredes y puertas cerradas, proteger la visión durante el arrastre y validar el recorrido en Supabase.
+Los jugadores ya frenan ante paredes y puertas cerradas durante el arrastre y al soltar. El narrador conserva el movimiento libre. Ver [Atlas Online](atlas-online.md) para el alcance de la validación local y las pruebas pendientes con dos sesiones.
 
 | Falta | Cómo quedó listo |
 |---|---|

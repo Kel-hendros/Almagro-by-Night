@@ -211,7 +211,8 @@ export class MapView {
       store,
       grid,
       requestRender: () => scheduler.requestRender(),
-      snap: (point, tokenSize) => grid.snapTokenCenter(point.x, point.y, tokenSize),
+      canEdit: options.canEdit ?? (() => true),
+      bounds: () => map.worldRect,
       canMove: options.canMove ?? (() => true),
       onDrag: (id, x, y) => {
         lighting.hold(id, { x, y });

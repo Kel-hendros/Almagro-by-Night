@@ -2,7 +2,9 @@
 
 Revisión del 12 de diciembre de 2026 sobre ABN `b94335c` y [Atlas 0.23.0, código de Online](https://github.com/atlas-vtt/atlas-vtt/tree/601aa3d3def9c4282959ff7f1a2d078655002c16/src/app/online). Se revisaron los módulos del narrador, el protocolo y el movimiento disponibles en el repositorio. No se probó el servicio alojado.
 
-**Recomendación**. Traer primero la colisión de Atlas y proteger lo que ve cada jugador durante el arrastre. Conservar la autenticación, la propiedad de las fichas, los encuentros y Realtime de ABN. El narrador mantiene la libertad de colocar cualquier token. Esta revisión incluye una prueba aislada. El mapa en uso todavía permite cruzar paredes.
+**Estado de la integración**. El [motor de movimiento](../map-engine/src/engine/tokenMovement.ts) limita cada tramo del arrastre de jugadores antes de actualizar el dibujo, la regla, la visión y las coordenadas compartidas. Al soltar el token comprueba qué centros de la grilla puede alcanzar. El narrador puede atravesar las paredes, también al previsualizar la vista de jugadores.
+
+El bloqueo se aplica en el cliente con la última geometría recibida, incluso con iluminación desactivada o grilla al 0 %. El servidor sigue comprobando el acceso y la propiedad del token. Por decisión de la mesa se conserva el envío actual de datos. La validación de recorridos en el servidor y el filtrado de datos en origen quedan fuera de esta entrega.
 
 ## La puerta del cuarto cerrado
 
@@ -16,15 +18,15 @@ En una escena de 300 × 300 px, el PJ arranca en (50, 150) y el cursor salta a (
 
 El margen depende del mapa. Atlas calcula el contacto con el **centro** del token y el grosor efectivo del muro. El dibujo puede sobresalir. No usa el radio completo de la miniatura para determinar si cabe en un pasillo. También probamos el deslizamiento en diagonal y un rodeo válido de tres tramos cuyo atajo recto cruza una pared.
 
-[Prueba reproducible](../map-engine/scripts/atlas-online.mjs) desde `map-engine`, con las dependencias del motor instaladas y la ruta al checkout de Atlas como argumento.
+[Prueba reproducible](../map-engine/scripts/atlas-online.mjs) desde `map-engine`, con las dependencias del motor instaladas. Para comparar contra otro checkout de Atlas se puede pasar su ruta como argumento.
 
 ```sh
-node scripts/atlas-online.mjs /ruta/a/atlas-vtt
+node scripts/atlas-online.mjs
 ```
 
 La prueba usa nuestro [adaptador de paredes](../map-engine/src/engine/wallSegments.ts) y la visión que ya está en el motor. Calcula línea de visión geométrica. No simula la interfaz, la persistencia de la niebla ni dos navegadores. En una copia temporal, sumar `online/movement/movementWalls.ts` y `online/movement/wallCollision.ts` a [las entradas](../map-engine/scripts/atlas-entries.txt) y ejecutar [el importador](../map-engine/scripts/lift_atlas.py) agregó solo esos dos archivos (803 → 805), sin paquetes nuevos. Pasaron `npm run typecheck` y la misma prueba sin argumento usando la copia importada. Mantener `src/atlas` generado.
 
-## Qué resuelve cada lado
+## Comparación y propuestas de la revisión inicial
 
 | Tema | Atlas Online | Decisión propuesta para ABN |
 |---|---|---|
@@ -36,19 +38,19 @@ La prueba usa nuestro [adaptador de paredes](../map-engine/src/engine/wallSegmen
 | Iniciativa y ficha | `gm/turnShare.ts` permite restringir a los participantes en combate. `gm/playerTurnMoves.ts` cuenta el desplazamiento. | Usar [la iniciativa del encuentro](../features/map-scene/encounter.js) y [el vínculo con la ficha](../features/active-character-sheet/encounter-bridge.js). Resolver la instancia activa y la original en acciones extra de Celeridad. Mantener exploración libre fuera del combate y recuperar después poderes y gasto de movimiento en metros desde la ficha. |
 | Otras herramientas | `gm/playerMeasures.ts`, `gm/playerDrawings.ts` y `gm/moveShare.ts` separan autores y destinatarios. | Más adelante, medición personal, recorrido compartido y marcas con permisos propios. Las [chinchetas](../sql/map_pins.sql) ya tienen revelación explícita. Falta combinarla con niebla y visión del PJ. Siguen fuera dados, tablas, grupos y un segundo sistema de fichas. |
 
-## Dos problemas que el choque por sí solo deja abiertos
+## Hallazgos de la revisión inicial
 
-**Información durante el arrastre.** [MapView](../map-engine/src/engine/MapView.ts) entrega las coordenadas locales y remotas a `lighting.hold`. [Lighting](../map-engine/src/engine/Lighting.ts) puede grabar lo explorado antes de soltar. Un rebote posterior no borra lo visto. Además, con la iluminación apagada o fallida, `Lighting.update` vacía el conjunto de tokens que oculta y `TokenLayer` dibuja los marcados como ocultos con transparencia. Es un riesgo detectado por lectura de código que falta probar en pantalla. Ocultar esos tokens para el jugador debe ser independiente de las luces.
+**Información durante el arrastre.** [MapView](../map-engine/src/engine/MapView.ts) entrega las coordenadas locales y remotas a `lighting.hold`. [Lighting](../map-engine/src/engine/Lighting.ts) puede grabar lo explorado antes de soltar. Por eso la colisión se calcula antes de emitir las coordenadas. Se corrigió también la visibilidad de los tokens que el narrador oculta cuando la iluminación está apagada o falla.
 
 **Información que recibe el navegador.** Con los SQL del repositorio en PostgreSQL local en memoria, un jugador autorizado pudo leer la fila de un PNJ oculto y los campos `secret` y `locked` de una puerta. También pudo mover su PJ de (10, 15) a (25, 35) atravesando esa puerta cerrada en x = 18, entre y = 0 e y = 100. La misma prueba rechazó mover un PNJ o una ficha ajena y mover fuera de juego. Se usaron identidades simuladas y datos ficticios. No se verificó una base remota.
 
 Hoy [sceneDb](../map-engine/src/engine/sceneDb.ts) pide las filas completas al abrir y reconectar. [Las políticas de paredes](../sql/map_walls_lights.sql) y las de tokens permiten leer según acceso a la escena. Para resguardar los secretos hay que filtrar en origen tanto la carga como las actualizaciones. Enviar al jugador una pared común en lugar de la puerta secreta, excluir tokens ocultos y depurar la iniciativa. Para PNJ que aparecen y desaparecen según la visión, hace falta calcular qué se comparte con cada jugador. Conservar el mismo criterio al reconectar y al retirar algo que antes se veía.
 
-## Orden de integración
+## Plan original de la revisión
 
-1. **Movimiento y visión durante el arrastre.** Aplicar `movePath` a cada tramo antes de dibujar, medir, calcular visión o emitir coordenadas. Validar también el salto final al centro de la casilla. Si la casilla queda al otro lado, elegir una alcanzable o conservar la última posición válida. Nunca grabar exploración por una posición remota sin validar.
-2. **Confirmación en Supabase.** Enviar un recorrido acotado desde la posición confirmada con sus cambios de dirección. Validar identidad, escena, propiedad, visibilidad, límites y cada tramo contra las paredes vigentes, incluido el ajuste final. Evitar que la llamada anterior permita saltarse la validación. Si cambió la puerta, el turno o la posición, devolver el estado confirmado y descartar la previsualización. Comparar cliente y base con los mismos casos de geometría.
-3. **Secretos antes de jugar con contenido oculto.** Separar la información de narrador y jugador en lecturas, cambios en vivo y reconexiones. Verificar también el modo sin luces. Los mensajes transitorios del canal de escena no deben otorgar visión ni modificar de forma permanente la memoria.
+1. **Movimiento y visión durante el arrastre (implementado en el cliente).** Aplicar `movePath` a cada tramo antes de dibujar, medir, calcular visión o emitir coordenadas. Validar también el salto final al centro de la casilla. Si la casilla queda al otro lado, elegir una alcanzable o conservar la última posición válida. Nunca grabar exploración por una posición remota sin validar.
+2. **Confirmación en Supabase (opcional).** Enviar un recorrido acotado desde la posición confirmada con sus cambios de dirección. Validar identidad, escena, propiedad, visibilidad, límites y cada tramo contra las paredes vigentes, incluido el ajuste final. Evitar que la llamada anterior permita saltarse la validación. Si cambió la puerta, el turno o la posición, devolver el estado confirmado y descartar la previsualización. Comparar cliente y base con los mismos casos de geometría.
+3. **Filtrado de secretos en origen (descartado por ahora).** Separar la información de narrador y jugador en lecturas, cambios en vivo y reconexiones. Verificar también el modo sin luces. Los mensajes transitorios del canal de escena no deben otorgar visión ni modificar de forma permanente la memoria.
 4. **Permisos de juego.** Incorporar pedidos de puerta, pausa, turnos y acciones extra. Después recuperar el uso de poderes de la ficha. Separar el permiso de mover del de medir, mirar o pedir una apertura.
 
 **Prueba de aceptación con dos sesiones pendiente.** Un jugador arrastra rápido, en diagonal y con ajuste a la grilla contra una puerta trabada. No cruza, no ve el interior ni queda memoria de la sala. El narrador puede atravesarla y cerrarla durante un arrastre. Al abrirla el jugador pasa y conserva su posición al reconectar. Repetir con una ventana, una puerta secreta, iluminación desactivada, grilla al 0 %, un rodeo y un cambio de turno. Verificar que el otro jugador conserva su propia vista.

@@ -1,4 +1,4 @@
-// Desde map-engine, ejecutar con node scripts/atlas-online.mjs /ruta/a/atlas-vtt.
+// Desde map-engine, ejecutar con node scripts/atlas-online.mjs. Para comparar con otra versión, agregar /ruta/a/atlas-vtt.
 // Prueba de compatibilidad de la geometría. No abre una partida ni se conecta a Supabase.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -21,11 +21,20 @@ try {
   const { toSegment } = await server.ssrLoadModule('/src/engine/wallSegments.ts');
   const { computeVisibility, pointInPolygon } = await server.ssrLoadModule('/src/atlas/vision/visibility.ts');
 
+  const { movementLimits, dragPosition, dropPosition } = await server.ssrLoadModule('/src/engine/tokenMovement.ts');
+  const { snapTokenCenter } = await server.ssrLoadModule('/src/atlas/grid/gridPlacement.ts');
+  const { squareCellCentre } = await server.ssrLoadModule('/src/atlas/grid/squareLattice.ts');
+  const grid = {
+    gridSize: 50,
+    snapTokenCenter: (x, y, size) => snapTokenCenter({ x, y }, size, 'square', 50,
+      (point) => squareCellCentre({ size: 50, offsetX: 0, offsetY: 0 }, point)),
+  };
   const bounds = { width: 300, height: 300 };
   const start = { x: 50, y: 150 };
   const pointer = { x: 250, y: 150 };
   const interior = { x: 280, y: 150 };
-  const segment = (props) => toSegment({ id: 'w', type: 'solid', x1: 150, y1: 0, x2: 150, y2: 300, ...props });
+  const wallAt = (x, props) => ({ id: 'w', type: 'solid', x1: x, y1: 0, x2: x, y2: 300, ...props });
+  const segment = (props) => toSegment(wallAt(150, props));
 
   for (const [name, props, pass, visible] of [
     ['Pared', {}, false, false],
@@ -40,6 +49,9 @@ try {
     const position = movePath(walls, start, pointer).at(-1);
     const sees = (origin) => pointInPolygon(interior, computeVisibility(origin, 400, [wall], undefined, 'sight'));
 
+    const limits = movementLimits(false, { w: wallAt(150, props) }, bounds);
+    assert.deepEqual(dragPosition(limits, start, pointer), position, name);
+    assert.equal(dropPosition(limits, position, 1, grid).x > 150, pass, name);
     assert.equal(reaches(walls, start, pointer), pass, name);
     assert.equal(position.x > wall.p1.x, pass, name);
     if (pass) assert.deepEqual(position, pointer, name);
@@ -56,7 +68,30 @@ try {
   const around = [start, { x: 50, y: 250 }, { x: 250, y: 250 }, pointer];
   assert(!reaches(walls, start, pointer));
   assert(around.slice(1).every((p, i) => reaches(walls, around[i], p)));
-  console.log('Diagonal y rodeo de la pared correctos');
+  const corner = movementLimits(false, { w: wallAt(150, { y2: 200 }) }, bounds);
+  assert.deepEqual(around.slice(1).reduce((from, to) => dragPosition(corner, from, to), start), pointer);
+
+  // El centro de la casilla más cercana queda detrás de la puerta.
+  const closed = { w: wallAt(165, { type: 'door' }) };
+  const limits = movementLimits(false, closed, bounds);
+  const rest = dragPosition(limits, start, { x: 270, y: 125 });
+  assert(rest.x > 150 && rest.x < 165);
+  assert.equal(grid.snapTokenCenter(rest.x, rest.y, 1).x, 175);
+  assert.deepEqual(dropPosition(limits, rest, 1, grid), { x: 125, y: 125 });
+  assert.equal(dropPosition(limits, rest, 1.5, grid).x, 150);
+  assert.equal(dragPosition(limits, rest, { x: 280, y: rest.y }).x, rest.x);
+  const opened = movementLimits(false, { w: { ...closed.w, open: true } }, bounds);
+  assert.deepEqual(dragPosition(opened, rest, pointer), pointer);
+  assert.equal(dropPosition(opened, rest, 1, grid).x, 175);
+  const gm = movementLimits(true, closed, bounds);
+  assert.deepEqual(dragPosition(gm, start, pointer), pointer);
+  assert.equal(dropPosition(gm, rest, 1, grid).x, 175);
+
+  const narrow = movementLimits(false, { ...closed, left: { ...wallAt(145), id: 'left' } }, bounds);
+  assert.deepEqual(dropPosition(narrow, rest, 1, grid), rest);
+  assert.equal(dragPosition(limits, start, { x: -100, y: 25 }).x, 0);
+  assert.equal(dropPosition(limits, { x: 0, y: 25 }, 1, grid).x, 25);
+  console.log('OK: rodeo, deslizamiento, grilla, puerta que cambia, narrador, pasillo estrecho y borde');
 } finally {
   await server.close();
 }
