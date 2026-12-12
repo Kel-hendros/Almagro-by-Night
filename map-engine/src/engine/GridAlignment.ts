@@ -19,6 +19,7 @@ import { SpectralEngineClient, type DetectOptions, type MapPixels } from '../atl
 import { detectGridInWindows } from '../atlas/pixi/spectralEngine/windowedDetection';
 import { prefersReducedMotion } from '../atlas/utils/motion';
 import type { MapImage } from './MapImage';
+import { GridReference } from './GridReference';
 import type { SceneGrid } from './sceneStore';
 
 // Este archivo es el panel de alineación de Atlas (GridAlignmentOverlay, IntersectionsTab y sus
@@ -61,7 +62,7 @@ function withoutStretch(outcome: DetectionOutcome): DetectionOutcome {
   return stretch && !sameStretch(stretch, NO_STRETCH) ? NO_GRID : outcome;
 }
 
-export type AlignmentWay = 'find' | 'measure';
+export type AlignmentWay = 'find' | 'measure' | 'reference';
 
 export interface GridAlignmentState {
   /** Cómo se está alineando; null hasta que se elige. */
@@ -108,6 +109,7 @@ export class GridAlignment {
   private fitted: AlignmentResult | null = null;
   private fitPending = false;
   private stopMeasuring: (() => void) | null = null;
+  private reference: GridReference | null = null;
   private ended = false;
 
   constructor(private readonly deps: GridAlignmentDeps) {
@@ -211,6 +213,28 @@ export class GridAlignment {
     this.emit();
   }
 
+  /** Da escala a una imagen sin grilla, sin buscar intersecciones ni desplazar el mapa. */
+  traceReference(meters: number): void {
+    if (this.busy || this.ended) return;
+    this.leaveMeasuring();
+    this.controller.cleanupVisuals();
+    this.restoreGrid();
+    this.clear();
+    this.way = 'reference';
+    this.reference = new GridReference(this.canvas, this.controller, this.deps.sceneGrid, (result, hint) => {
+      this.found = result;
+      this.status = hint;
+      if (result) this.controller.showPreview(result);
+      else this.controller.hidePreview();
+      this.emit();
+    });
+    this.reference.setMeters(meters);
+  }
+
+  setReferenceMeters(meters: number): void {
+    this.reference?.setMeters(meters);
+  }
+
   private beginMeasuring(): void {
     this.way = 'measure';
     this.canvas.style.cursor = 'crosshair';
@@ -285,6 +309,8 @@ export class GridAlignment {
   }
 
   private leaveMeasuring(): void {
+    this.reference?.destroy();
+    this.reference = null;
     this.stopMeasuring?.();
     this.stopMeasuring = null;
   }
@@ -384,9 +410,9 @@ export class GridAlignment {
   }
 
   private hint(): string {
-    if (this.detecting) return this.status;
+    if (this.detecting || this.way === 'reference') return this.status;
     if (this.result) return 'Así queda la grilla. Si coincide con el mapa, aplicala; si no, buscá o medí de nuevo.';
-    if (this.way !== 'measure') return 'Buscá la grilla de la imagen, o medila a mano.';
+    if (this.way !== 'measure') return 'Si la imagen ya tiene grilla, buscala o medila a mano. Si no, trazá una referencia.';
     const hex = isHexGridType(this.gridType);
     if (this.step % 2 === 1) return hex ? 'Ahora, clic en la esquina opuesta del mismo hexágono.' : 'Ahora, clic en la esquina de al lado, sobre la misma línea.';
     if (this.measurements.length > 0 && !this.fitPending) {

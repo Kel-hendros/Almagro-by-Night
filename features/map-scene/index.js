@@ -763,12 +763,17 @@
     el("map-scene-grid-offset-y").value = String(grid.offsetY);
   }
 
+  function readMeters(field) {
+    const raw = field.value.trim().replace(",", ".");
+    const meters = Number(raw);
+    return /^(?:[0-9]+[.]?[0-9]*|[.][0-9]+)$/.test(raw) && Number.isFinite(meters) && meters > 0 ? meters : null;
+  }
+
   async function changeGrid() {
     const open = current;
     if (open?.scene?.role !== "narrator") return;
-    const raw = el("map-scene-grid-meters").value.trim().replace(",", ".");
-    const metersPerCell = Number(raw);
-    if (!/^(?:[0-9]+[.]?[0-9]*|[.][0-9]+)$/.test(raw) || !Number.isFinite(metersPerCell) || metersPerCell <= 0) {
+    const metersPerCell = readMeters(el("map-scene-grid-meters"));
+    if (metersPerCell === null) {
       showGrid();
       setMessage("Ingresá una distancia mayor que cero en metros.", true);
       return;
@@ -793,9 +798,12 @@
   }
 
   function showAlignment(state) {
-    el("map-scene-align-find").disabled = state.busy;
-    el("map-scene-align-measure").disabled = state.busy;
-    el("map-scene-align-measure").setAttribute("aria-pressed", String(state.way === "measure"));
+    for (const way of ["find", "measure", "reference"]) {
+      const button = el("map-scene-align-" + way);
+      button.disabled = state.busy;
+      button.setAttribute("aria-pressed", String(state.way === way));
+    }
+    el("map-scene-reference").hidden = state.way !== "reference";
     el("map-scene-align-apply").disabled = !state.canApply;
     el("map-scene-hint").textContent = state.hint;
   }
@@ -810,6 +818,7 @@
     choose({ tool: "move" });
     showBars(false);
     el("map-scene-align").classList.remove("hidden");
+    el("map-scene-reference-meters").value = "1";
     alignment = current.view.startGridAlignment(showAlignment);
   }
 
@@ -1304,6 +1313,13 @@
     el("map-scene-align-button").addEventListener("click", openAlignment);
     el("map-scene-align-find").addEventListener("click", () => alignment?.find());
     el("map-scene-align-measure").addEventListener("click", () => alignment?.measure());
+    const distance = el("map-scene-reference-meters");
+    el("map-scene-align-reference").addEventListener("click", () => alignment?.traceReference(readMeters(distance) ?? 0));
+    distance.addEventListener("input", () => alignment?.setReferenceMeters(readMeters(distance) ?? 0));
+    distance.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") distance.blur();
+      if (event.key === "Escape") closeAlignment();
+    });
     el("map-scene-align-apply").addEventListener("click", () => void applyAlignment());
     el("map-scene-align-cancel").addEventListener("click", closeAlignment);
     el("map-scene-background-button").addEventListener("click", () => {

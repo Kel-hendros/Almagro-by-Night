@@ -38,12 +38,17 @@
 
     <div id="map-scene-align" class="map-scene__toolbar hidden" role="group" aria-label="Alinear cuadrícula">
         <div class="map-scene__group">
-            <button id="map-scene-align-find" type="button" class="btn btn--secondary">Buscar grilla</button>
-            <button id="map-scene-align-measure" type="button" class="btn btn--secondary" aria-pressed="false">Medir a mano</button>
+            <button id="map-scene-align-find" type="button" class="btn btn--ghost" aria-pressed="false">Buscar grilla</button>
+            <button id="map-scene-align-measure" type="button" class="btn btn--ghost" aria-pressed="false">Medir a mano</button>
+            <button id="map-scene-align-reference" type="button" class="btn btn--ghost" aria-pressed="false">Trazar referencia</button>
+            <label id="map-scene-reference" hidden>
+                Distancia (m)
+                <input id="map-scene-reference-meters" class="app-input" type="text" inputmode="decimal" autocomplete="off" value="1">
+            </label>
         </div>
         <div class="map-scene__group">
             <button id="map-scene-align-apply" type="button" class="btn btn--primary" disabled>Aplicar</button>
-            <button id="map-scene-align-cancel" type="button" class="btn btn--secondary">Cancelar</button>
+            <button id="map-scene-align-cancel" type="button" class="btn btn--ghost">Cancelar</button>
         </div>
     </div>
 
@@ -58,7 +63,7 @@
             <p id="map-turns-empty">Cargando iniciativa…</p>
             <ol id="map-turns-list" aria-live="polite"></ol>
         </details>
-        <span id="map-scene-hint" class="map-scene__hint"></span>
+        <span id="map-scene-hint" class="map-scene__hint" aria-live="polite"></span>
         <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
              la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
         <div id="map-scene-toolbar" class="map-scene__chrome atlas-vtt-plugin hidden">

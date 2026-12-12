@@ -12,6 +12,14 @@ try {
   const { createSceneStore, squareGrid } = await server.ssrLoadModule('/src/engine/sceneStore.ts');
   const { createAtlasStore } = await server.ssrLoadModule('/src/engine/atlasStore.ts');
   const { formatDistance } = await server.ssrLoadModule('/src/atlas/grid/measurementFormat.ts');
+  const { referenceSize } = await server.ssrLoadModule('/src/engine/GridReference.ts');
+  const pair = { a: { x: 12, y: 15 }, b: { x: 42, y: 55 } };
+  assert.equal(referenceSize(pair, 1, 1), 50);
+  assert.equal(referenceSize(pair, 2, 1.5), 37.5);
+  assert.equal(referenceSize({ a: pair.b, b: pair.a }, 2, 1), 25);
+  assert.equal(referenceSize({ a: pair.a, b: pair.a }, 1, 1), null);
+  for (const meters of [0, -1, NaN, Infinity, 0.01, 20]) assert.equal(referenceSize(pair, meters, 1), null);
+
   const base = squareGrid(70);
   assert.equal(base.metersPerCell, 1);
   const scene = createSceneStore(base);
@@ -36,7 +44,7 @@ try {
     assert.equal(scene.getState().lights[id].dim, 6);
   }
   atlas.destroy();
-  console.log('OK: escala de la regla, movimiento y radios de luz');
+  console.log('OK: referencia de la imagen, escala de la regla, movimiento y radios de luz');
 } finally {
   await server.close();
 }
