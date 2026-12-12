@@ -234,6 +234,7 @@ const grid = { size: 70, offsetX: 0, offsetY: 0, alpha: 0.67 };
 const view = new Proxy(
   {
     then: undefined,
+    selectedTokens: [],
     store: {
       getState: () => ({ grid, lighting: {} }),
       subscribe: noop,
@@ -340,7 +341,8 @@ assert.equal(map.channels.size, 0);
 assert.equal(map.get("#map-turns").hidden, true);
 let tokens = {
   h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype", stats: { Resistencia: 3, Fortaleza: 2 }, health: 7 }, hidden: true, color: 0x65c9f2 },
-  v: { id: "v", name: "Selene", imageUrl: "selene.png", color: 0x000000 },
+  v: { id: "v", name: "Selene", imageUrl: "selene.png", color: 0x000000, characterSheetId: "pc" },
+  copy: { id: "copy", name: "Selene", characterSheetId: "pc" },
 };
 let syncTokens;
 const roster = {
@@ -352,10 +354,16 @@ const roster = {
   subscribe: (callback) => { syncTokens = callback; },
 };
 const following = new Set(), centered = [], changes = [];
+let selectionChanged;
 const opening = {
   encounterId: "e",
   view: {
     store: roster,
+    selectedTokens: [],
+    onSelectionChange(fn) {
+      selectionChanged = fn;
+      return () => { selectionChanged = null; };
+    },
     centerToken(id) { centered.push(id); return true; },
     followToken(id, place) {
       const mark = { id, place };
@@ -411,13 +419,31 @@ assert(!map.get(".turn-actions"));
 row("h").querySelector(".turn-toggle").click();
 const showButton = row("h").querySelector(".turn-actions button");
 assert.equal(showButton.getAttribute("aria-label"), "Mostrar");
+const selectTokens = (...ids) => {
+  opening.view.selectedTokens = ids;
+  selectionChanged();
+};
+const selectedRows = () => turnOrder().filter(id => row(id).classList.contains("turn-selected"));
+selectTokens("h");
+assert.deepEqual(selectedRows(), ["h", "x"]);
+assert.equal(row("v").getAttribute("aria-current"), "step");
+selectTokens("h", "v");
+assert.deepEqual(selectedRows(), ["h", "v", "x"]);
+assert.equal(row("h").querySelector(".turn-actions button"), showButton);
+assert.deepEqual([...following].map(m => m.id), ["v"]);
 showButton.click();
 assert.deepEqual(changes, [["h", false]]);
 opening.turnsPreview(true);
 assert(!row("h") && !row("x") && !map.get(".turn-toggle"));
+assert.deepEqual(selectedRows(), []);
 row("v").querySelector(".turn-person").click();
 assert.deepEqual(centered, ["h", "v"]);
 opening.turnsPreview(false);
+assert.deepEqual(selectedRows(), ["h", "v", "x"]);
+selectTokens("copy");
+assert.deepEqual(selectedRows(), ["v"]);
+selectTokens();
+assert.deepEqual(selectedRows(), []);
 const before = tokens;
 tokens = { ...tokens, h: { ...tokens.h, color: 0x00ccff } };
 syncTokens({ tokens }, { tokens: before });
@@ -530,6 +556,7 @@ pointer("v", "pointerleave");
 assert(map.get(".turn-spotlight").hidden);
 stop();
 assert.equal(following.size, 0);
+assert.equal(selectionChanged, null);
 assert(!map.get(".turn-marker") && !map.get(".turn-spotlight"));
 console.log("OK: foco y cámara locales, aro activo, Celeridad, controles y vista de jugador");
 active = true;

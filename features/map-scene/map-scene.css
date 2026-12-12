@@ -1094,6 +1094,24 @@ button.map-scene__menu-row:disabled {
     border-radius: 8px;
     padding: 3px 6px;
 }
+#map-turns-list .turn-selected {
+    --turn-selection: color-mix(in srgb, var(--color-info) 78%, var(--color-text-primary));
+    background: color-mix(in srgb, var(--turn-selection) 15%, transparent);
+}
+.turn-selected .turn-avatar {
+    outline: 2px solid var(--turn-selection);
+    outline-offset: 2px;
+}
+.turn-selection { display: none; }
+.turn-selected .turn-selection {
+    display: flex;
+    color: var(--turn-selection);
+}
+.turn-selection svg {
+    width: 17px;
+    height: 17px;
+    stroke-width: 3;
+}
 #map-turns-list .turn-entry[aria-current] {
     background: color-mix(in srgb, var(--turn-active) 14%, transparent);
     box-shadow: inset 3px 0 var(--turn-active), inset 0 0 0 1px var(--turn-active);

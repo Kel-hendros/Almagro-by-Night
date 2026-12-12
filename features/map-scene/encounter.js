@@ -119,8 +119,7 @@
     const spotlight = marker("turn-spotlight");
     const clearHover = () => spotlight.follow(null);
     let lastActiveId;
-    function revealActive() {
-      const row = list.querySelector("[aria-current]");
+    function revealRow(row) {
       if (!row || !panel.open) return;
       // Desplazar sólo la lista. La hoja puede estar abierta detrás del mapa.
       const box = list.getBoundingClientRect();
@@ -128,7 +127,31 @@
       if (rect.top < box.top) list.scrollTop += rect.top - box.top;
       else if (rect.bottom > box.bottom) list.scrollTop += rect.bottom - box.bottom;
     }
-    panel.ontoggle = () => { if (panel.open) revealActive(); else clearHover(); };
+
+    // La selección es local. Marcar las filas sin recrear los controles ni cambiar el turno.
+    function syncSelection(reveal = false) {
+      const ids = new Set(gm() ? opening.view.selectedTokens : []);
+      const tokens = opening.view.store.getState().tokens;
+      // Varias copias del mismo PJ comparten una sola iniciativa.
+      const sheets = new Set();
+      for (const id of ids) {
+        const sheet = tokens[id]?.characterSheetId;
+        if (sheet) sheets.add(sheet);
+      }
+      let firstNew;
+      rows.forEach(({ token }, index) => {
+        const li = list.children[index];
+        const selected = !!token && (ids.has(token.id) || sheets.has(token.characterSheetId));
+        if (selected && !li.classList.contains("turn-selected")) firstNew ??= li;
+        li.classList.toggle("turn-selected", selected);
+      });
+      if (reveal && firstNew) revealRow(firstNew);
+    }
+    const stopSelection = narrator ? opening.view.onSelectionChange(() => syncSelection(true)) : null;
+    panel.ontoggle = () => {
+      if (panel.open) revealRow(list.querySelector(".turn-selected") || list.querySelector("[aria-current]"));
+      else clearHover();
+    };
     list.onpointerleave = clearHover;
     global.addEventListener("blur", clearHover);
 
@@ -287,6 +310,13 @@
       }
       if (tags.length) info.append(meta);
       body.append(avatar, info);
+      if (gm() && token) {
+        const check = element("span", "turn-selection");
+        check.setAttribute("role", "img");
+        check.setAttribute("aria-label", "Seleccionado en el mapa");
+        check.append(ns.atlasControls.icon("check"));
+        body.append(check);
+      }
       if (token) {
         body.type = "button";
         body.title = "Centrar en " + item.name;
@@ -359,6 +389,7 @@
       if (list.contains(focus)) focus.onblur = null;
       clearHover();
       list.replaceChildren(...content);
+      syncSelection();
       ns.atlasControls.dropStaleTooltip();
       global.ABNMapEngine?.drawAtlasIcons?.(list);
       if (editing) {
@@ -372,7 +403,7 @@
       round.textContent = !rows.length ? "" : active ? "Ronda " + (data.round || 1) : rows.length + (rows.length === 1 ? " participante" : " participantes");
       if (activeRow && !startedOnce) panel.open = true;
       if (activeRow) startedOnce = true;
-      if (activeRow?.id !== lastActiveId) revealActive();
+      if (activeRow?.id !== lastActiveId) revealRow(list.querySelector("[aria-current]"));
       lastActiveId = activeRow?.id;
       if (!data?.activeInstanceId) startedOnce = false;
       controls.hidden = !gm() || !rows.length;
@@ -423,6 +454,7 @@
     return () => {
       disposed = true;
       stop();
+      stopSelection?.();
       participants.stop();
       global.removeEventListener("blur", clearHover);
       panel.ontoggle = list.onpointerleave = null;
