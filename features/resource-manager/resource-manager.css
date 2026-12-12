@@ -630,6 +630,18 @@
     grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
     gap: 1rem;
 }
+.ct-decor-scale {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: 1rem;
+    align-items: center;
+}
+@media (max-width: 540px) {
+    .ct-decor-scale {
+        grid-template-columns: 1fr;
+        gap: 0.4rem;
+    }
+}
 .ct-crop-tools {
     display: flex;
     align-items: center;
@@ -694,7 +706,7 @@
 .ct-crop-box button:is(:focus-visible, :hover)::before {
     background: var(--theme-text-primary);
 }
-.ct-crop-hint, .ct-crop-note, .ct-decor-error {
+.ct-decor-measure, .ct-crop-hint, .ct-crop-note, .ct-decor-error {
     margin: 0;
     font-size: 0.86rem;
     line-height: 1.4;

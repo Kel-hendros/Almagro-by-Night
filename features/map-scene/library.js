@@ -19,7 +19,7 @@
         .eq("chronicle_id", chronicleId).in("kind", ["npc", "object"]).is("archived_at", null).abortSignal(signal),
       db.from("templates").select("id, name, data").eq("type", "npc")
         .or("user_id.eq." + user.id + ",is_system.eq.true").abortSignal(signal),
-      db.from("encounter_design_assets").select("id, name, image_path, tags, silhouette")
+      db.from("encounter_design_assets").select("id, name, image_path, tags, silhouette, length_meters")
         .in("category", ["decor", "prop"])
         .or("chronicle_id.eq." + chronicleId + ",and(chronicle_id.is.null,or(owner_user_id.eq." + user.id + ",is_shared.eq.true))")
         .abortSignal(signal),
@@ -36,7 +36,9 @@
       const name = row.name?.trim() || "Sin nombre";
       const cleanTags = global.ABNShared.tags.dedupe(Array.isArray(tags) ? tags : []);
       items.push({
-        kind, name, id: row.id, image, silhouette: row.silhouette, tags: cleanTags, summary: row.summary, data: row.data,
+        kind, name, id: row.id, image, tags: cleanTags, data: row.data,
+        silhouette: row.silhouette, lengthMeters: row.length_meters,
+        summary: row.length_meters > 0 ? "Lado mayor · " + row.length_meters.toLocaleString("es-AR", { maximumFractionDigits: 11 }) + " m" : row.summary,
         search: normalize([name, ...cleanTags].join(" ")),
         color: TOKEN_COLORS[items.length % TOKEN_COLORS.length],
       });
@@ -69,19 +71,36 @@
     item.silhouette = await silhouetteOf(item.image);
   }
 
+  // El motor guarda el ancho de la imagen completa en casillas. La medida de la
+  // biblioteca corresponde al lado mayor visible, sin los márgenes transparentes.
+  function decorWidth(item, metersPerCell) {
+    if (!(item.lengthMeters > 0)) return 1;
+    const { aspect, rings } = item.silhouette;
+    const points = rings.flat();
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const visibleWidth = Math.max(...xs) - Math.min(...xs);
+    const visibleHeight = (Math.max(...ys) - Math.min(...ys)) / aspect;
+    const longest = Math.max(visibleWidth, visibleHeight);
+    const width = item.lengthMeters / metersPerCell / longest;
+    return Number.isFinite(width) && width > 0 ? width : 1;
+  }
+
   function makeTokens(view, selected, hidden) {
-    const existing = Object.values(view.store.getState().tokens);
+    const state = view.store.getState();
+    const existing = Object.values(state.tokens);
     const names = new Set(existing.map((token) => token.name));
     const tokens = [];
     for (const [item, count] of selected) {
       if (present(item, existing)) continue;
+      const width = item.kind === "decor" ? decorWidth(item, state.grid.metersPerCell ?? 1) : null;
       let number = 1;
       for (let i = 0; i < count; i++) {
         const token = { name: item.name, imageUrl: item.image || null, color: item.color, hidden };
         if (item.kind === "pc") token.characterSheetId = item.id;
         else if (item.kind === "decor") {
           const { aspect, rings } = item.silhouette;
-          token.resource = { kind: "decor", assetId: item.id, width: 1, aspect, contours: rings };
+          token.resource = { kind: "decor", assetId: item.id, width, aspect, contours: rings };
         } else if (item.kind === "archetype") {
           while (names.has(item.name + " " + number)) number++;
           token.name += " " + number++;

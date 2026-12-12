@@ -183,7 +183,7 @@ Al subir o recortar una imagen se guarda su silueta en `encounter_design_assets.
 
 Antes de desplegar, aplicar `sql/encounter_asset_silhouette.sql` y ejecutar `npm run build` en `map-engine` para generar también `dist/abn-decor.js`.
 
-En la mesa, Recursos → Decorados reúne las categorías `decor` y `prop` de `encounter_design_assets`. Cada copia empieza con una casilla de ancho y conserva la proporción original. El narrador la arrastra libremente por debajo de los personajes. Con Mayús y arrastre puede girarla.
+En la mesa, Recursos → Decorados reúne las categorías `decor` y `prop` de `encounter_design_assets`. Al subir o editar se puede indicar el lado mayor en metros (`length_meters`). La medida corresponde a la silueta visible, sin márgenes transparentes. Al colocar una copia se convierte a casillas según la grilla actual y se respeta la proporción original. Sin medida, la imagen empieza con una casilla de ancho. Editar la biblioteca no modifica las copias ya colocadas. Los recortes heredan la medida del formulario. El narrador la arrastra libremente por debajo de los personajes. Con Mayús y arrastre puede girarla.
 
 El clic derecho permite ajustar el ancho de a ¼ de casilla, girar de a 15°, ocultar, bloquear la posición, duplicar y eliminar. El submenú Bloquea permite marcar Paso, Visión y Luz de forma independiente. Los tres empiezan apagados. Los bloqueos y la selección siguen la silueta al mover, girar o cambiar el tamaño del decorado. Las copias anteriores sin silueta conservan el rectángulo hasta que se vuelvan a colocar desde la biblioteca. Al ocultar la copia se suspenden sus bloqueos hasta volver a mostrarla.
 

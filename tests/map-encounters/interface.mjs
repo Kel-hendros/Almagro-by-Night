@@ -396,6 +396,36 @@ assert.equal(map.get(".library-count").textContent, "0");
 assert(!map.get(".library-selection input").checked);
 library.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 assert(!library.open);
+// La cama ocupa media imagen de alto, con márgenes transparentes. El ancho
+// de la textura completa en casillas cambia con la grilla, su lado visible no.
+const bed = {
+  id: "bed", name: "Cama", image_path: "cama.png", length_meters: 2,
+  silhouette: { version: 1, aspect: 0.5, rings: [[
+    { x: 0.1, y: 0.25 }, { x: 0.9, y: 0.25 }, { x: 0.9, y: 0.75 }, { x: 0.1, y: 0.75 },
+  ]] },
+};
+resources.encounter_design_assets.push(bed);
+resources.encounter_design_assets[0].length_meters = 4;
+for (const metersPerCell of [1, 1.5, 0.5]) {
+  grid.metersPerCell = metersPerCell;
+  openLibrary();
+  await tick();
+  map.get('.app-tab[data-kind="decor"]').click();
+  search("cama");
+  assert.match(map.get(".library-summary").textContent, /2 m/);
+  map.get(".library-card").click();
+  map.get('.library-pick [aria-label="Sumar Cama"]').click();
+  search("auto");
+  map.get(".library-card").click();
+  map.get(".library-add").click();
+  await tick();
+  const [firstBed, secondBed, sizedCar] = batches.at(-1);
+  assert.equal(firstBed.resource.width, secondBed.resource.width);
+  assert.equal(firstBed.resource.width / firstBed.resource.aspect * 0.5 * metersPerCell, 2);
+  assert.equal(sizedCar.resource.width * 0.8 * metersPerCell, 4);
+  assert.equal(car.resource.width, 1);
+}
+console.log("OK: lado mayor de decorados, márgenes, distintas grillas y copias independientes");
 console.log("OK: biblioteca, rol, búsqueda por etiqueta, selección múltiple, arquetipos, decorados y ocultos");
 console.log(
   "OK: visibilidad de la grilla, Mesa, jugador, legado, enlace embebido, hoja, cierre del mapa, reapertura, canales y enlace inaccesible",
@@ -416,7 +446,9 @@ rgba[(12 + 4) * 4 + 3] = 255;
 editor.HTMLCanvasElement.prototype.getContext = () => ({ drawImage: noop, getImageData: () => ({ data: rgba }) });
 let changed;
 const crop = editor.ABNDecorCrop.create(dialog, (value) => { changed = value; });
+const lengthHint = dialog.querySelector("#decor-length-hint").textContent;
 await crop.load("decor.png");
+assert.equal(dialog.querySelector("#decor-length-hint").textContent, lengthHint);
 const dimensions = () => dialog.querySelector(".ct-crop-size").textContent;
 assert.equal(dimensions(), "6 × 4 px");
 dialog.querySelector('[data-crop="trim"]').click();

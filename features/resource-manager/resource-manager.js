@@ -719,6 +719,7 @@
         </div>
         <div class="ct-decor-info">
           <h3>${escapeHtml(asset.name)}</h3>
+          ${asset.length_meters > 0 ? `<p class="ct-decor-measure">Lado mayor · ${asset.length_meters.toLocaleString("es-AR", { maximumFractionDigits: 11 })} m</p>` : ""}
           <div class="ct-decor-tags">${tagsHtml}</div>
         </div>
         ${isOwner ? `<div class="ct-card-actions">
@@ -748,6 +749,8 @@
     const dialog = document.getElementById("modal-decor");
     const form = dialog.querySelector("form");
     const name = form.querySelector("#decor-edit-name");
+    const lengthInput = form.querySelector("#decor-edit-length");
+    lengthInput.oninput = () => lengthInput.setCustomValidity("");
     const submit = form.querySelector('[type="submit"]');
     const error = form.querySelector(".ct-decor-error");
     const note = form.querySelector(".ct-crop-note");
@@ -767,6 +770,8 @@
       changed(false);
       form.querySelector("#decor-title").textContent = asset ? "Editar decorado" : "Subir decorado";
       name.value = asset ? asset.name : file.name.replace(/\.[a-z0-9]+$/i, "");
+      lengthInput.setCustomValidity("");
+      lengthInput.value = asset?.length_meters == null ? "" : asset.length_meters.toLocaleString("es-AR", { useGrouping: false, maximumFractionDigits: 11 });
       state.decorEditTags = asset ? [...(asset.tags || [])] : ["decoracion", "mapa"];
       state.decorEditTagComposerOpen = false;
       renderDecorEditTags();
@@ -791,6 +796,13 @@
     form.onsubmit = async (event) => {
       event.preventDefault();
       if (saving || !name.value.trim()) return;
+      const raw = lengthInput.value.trim().replace(",", ".");
+      const lengthMeters = raw ? Number(raw) : null;
+      if (raw && (!/^(?:[0-9]+[.]?[0-9]*|[.][0-9]+)$/.test(raw) || !Number.isFinite(lengthMeters) || lengthMeters <= 0)) {
+        lengthInput.setCustomValidity("Ingresá una medida mayor que cero en metros o dejá el campo vacío.");
+        lengthInput.reportValidity();
+        return;
+      }
       saving = form.inert = true;
       error.textContent = "";
       const title = name.value.trim();
@@ -799,10 +811,10 @@
         if (file || cropped) {
           const label = asset && title === asset.name ? title + " (recorte)" : title;
           const category = asset?.category || "decor";
-          await uploadDecorAsset(cropped ? await crop.exportFile() : file, label, tags, category);
+          await uploadDecorAsset(cropped ? await crop.exportFile() : file, label, tags, category, lengthMeters);
         } else {
           const result = await supabase.from("encounter_design_assets")
-            .update({ name: title, tags }).eq("id", asset.id).eq("owner_user_id", state.user.id);
+            .update({ name: title, tags, length_meters: lengthMeters }).eq("id", asset.id).eq("owner_user_id", state.user.id);
           if (result.error) throw result.error;
         }
         dialog.close();
@@ -858,7 +870,7 @@
     return { ok: true, reason: null, message: "" };
   }
 
-  async function uploadDecorAsset(file, name, tags, category) {
+  async function uploadDecorAsset(file, name, tags, category, lengthMeters) {
     const cleanName = String(file.name || "asset")
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, "-")
@@ -879,6 +891,7 @@
       name,
       image_path: path,
       silhouette,
+      length_meters: lengthMeters,
       category,
       tags,
       is_shared: false,
