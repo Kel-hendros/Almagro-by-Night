@@ -59,3 +59,13 @@ Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo co
 `database.mjs` aplica dos veces `sql/map_initiative.sql` y comprueba la sincronización de participantes, los permisos de tirada, la preservación de resultados, los cambios de turno y el rechazo de una versión desactualizada. `interface.mjs` cubre el mensaje de la ficha, la iniciativa cero, los datos de salud, las disciplinas, la visibilidad, Celeridad y el gasto por ronda.
 
 Para probar con dos sesiones locales, abrir el encuentro **En juego** como narrador y la hoja de un PJ que tenga un token. Con el mapa plegado, tirar iniciativa en la ficha. El resultado debe aparecer en el panel sin recargar. Verificar que los PNJ ocultos sólo figuren para el narrador. Tirar por los PNJ, mostrar uno e iniciar combate. Pasar de turno y comprobar el aviso de la hoja. Cada vez que el ciclo vuelve al primer personaje aumenta la ronda. La flecha circular restablece la iniciativa tras confirmar. Todavía se puede mover fuera de turno.
+
+## Estados y poderes en la mesa local
+
+Aplicar `sql/map_magic.sql` después de `sql/map_initiative.sql`. La prueba de base ejecuta la migración dos veces. La interfaz toma las disciplinas de la ficha, de Mundo o de la copia de arquetipo del token.
+
+1. Hacer clic derecho sobre un participante individual. Marcar Derribado y Cegado. Comprobar que ambos iconos sigan al token al hacer zoom y moverlo, y que desaparezcan en la vista del jugador cuando el narrador lo oculta.
+2. Con la ficha del jugador en juego, abrir el menú de su propio PJ. Comprobar que no ofrezca edición de Atlas y que no se pueda activar un poder durante el turno de otro participante.
+3. Con Ofuscación, activar primero Escondido, encender y apagar Ofuscación y verificar que Escondido permanezca marcado. Repetir sin Escondido y comprobar que se retire. Ninguna opción modifica la visibilidad del narrador.
+4. Con Obtenebración 3, ajustar el diámetro de Manto de la Noche y la cantidad de Brazos del Abismo. Invocar y retirar los brazos. Solo deben retirarse los del invocador. Los tentáculos son tokens controlados por el narrador.
+5. Las áreas de Manto y Esfera de Silencio son referencias visuales centradas en el personaje. Verificar el diámetro cambiando los metros por casilla. No modifican la iluminación ni el audio.

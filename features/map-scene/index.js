@@ -1280,6 +1280,7 @@
       canEdit: () => opening.scene?.role === "narrator",
       onNotice: (text) => setMessage(text),
       onMenu: openContextMenu,
+      tokenActions: (id) => opening.tokenActions?.(id) || [],
       onLightPanel: (panel) => ns.lightPanel.show(panel),
       onTokensRemove: (ids) => removeTokens(opening, ids),
       onTokensChange: (ids, changes) => {

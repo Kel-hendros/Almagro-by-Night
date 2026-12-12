@@ -1758,3 +1758,46 @@ button.turn-person:hover {
     color: var(--color-text-secondary);
     font-size: 0.8rem;
 }
+
+/* Estados de ficha anclados al token, fuera de las capas de edición de Atlas. */
+.map-traits {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    z-index: 2;
+}
+.map-traits__badges {
+    display: flex;
+    gap: 2px;
+    position: absolute;
+    bottom: calc(var(--radius) - 4px);
+    transform: translateX(-50%);
+    z-index: 1;
+}
+.map-traits__badges img {
+    width: clamp(16px, var(--radius), 24px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--color-bg-base);
+    box-shadow: 0 0 0 1px var(--color-text-primary);
+}
+.map-traits__badges .is-veiled {
+    box-shadow: 0 0 0 2px var(--color-accent), 0 0 10px var(--color-accent);
+}
+.map-traits__area {
+    position: absolute;
+    width: calc(var(--diameter) * var(--scale) * 1px);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    box-sizing: border-box;
+}
+.map-traits__area.is-silent {
+    border: 2px dashed var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+}
+.map-traits__area.is-dark {
+    border: 2px solid var(--color-border-subtle);
+    background: radial-gradient(circle, rgb(0 0 0 / 18%), rgb(0 0 0 / 80%));
+}

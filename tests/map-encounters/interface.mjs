@@ -292,6 +292,7 @@ assert(w.AEEncounterTurns.nextTurn(order));
 assert.equal(order.activeInstanceId,"pc");
 assert.equal(order.round,2);
 assert.equal(order.instances.length,2);
+load(w, "features/map-scene/token-magic.js");
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();
@@ -340,7 +341,7 @@ assert(map.get("#map-scene-canvas").classList.contains("hidden"));
 assert.equal(map.channels.size, 0);
 assert.equal(map.get("#map-turns").hidden, true);
 let tokens = {
-  h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype", stats: { Resistencia: 3, Fortaleza: 2 }, health: 7 }, hidden: true, color: 0x65c9f2 },
+  h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype", stats: { Resistencia: 3, Fortaleza: 2, Ofuscación: 1 }, health: 7 }, hidden: true, color: 0x65c9f2 },
   v: { id: "v", name: "Selene", imageUrl: "selene.png", color: 0x000000, characterSheetId: "pc" },
   copy: { id: "copy", name: "Selene", characterSheetId: "pc" },
 };
@@ -393,6 +394,13 @@ assert.equal(map.get("#map-turns-list").children.length, 3);
 assert(!map.get("#map-turns-controls").hidden);
 assert.equal(map.get("#map-turns-list").querySelectorAll("input").length, 2);
 const avatar = (id) => map.get(`#map-turns-list [data-id="${id}"] .turn-avatar`);
+const magic = opening.tokenActions("h");
+assert.equal(magic.map(e => e.label).join(","), "Estados,Poderes");
+assert.equal(magic[0].children().map(e => e.label).join(","), "Volando,Cegado,Escondido,Derribado");
+assert.equal(magic[1].children().map(e => e.label).join(","), "Ofuscación");
+assert.equal(magic[0].children().find(e => e.label === "Escondido").checked, false);
+assert.equal(opening.tokenActions("v").length, 1);
+assert.equal(opening.tokenActions("inexistente").length, 0);
 assert.equal(avatar("h").dataset.initial, "GN");
 assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#65c9f2");
 assert.equal(avatar("v").style.getPropertyValue("--token-color"), "#000000");
@@ -434,6 +442,7 @@ assert.deepEqual([...following].map(m => m.id), ["v"]);
 showButton.click();
 assert.deepEqual(changes, [["h", false]]);
 opening.turnsPreview(true);
+assert.equal(opening.tokenActions("h").length, 0);
 assert(!row("h") && !row("x") && !map.get(".turn-toggle"));
 assert.deepEqual(selectedRows(), []);
 row("v").querySelector(".turn-person").click();
@@ -511,6 +520,7 @@ publishCombat();
 assert.deepEqual(turnOrder(), ["v", "h"]);
 assert.equal(row("v").getAttribute("aria-current"), "step");
 opening.turnsPreview(true);
+assert.equal(opening.tokenActions("h").length, 0);
 assert.deepEqual(turnOrder(), ["h"]);
 assert.equal(map.get("#map-turns-round").textContent, "Ronda 1");
 assert(!map.get("#map-turns-list [aria-current]"));

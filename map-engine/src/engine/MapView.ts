@@ -75,6 +75,8 @@ export interface MapViewOptions {
   canEdit?(): boolean;
   /** Un aviso para quien usa el mapa, de los que dan las herramientas de Atlas. */
   onNotice?(message: string): void;
+  /** Acciones de partida para un participante individual, sin permisos de edición de escena. */
+  tokenActions?(id: string): MapMenuEntry[];
   /**
    * Un menú de las herramientas de Atlas (el de la niebla, con clic derecho) para mostrar en un punto
    * de la pantalla. Hay que llamar a `closed` cuando se cierra, se haya elegido algo o no. Devuelve si se abrió.
@@ -342,6 +344,7 @@ export class MapView {
     });
 
     const tools = new SceneTools({
+      tokenActions: (id) => options.tokenActions?.(id) ?? [],
       canMove,
       askDoor: (doorId, tokenId) => options.onDoorRequest?.(doorId, tokenId),
       mapImage: () => map.imageSize ? map : null,
@@ -882,12 +885,12 @@ export class MapView {
   }
 
   /** Sigue un token mientras sea visible. Un radio cero retira la marca de pantalla. */
-  followToken(id: string, place: (x: number, y: number, radius: number) => void): () => void {
+  followToken(id: string, place: (x: number, y: number, radius: number, scale: number) => void): () => void {
     let lastX = NaN, lastY = NaN, lastRadius = NaN;
     const update = () => {
       const token = this.tokens.visibleToken(id);
       if (!token) {
-        if (lastRadius !== 0) place(0, 0, 0);
+        if (lastRadius !== 0) place(0, 0, 0, this.viewport.scale.x);
         lastRadius = 0;
         return;
       }
@@ -900,7 +903,7 @@ export class MapView {
       lastX = x;
       lastY = y;
       lastRadius = r;
-      place(x, y, r);
+      place(x, y, r, this.viewport.scale.x);
     };
     update();
     this.app.ticker.add(update);

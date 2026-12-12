@@ -357,6 +357,9 @@
     const eligible = (r) => !!r.profile && !r.profile.down;
     const pendingNpc = (r) => !r.isPC && !!r.profile && !r.profile.down && r.initiative == null;
 
+    const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants,
+      preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
+    opening.tokenActions = magic.entries;
     function render() {
       const all = Array.isArray(data?.instances) ? data.instances : [];
       const source = new Map(all.map((i) => [i.id, i]));
@@ -372,6 +375,7 @@
       rows.sort((a, b) =>
         Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity));
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
+      magic.render(rows);
       activeRing.follow(activeRow?.token?.id);
       next.hidden = opening.scene.scene.status !== "in_game";
       next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.initiative != null);
@@ -455,6 +459,8 @@
       disposed = true;
       stop();
       stopSelection?.();
+      magic.stop();
+      opening.tokenActions = null;
       participants.stop();
       global.removeEventListener("blur", clearHover);
       panel.ontoggle = list.onpointerleave = null;

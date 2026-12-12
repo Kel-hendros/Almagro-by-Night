@@ -22,6 +22,7 @@
       : npc.wounds || [max - remaining, 0, 0];
     const speeds = sheet?.movement?.speeds ?? token?.speeds ?? global.ABNSheetMovement.speedsFor(dex, worst);
     const disciplines = global.AEEncounterPowers.disciplinesOf(npc, sheet);
+    const availablePowers = global.AEEncounterPowers.powersOf(disciplines);
     return {
       stamina: Math.max(0, stat("Resistencia")), fortitude: disciplines.find((d) => d.id === 11)?.level || 0,
       dex, wits, pcHealth, max, remaining, wounds, condition: health[worst],
@@ -30,7 +31,8 @@
         const name = disc.name || global.DISCIPLINE_REPO.find((d) => d.id === disc.id)?.name_es;
         return (name || "Disciplina") + " " + disc.level;
       }),
-      powers: global.AEEncounterPowers.powersOf(disciplines).map((p) => p.label),
+      availablePowers,
+      powers: availablePowers.map((p) => p.label),
       down: remaining <= 0 || worst === 6 || ["dead", "incapacitated"].includes(row.status),
     };
   }
@@ -86,7 +88,10 @@
       }
       onChange();
     }
-    const unsubscribe = view?.store.subscribe((s, prev) => { if (s.tokens !== prev?.tokens) update(); });
+    const unsubscribe = view?.store.subscribe((s, prev) => {
+      if (s.tokens !== prev?.tokens) update();
+      else if (s.grid !== prev?.grid) onChange();
+    });
     update();
     global.addEventListener("focus", refresh);
     return {

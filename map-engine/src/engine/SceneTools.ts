@@ -27,7 +27,7 @@ import { RoomEditor } from '../atlas/pixi/lighting/RoomEditor';
 import { WallEditor } from '../atlas/pixi/lighting/WallEditor';
 import type { RoomToolOptions } from '../atlas/stores/roomsSlice';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
-import type { AtlasStore } from './atlasStore';
+import type { AtlasStore, MapMenuEntry } from './atlasStore';
 import { openContextMenuGlobal } from '../atlas/react/root/ContextMenuContext';
 import type { MapToken, SceneStore, TokenChanges } from './sceneStore';
 import { speedTokenOf } from './Movement';
@@ -80,6 +80,7 @@ export interface SceneToolsDeps {
   atlas: AtlasStore;
   /** Si quien mira puede editar la escena. */
   canEdit(): boolean;
+  tokenActions?(id: string): MapMenuEntry[];
   canMove(token: MapToken): boolean;
   askDoor(doorId: string, tokenId: string): void;
   /** Los tokens se pueden tomar con el puntero (solo con la herramienta de mover). */
@@ -514,9 +515,9 @@ export class SceneTools {
     if (!isSecondaryPress(event)) return;
     this.stopMenu?.();
     this.stopMenu = null;
-    if (this.deps.playerView() || !this.deps.canEdit()) return;
     const at = this.world(event);
-    const open = this.menuAt(at);
+    const restricted = this.deps.playerView() || !this.deps.canEdit();
+    const open = restricted ? this.current === 'move' && this.tokenMenuAt(at) : this.menuAt(at);
     if (!open) return;
     if (isCtrlClick(event)) open(event);
     else this.stopMenu = watchClick(this.deps.viewport, event, open);
@@ -582,11 +583,19 @@ export class SceneTools {
     return (up) => {
       const token = deps.store.getState().tokens[id];
       if (!token) return;
+      // La hoja solo aporta acciones de juego. Jamás ofrecer el editor de Atlas a un jugador.
+      if (deps.playerView() || !deps.canEdit()) {
+        if (!deps.canMove(token) || token.hidden) return;
+        const entries = deps.tokenActions?.(id);
+        if (entries?.length) openContextMenuGlobal(entries, { x: up.clientX, y: up.clientY });
+        return;
+      }
       const atlas = deps.atlas.store.getState();
       if (!atlas.selectedIds.includes(id)) atlas.setSelection([id]);
       const targets = deps.atlas.store.getState().selectedIds.filter((target) => deps.store.getState().tokens[target]);
       const tokensNow = (): MapToken[] => targets.flatMap((target) => deps.store.getState().tokens[target] ?? []);
-      openContextMenuGlobal(tokenMenuEntries(token, {
+      const actions = targets.length === 1 ? deps.tokenActions?.(id) : undefined;
+      const editor = tokenMenuEntries(token, {
         change: (changes) => deps.changeTokens(targets, changes),
         changeEach: (changes) => {
           for (const each of tokensNow()) deps.changeTokens([each.id], changes(each));
@@ -605,7 +614,10 @@ export class SceneTools {
         copy: () => deps.copyTokens(targets),
         edit: () => deps.editToken(id),
         remove: () => deps.atlas.store.getState().removeObjects(targets),
-      }), { x: up.clientX, y: up.clientY });
+      });
+      const entries: MapMenuEntry[] = actions?.length
+        ? [...actions, { type: 'custom', separator: true }, ...editor] : editor;
+      openContextMenuGlobal(entries, { x: up.clientX, y: up.clientY });
     };
   }
 
