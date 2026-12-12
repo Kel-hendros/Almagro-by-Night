@@ -100,10 +100,16 @@ export function showWallMenu(context: LightingMenuContext, worldX: number, world
   const at = segmentId ? { x: worldX, y: worldY } : undefined;
   const entries: ContextMenuEntry[] = [];
 
-  if (segment?.type === 'solid') {
+  if (segment?.type === 'solid' && segment.blocks === 'movement') {
+    entries.push({ type: 'item', label: t('wall.removeWindow'), icon: 'brick-wall', onClick: () => {
+      walls.selectSegment(segment.id);
+      walls.updateSelected({ blocks: undefined });
+    } });
+  } else if (segment?.type === 'solid') {
     entries.push(
       { type: 'item', label: t('wall.placeDoor'), icon: 'door-open', onClick: () => context.doors.start(segment.id, 'door', at) },
       { type: 'item', label: t('wall.placeSecretDoor'), icon: 'lock', onClick: () => context.doors.start(segment.id, 'secret-door', at) },
+      { type: 'item', label: t('wall.placeWindow'), icon: 'panels-top-left', onClick: () => context.doors.start(segment.id, 'window', at) },
     );
   }
 

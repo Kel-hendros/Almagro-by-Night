@@ -16,6 +16,8 @@ Con las dependencias del motor instaladas, ejecutar también `node scripts/grid-
 
 Desde `map-engine`, `node scripts/atlas-online.mjs` prueba las colisiones, la visión desde la posición alcanzada, el ajuste a la grilla y el movimiento libre del narrador. Para comparar con otra versión, agregar la ruta al repositorio de Atlas como argumento.
 
+Para probar la edición de ventanas, ejecutar `node scripts/window.mjs` desde `map-engine`. En el mapa, como narrador, elegir **Iluminación → Dibujar muros**. Hacer clic derecho en un muro, elegir **Colocar ventana**, mover la vista previa y confirmar con un clic. Desde una sesión de jugador se debe poder mirar a través del tramo sin cruzarlo. Con **Quitar ventana** el tramo vuelve a bloquear la visión.
+
 ## Antes de publicar
 
 Aplicar `sql/map_grid_scale.sql` y `sql/map_grid_opacity.sql` después de `sql/map_scenes.sql`. La visibilidad inicial es del 67 %. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.

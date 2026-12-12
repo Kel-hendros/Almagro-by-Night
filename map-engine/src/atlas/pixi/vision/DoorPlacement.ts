@@ -7,7 +7,7 @@ import type { WallInteraction } from './WallInteraction';
 import type { WallRenderer } from './WallRenderer';
 import { levelObjects } from '../../levels/levelObjects';
 
-type DoorType = 'door' | 'secret-door';
+type DoorType = 'door' | 'secret-door' | 'window';
 
 /** World pixels: how wide a door is on a map without a grid. */
 const DOOR_WIDTH_WITHOUT_GRID = 40;
@@ -69,7 +69,7 @@ export class DoorPlacement {
       this.cancel();
       return;
     }
-    const door = placeDoor(wall, placing.at, this.width(), placing.doorType).find((piece) => piece.type === placing.doorType);
+    const door = placeDoor(wall, placing.at, this.width(), placing.doorType).find((piece) => placing.doorType === 'window' ? piece.blocks === 'movement' : piece.type === placing.doorType);
     if (door) this.renderer.preview.showDoor(door.p1, door.p2, placing.doorType);
   }
 

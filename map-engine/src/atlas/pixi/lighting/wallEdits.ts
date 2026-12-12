@@ -50,14 +50,16 @@ export function doorSpan(length: number, share: number, width: number): [number,
  * `at`: the door and the pieces of wall left beside it, which all keep what the wall blocks and
  * its chain.
  */
-export function placeDoor(wall: WallSegment, at: Point, width: number, doorType: 'door' | 'secret-door'): WallInput[] {
+export function placeDoor(wall: WallSegment, at: Point, width: number, doorType: 'door' | 'secret-door' | 'window'): WallInput[] {
   const [start, end] = doorSpan(Math.hypot(wall.p2.x - wall.p1.x, wall.p2.y - wall.p1.y), shareAlong(wall, at) ?? 0.5, width);
   const shared = keptByParts(wall);
   const from = pointAlong(wall, start);
   const to = pointAlong(wall, end);
   return [
     ...(start > 0 ? [{ type: wall.type, p1: wall.p1, p2: from, ...shared }] : []),
-    { type: doorType, p1: from, p2: to, closed: true, ...shared },
+    doorType === 'window'
+      ? { type: 'solid', p1: from, p2: to, ...shared, blocks: 'movement' }
+      : { type: doorType, p1: from, p2: to, closed: true, ...shared },
     ...(end < 1 ? [{ type: wall.type, p1: to, p2: wall.p2, ...shared }] : []),
   ];
 }

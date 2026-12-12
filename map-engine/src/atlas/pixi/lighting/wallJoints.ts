@@ -61,7 +61,7 @@ export function removeDoor(walls: Record<string, WallSegment>, doorId: string): 
   for (const end of [door.p1, door.p2]) {
     const others = endsAt(end, walls).filter((other) => other.wallId !== doorId);
     const other = others.length === 1 ? walls[others[0]!.wallId] : undefined;
-    if (!other || other.type !== 'solid' || !collinear(other, wall)) continue;
+    if (!other || other.type !== 'solid' || other.blocks === 'movement' || !collinear(other, wall)) continue;
     wall = joined(withoutIdentity(other), wall, end);
     remove.push(other.id);
   }

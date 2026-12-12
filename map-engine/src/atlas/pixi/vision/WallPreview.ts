@@ -122,6 +122,11 @@ export class WallPreview {
 
     const color = doorType === 'secret-door' ? 0xff8844 : 0x44aaff;
 
+    if (doorType === 'window') {
+      drawDashedLine(g, from.x, from.y, to.x, to.y, color, 4, 3, 5);
+      return;
+    }
+
     // Door segment preview line
     g.moveTo(from.x, from.y);
     g.lineTo(to.x, to.y);

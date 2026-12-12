@@ -52,7 +52,37 @@ MAP_EDITS = {
         (r'^  // The window is a cut[^\n]+\n  const factor = [^\n]+\n  const origin = [^\n]+',
          '  const factor = rect.width / image.width;\n  const origin = rect;'),
     ],
+    # Una ventana se coloca como una puerta, pero se guarda como muro que solo frena el movimiento.
+    'pixi/lighting/wallEdits.ts': [
+        (r"doorType: 'door' \| 'secret-door'", r"\g<0> | 'window'"),
+        (r"^    (\{ type: doorType, .* \}),$",
+         "    doorType === 'window'\n      ? { type: 'solid', p1: from, p2: to, ...shared, blocks: 'movement' }\n      : " + r"\1,"),
+    ],
+    'pixi/vision/DoorPlacement.ts': [
+        (r"^type DoorType = 'door' \| 'secret-door'", r"\g<0> | 'window'"),
+        (r"piece\.type === placing\.doorType", r"placing.doorType === 'window' ? piece.blocks === 'movement' : \g<0>"),
+    ],
+    'pixi/vision/WallPreview.ts': [
+        (r"^    // Door segment preview line$", r'''    if (doorType === 'window') {
+      drawDashedLine(g, from.x, from.y, to.x, to.y, color, 4, 3, 5);
+      return;
+    }
+
+\g<0>'''),
+    ],
+    # Al quitar una puerta contigua no extender el vidrio sobre el resto del muro.
+    'pixi/lighting/wallJoints.ts': [
+        (r"other\.type !== 'solid' \|\| !collinear", r"other.type !== 'solid' || other.blocks === 'movement' || !collinear"),
+    ],
     'pixi/lighting/lightingMenus.ts': [
+        (r"^  if \(segment\?\.type === 'solid'\) \{$", r'''  if (segment?.type === 'solid' && segment.blocks === 'movement') {
+    entries.push({ type: 'item', label: t('wall.removeWindow'), icon: 'brick-wall', onClick: () => {
+      walls.selectSegment(segment.id);
+      walls.updateSelected({ blocks: undefined });
+    } });
+  } else if (segment?.type === 'solid') {'''),
+        (r"^      \{ type: 'item', label: t\('wall\.placeSecretDoor'\).*$",
+         r"\g<0>" + "\n      { type: 'item', label: t('wall.placeWindow'), icon: 'panels-top-left', onClick: () => context.doors.start(segment.id, 'window', at) },"),
         (r'^  lightAt: .*;$', r'\g<0>\n  duplicateLight(lightId: string): void;'),
         (r'^  const entries = lightMenuEntries\(context.store, lightId\);$',
          r"\g<0>" + "\n  if (entries.length) entries.splice(-1, 0, { type: 'item', label: t('common.duplicate'), icon: 'files', onClick: () => context.duplicateLight(lightId) });"),
@@ -81,6 +111,10 @@ MAP_EDITS = {
     ],
 }
 for language in ('en', 'es'):
+    place, remove = ('Colocar ventana', 'Quitar ventana') if language == 'es' else ('Place window', 'Remove window')
+    MAP_EDITS[f'i18n/locales/{language}/wall.ts'] = [
+        (r"^  'wall\.placeSecretDoor': .*$", r"\g<0>" + f"\n  'wall.placeWindow': '{place}',\n  'wall.removeWindow': '{remove}',"),
+    ]
     MAP_EDITS[f'i18n/locales/{language}/pin.ts'] = PIN_TEXT
     MAP_EDITS[f'i18n/locales/{language}/pinMenu.ts'] = [(r"^  'pinMenu\.rollEncounter': [^\n]*\n", '')]
 
@@ -314,7 +348,7 @@ def main():
         out.write('\n## Archivos compartidos\n\n'
                   'El mapa recibe el resultado de la ficha por las notificaciones de la app. '
                   'El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. '
-                  'También adapta los textos, el teclado, el cubo de salas y el menú de las luces para la web (`MAP_EDITS`):\n\n'
+                  'También adapta los textos, el teclado, el cubo de salas, las ventanas y el menú de las luces para la web (`MAP_EDITS`):\n\n'
                   + ''.join(f'- `{name}`\n' for name in sorted(MAP_EDITS)))
         if used:
             out.write('\n## Reemplazos\n\n'
