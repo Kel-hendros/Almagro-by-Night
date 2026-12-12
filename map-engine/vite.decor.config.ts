@@ -5,7 +5,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     emptyOutDir: false,
-    sourcemap: true,
+    sourcemap: 'hidden',
     lib: {
       entry: 'src/engine/decorSilhouette.ts',
       formats: ['es'],

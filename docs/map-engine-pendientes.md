@@ -234,6 +234,4 @@ Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 |---|---|
 | **Aplicar y probar en Supabase** `sql/map_grid_scale.sql` (metros por casilla), `sql/map_grid_opacity.sql` (visibilidad) y `sql/map_encounters.sql` después de `sql/map_scenes.sql` y `encounter_bridge.sql`, antes de publicar el cliente. | Mesa crea juntos un encuentro y una escena. El encuentro controla el acceso. Los enlaces de la ficha también resuelven la escena por `encounter_id`. Los encuentros sin escena quedan fuera de la aplicación y se conservan sus datos y archivos. Ver [pruebas y permisos](../tests/map-encounters/README.md). |
 | **Participantes e iniciativa.** | Después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`, aplicar `sql/map_initiative.sql` y luego `sql/map_health.sql` antes de publicar el cliente. La mesa local ya usa esta versión. |
-| **Publicarlo.** | `map-engine/dist/` no se sube al repositorio y GitHub Pages no compila: hay que decidir cómo llega el compilado. |
-| **Crédito de Atlas VTT (AGPL).** | `map-engine/src/atlas/UPSTREAM.md` dice de qué versión de Atlas es cada archivo. Falta mostrarlo en la aplicación. |
 | **La regla "sin grilla en la lógica" de `CLAUDE.md`.** Los tokens se ajustan a la grilla al soltarlos, como en Atlas. | A revisar: o se cambia la regla para el mapa nuevo, o se apaga el ajuste. |
