@@ -22,6 +22,15 @@ Para probar la edición de ventanas, ejecutar `node scripts/window.mjs` desde `m
 
 Para los pedidos de apertura, ejecutar `node scripts/door-requests.mjs` desde `map-engine`. Con dos sesiones en el mismo encuentro, acercar un PJ a una puerta cerrada y pulsar su ícono. Verificar el **!** en la puerta del narrador. Probar zoom, desplazar el mapa hasta dejar la puerta fuera de la vista y pulsar la marca del borde. Comprobar que la puerta sigue cerrada, cerrar la tarjeta con Escape, esperar un minuto y volver a pulsar la marca. Rechazar, volver a pedir y aceptar. Probar también dos puertas a la vez y dos PJ ante la misma puerta. La cantidad debe bajar al rechazar uno. Con una traba, solo el narrador debe ver **Destrabar y abrir**. Verificar que la apertura se vea en ambas sesiones, que al alejarse se retire un pedido pendiente y que no aparezcan marcas de jugador en puertas secretas, en la oscuridad o en la niebla.
 
+Para probar el arrastre de tokens en Chrome, compilar el motor y ejecutar desde la raíz con Chrome instalado. Usa dos vistas del motor con el canal y el guardado simulados. Verifica que la selección se mueva en conjunto, que el otro cliente reciba las posiciones durante el arrastre y que un movimiento individual posterior no desplace al grupo.
+
+```sh
+npm --prefix map-engine run build
+npm install --prefix "$pruebas" --ignore-scripts playwright@1.65.1
+cp tests/map-encounters/group-drag.mjs "$pruebas/"
+node "$pruebas/group-drag.mjs"
+```
+
 ## Antes de publicar
 
 Aplicar `sql/map_grid_scale.sql` y `sql/map_grid_opacity.sql` después de `sql/map_scenes.sql`. La visibilidad inicial es del 67 %. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.

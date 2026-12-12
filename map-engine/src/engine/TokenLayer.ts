@@ -21,7 +21,7 @@ import type { TokenGroupContainer } from '../atlas/pixi/token-renderer/types';
 import { loadAsset, unloadAsset } from '../atlas/pixi/utils/assetLifecycle';
 import { textureCanvas } from '../atlas/pixi/utils/textureCanvas';
 import type { TokenEntity } from '../atlas/types';
-import type { MapToken, SceneStore } from './sceneStore';
+import type { MapToken, SceneStore, TokenPosition } from './sceneStore';
 
 /** Constante de tiempo con que un token ajeno se acerca a donde lo llevan: alisa los saltos de la red. */
 const FOLLOW_TIME_CONSTANT_MS = 45;
@@ -575,14 +575,20 @@ export class TokenLayer {
       return;
     }
     const limits = this.movementLimits();
+    // moveToken dispara sync() de inmediato y restablece los destinos de los demás.
+    // Primero resolver el ajuste de todo el grupo, luego publicar una sola vez.
+    const positions: TokenPosition[] = [];
     for (const each of drag.starts.keys()) {
       const other = this.views.get(each);
       if (!other) continue;
       const snapped = isDecor(other.drawn) ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
       other.target = snapped;
-      this.deps.store.getState().moveToken(each, snapped.x, snapped.y);
-      holdDecor(this.deps.store, each, null);
-      this.deps.onDrop(each, snapped.x, snapped.y);
+      positions.push({ id: each, x: snapped.x, y: snapped.y });
+    }
+    this.deps.store.getState().moveTokens(positions);
+    for (const { id, x, y } of positions) {
+      holdDecor(this.deps.store, id, null);
+      this.deps.onDrop(id, x, y);
     }
   }
 

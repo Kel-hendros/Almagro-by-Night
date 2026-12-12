@@ -1,9 +1,8 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { MapView } from '../engine/MapView';
 import type { MapToken, SceneGrid } from '../engine/sceneStore';
+import { dragPositions, tokenDragSender } from '../engine/tokenDragSync';
 
-/** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
-const DRAG_SEND_INTERVAL_MS = 33;
 /** Cuánto espera quien entra a que alguien le cuente la escena antes de darla por vacía. */
 const HELLO_TIMEOUT_MS = 900;
 
@@ -40,31 +39,24 @@ export function connectScene(options: SceneSyncOptions): SceneSync {
   const store = view.store;
   let ready = false;
   let helloTimer: number | undefined;
-  let pendingDrag: DragMessage | null = null;
-  let dragTimer: number | undefined;
-  let lastDragSent = 0;
 
   const send = (event: string, payload: object): void => {
     void channel.send({ type: 'broadcast', event, payload });
   };
+  const drags = tokenDragSender((message) => send('drag', message));
   const becomeReady = (receivedScene: boolean): void => {
     if (ready) return;
     ready = true;
     window.clearTimeout(helloTimer);
     options.onReady?.(receivedScene);
   };
-  const flushDrag = (): void => {
-    dragTimer = undefined;
-    if (!pendingDrag) return;
-    lastDragSent = performance.now();
-    send('drag', pendingDrag);
-    pendingDrag = null;
-  };
 
   channel
     .on('broadcast', { event: 'drag' }, ({ payload }) => {
-      const { id, x, y } = payload as DragMessage;
-      view.showRemoteDrag(id, x, y);
+      for (const { id, x, y } of dragPositions(payload)) {
+        if (!store.getState().tokens[id]) continue;
+        view.showRemoteDrag(id, x, y);
+      }
     })
     .on('broadcast', { event: 'drop' }, ({ payload }) => {
       const { id, x, y } = payload as DragMessage;
@@ -93,16 +85,9 @@ export function connectScene(options: SceneSyncOptions): SceneSync {
     });
 
   return {
-    sendDrag(id, x, y) {
-      pendingDrag = { id, x, y };
-      if (dragTimer !== undefined) return;
-      const wait = Math.max(0, DRAG_SEND_INTERVAL_MS - (performance.now() - lastDragSent));
-      dragTimer = window.setTimeout(flushDrag, wait);
-    },
+    sendDrag: drags.queue,
     sendDrop(id, x, y) {
-      window.clearTimeout(dragTimer);
-      dragTimer = undefined;
-      pendingDrag = null;
+      drags.clear();
       send('drop', { id, x, y } satisfies DragMessage);
     },
     sendToken(token) {
@@ -110,7 +95,7 @@ export function connectScene(options: SceneSyncOptions): SceneSync {
     },
     async disconnect() {
       window.clearTimeout(helloTimer);
-      window.clearTimeout(dragTimer);
+      drags.clear();
       await client.removeChannel(channel);
     },
   };

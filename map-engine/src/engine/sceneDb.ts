@@ -10,9 +10,8 @@ import { fogLookForFile, readFogLook, type FogLook } from '../atlas/fog/fogLook'
 import { DEFAULT_GRID_ALPHA } from './sceneStore';
 import type { DrawingStroke, FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapPin, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TextElement, TokenChanges, TokenVision } from './sceneStore';
 import { readMeasure } from '../atlas/measure/keptMeasures';
+import { dragPositions, tokenDragSender } from './tokenDragSync';
 
-/** Cada cuánto, como mucho, sale la posición de un token que se arrastra. */
-const DRAG_SEND_INTERVAL_MS = 33;
 /** Sin noticias de un arrastre ajeno por este tiempo, el token vuelve a su lugar guardado. */
 const REMOTE_DRAG_TIMEOUT_MS = 2500;
 /** Cada cuánto, como mucho, se guardan los cambios de paredes, luces e iluminación. */
@@ -637,9 +636,6 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   /** Dónde está cada token según lo guardado: a donde vuelve si un movimiento se rechaza. */
   const saved = new Map<string, { x: number; y: number }>();
   const remoteDragTimers = new Map<string, number>();
-  let pendingDrag: { id: string; x: number; y: number } | null = null;
-  let dragTimer: number | undefined;
-  let lastDragSent = 0;
   let subscribedBefore = false;
   let closed = false;
 
@@ -945,6 +941,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const send = (event: string, payload: object): void => {
     void channel.send({ type: 'broadcast', event, payload });
   };
+  const drags = tokenDragSender((message) => send('drag', message));
 
   const mine = (token: MapToken) => !!token.characterSheetId && mySheets.has(token.characterSheetId);
   const doors = doorRequests({
@@ -958,10 +955,12 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     .on('broadcast', { event: 'door-request' }, ({ payload }) => doors.receive(payload))
     .on('broadcast', { event: 'door-dismiss' }, ({ payload }) => doors.dismiss(payload))
     .on('broadcast', { event: 'drag' }, ({ payload }) => {
-      const { id, x, y } = payload as { id: string; x: number; y: number };
-      view.showRemoteDrag(id, x, y);
-      window.clearTimeout(remoteDragTimers.get(id));
-      remoteDragTimers.set(id, window.setTimeout(() => endRemoteDrag(id), REMOTE_DRAG_TIMEOUT_MS));
+      for (const { id, x, y } of dragPositions(payload)) {
+        if (!store.getState().tokens[id]) continue;
+        view.showRemoteDrag(id, x, y);
+        window.clearTimeout(remoteDragTimers.get(id));
+        remoteDragTimers.set(id, window.setTimeout(() => endRemoteDrag(id), REMOTE_DRAG_TIMEOUT_MS));
+      }
     })
     .on('broadcast', { event: 'laser' }, ({ payload }) => {
       const laser = readRemoteLaser(payload);
@@ -1081,14 +1080,6 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       subscribedBefore = true;
     });
 
-  const flushDrag = (): void => {
-    dragTimer = undefined;
-    if (!pendingDrag) return;
-    lastDragSent = performance.now();
-    send('drag', pendingDrag);
-    pendingDrag = null;
-  };
-
   return {
     role,
     get scene() { return scene; },
@@ -1097,15 +1088,9 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     sendLaser(state) {
       send('laser', { who: laserId, ...state });
     },
-    sendDrag(id, x, y) {
-      pendingDrag = { id, x, y };
-      if (dragTimer !== undefined) return;
-      dragTimer = window.setTimeout(flushDrag, Math.max(0, DRAG_SEND_INTERVAL_MS - (performance.now() - lastDragSent)));
-    },
+    sendDrag: drags.queue,
     async dropToken(id, x, y) {
-      window.clearTimeout(dragTimer);
-      dragTimer = undefined;
-      pendingDrag = null;
+      drags.clear();
       const { error } = await client.rpc('move_map_token', { p_token_id: id, p_x: x, p_y: y });
       if (!error) {
         saved.set(id, { x, y });
@@ -1203,7 +1188,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       await saving;
       if (saveAgain) await save();
       closed = true;
-      window.clearTimeout(dragTimer);
+      drags.clear();
       for (const timer of remoteDragTimers.values()) window.clearTimeout(timer);
       await client.removeChannel(channel);
     },

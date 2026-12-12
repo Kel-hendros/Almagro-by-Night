@@ -188,6 +188,8 @@ export function squareGrid(size: number): SceneGrid {
   return { type: 'square', size, alpha: DEFAULT_GRID_ALPHA, metersPerCell: 1, offsetX: 0, offsetY: 0 };
 }
 
+export type TokenPosition = Pick<MapToken, 'id' | 'x' | 'y'>;
+
 export interface SceneState {
   grid: SceneGrid;
   tokens: Record<string, MapToken>;
@@ -267,6 +269,7 @@ export interface SceneState {
   removeFog(id: string): void;
   putToken(token: MapToken): void;
   moveToken(id: string, x: number, y: number): void;
+  moveTokens(positions: readonly TokenPosition[]): void;
   patchToken(id: string, changes: TokenChanges): void;
   removeToken(id: string): void;
 }
@@ -307,6 +310,18 @@ function appended(fog: Record<string, FogOperation>, strokes: readonly FogOperat
     next[id] = { id, kind: 'fog', timestamp: start + index, ...stroke } as FogOperation;
   });
   return next;
+}
+
+/** Publica todas las posiciones juntas para que la vista nunca lea una selección a medio mover. */
+function movedTokens(state: SceneState, positions: readonly TokenPosition[]) {
+  let tokens = state.tokens;
+  for (const { id, x, y } of positions) {
+    const token = tokens[id];
+    if (!token || (token.x === x && token.y === y)) continue;
+    if (tokens === state.tokens) tokens = { ...tokens };
+    tokens[id] = { ...token, x, y };
+  }
+  return tokens === state.tokens ? state : { tokens };
 }
 
 /** El estado de una escena. Lo que se dibuja y lo que se sincroniza sale de acá. Lleva el historial de Atlas (`store.temporal`). */
@@ -391,11 +406,8 @@ export function createSceneStore(grid: SceneGrid): SceneStore {
     putFog: (operation) => set((state) => ({ fog: { ...state.fog, [operation.id]: operation } })),
     removeFog: (id) => set((state) => ({ fog: without(state.fog, id) })),
     putToken: (token) => set((state) => ({ tokens: { ...state.tokens, [token.id]: token } })),
-    moveToken: (id, x, y) => set((state) => {
-      const token = state.tokens[id];
-      if (!token || (token.x === x && token.y === y)) return state;
-      return { tokens: { ...state.tokens, [id]: { ...token, x, y } } };
-    }),
+    moveToken: (id, x, y) => set((state) => movedTokens(state, [{ id, x, y }])),
+    moveTokens: (positions) => set((state) => movedTokens(state, positions)),
     patchToken: (id, changes) => set((state) => {
       const token = state.tokens[id];
       if (!token) return state;
