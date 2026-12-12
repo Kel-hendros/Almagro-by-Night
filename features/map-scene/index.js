@@ -1308,6 +1308,7 @@
         onSceneChange: (scene) => {
           if (current !== opening) return;
           el("map-scene-status").value = scene.status;
+          opening.updateTurns?.();
           el("map-scene-title").textContent = scene.name;
         },
         onClosed: () => {

@@ -44,3 +44,9 @@ En Encuentros, cambiar entre Listado, Arquetipos y Decorados. Editar una imagen 
 ### Zoom en la ficha del jugador
 
 Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo con la rueda y con el gesto de pinza. Repetir por debajo de 980 px de ancho, donde aparece la navegación inferior. El mapa debe cambiar de escala alrededor del puntero. El encabezado de la ficha, la iniciativa y el marco del mapa deben quedarse quietos, incluso al llegar a los límites de zoom. Cambiar el ancho de la ventana debe conservar el centro de la cámara. Cerrar y volver a desplegar el encuentro debe conservar la vista.
+
+## Fichas e iniciativa
+
+`database.mjs` aplica dos veces `sql/map_initiative.sql` y comprueba la sincronización de participantes, los permisos de tirada, la preservación de resultados, los cambios de turno y el rechazo de una versión desactualizada. `interface.mjs` cubre el mensaje de la ficha, la iniciativa cero, los datos de salud, las disciplinas, la visibilidad, Celeridad y el gasto por ronda.
+
+Para probar con dos sesiones locales, abrir el encuentro **En juego** como narrador y la hoja de un PJ que tenga un token. Con el mapa plegado, tirar iniciativa en la ficha. El resultado debe aparecer en el panel sin recargar. Verificar que los PNJ ocultos sólo figuren para el narrador. Tirar por los PNJ, mostrar uno e iniciar combate. Pasar de turno y comprobar el aviso de la hoja. Cada vez que el ciclo vuelve al primer personaje aumenta la ronda. La flecha circular restablece la iniciativa tras confirmar. Todavía se puede mover fuera de turno.

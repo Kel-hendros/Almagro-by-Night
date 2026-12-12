@@ -114,6 +114,11 @@
             </summary>
             <p id="map-turns-empty">Cargando iniciativa…</p>
             <ol id="map-turns-list" aria-live="polite"></ol>
+            <div id="map-turns-controls" hidden>
+                <button type="button" class="btn btn--secondary btn--sm" id="map-turns-npcs">Tirar PNJ</button>
+                <button type="button" class="btn btn--primary btn--sm" id="map-turns-next">Iniciar combate</button>
+                <button type="button" class="btn-icon" id="map-turns-reset" title="Reiniciar iniciativa" aria-label="Reiniciar iniciativa"><i data-lucide="rotate-ccw"></i></button>
+            </div>
         </details>
         <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
              la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
@@ -198,6 +203,11 @@
 <script src="features/map-scene/pin-note.js"></script>
 <script src="features/map-scene/toolbar.js"></script>
 <script src="features/map-scene/library.js"></script>
+<script src="features/character-sheets/disciplineRepository.js"></script>
+<script src="features/character-sheets/modules/movement.js"></script>
+<script src="features/active-encounter/encounter-powers.js"></script>
+<script src="features/active-encounter/active-encounter-turns.js"></script>
+<script src="features/map-scene/participants.js"></script>
 <script src="features/map-scene/encounter.js"></script>
 <script src="features/map-scene/index.js"></script>
 <script>

@@ -11,7 +11,7 @@ const run = async (text) => {
     process.exit(1);
   }
 };
-const id = (n) => "10000000-0000-4000-9000-00000000000" + n;
+const id = (n) => "10000000-0000-4000-9000-" + String(n).padStart(12, "0");
 const [n, p, x, c, legacy] = [1, 2, 3, 4, 5].map(id);
 await run(`
 create role anon;
@@ -30,7 +30,7 @@ alter table public.encounters enable row level security;
 create policy encounters_select_policy on public.encounters for select to authenticated using(status='in_game');
 create function public.is_narrator_or_chronicle_owner(chronicle_id uuid) returns bool language sql stable as $$select auth.uid()='${n}' and chronicle_id='${c}'$$;
 create function public.get_my_chronicle_ids() returns setof uuid language sql stable as $$select '${c}'::uuid where auth.uid() in ('${n}','${p}')$$;
-create function public.get_my_character_sheet_ids() returns setof uuid language sql stable as $$select id from public.character_sheets$$;
+create function public.get_my_character_sheet_ids() returns setof uuid language sql stable as $$select id from public.character_sheets where id=auth.uid()$$;
 create table realtime.messages(topic text,event text);
 create function realtime.topic() returns text language sql as $$select current_setting('app.topic')$$;
 create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$insert into realtime.messages values($3,$2)$$;
@@ -47,9 +47,13 @@ await run(scaleMigration);
 await run(fs.readFileSync("encounter_bridge.sql", "utf8").split("-- 3. RPC")[0]);
 const active = async () =>
   (await q("select public.get_active_encounter_for_chronicle('" + c + "') active"))[0].active;
+await run(fs.readFileSync("sql/map_tokens_vision_light.sql", "utf8"));
+const initiative = fs.readFileSync("sql/map_initiative.sql", "utf8");
 const migration = fs.readFileSync("sql/map_encounters.sql", "utf8");
 await run(migration);
 await run(migration);
+await run(initiative);
+await run(initiative);
 await run(
   `grant select,insert,delete,update on all tables in schema public to authenticated; set role authenticated; set app.actor='${n}';`,
 );
@@ -124,6 +128,49 @@ assert.equal(await role(), null);
 assert.equal(await count("encounters"), 0);
 assert.equal(await count("map_scenes"), 0);
 await as(n);
+// Un rol controla los cambios de iniciativa. Sólo se comparte el resultado.
+await q(`insert into character_sheets values ('${p}'), ('${x}')`);
+const add = (tid, sheet, resource = null) => q(`insert into map_tokens(id,scene_id,name,x,y,character_sheet_id,resource)
+ values ('${tid}','${first.scene_id}','Selene',0,0,${sheet ? "'" + sheet + "'" : "null"},${resource ? "'" + JSON.stringify(resource) + "'" : "null"})`);
+const change = async (action, target, value, previous = null) => (await db.query(
+  "select change_map_initiative($1,$2,$3,$4,$5) d", [first.id, action, target, value, previous ? JSON.stringify(previous) : null])).rows[0].d;
+await add(id(7),p);
+await add(id(8),null,{kind:"decor"});
+await add(id(9),null,{kind:"object"});
+await add(id(10),null,{kind:"archetype"});
+await add(id(11),null,{kind:"npc"});
+await add(id(12),p);
+assert.equal((await active()).instances.length,3);
+await as(x);
+await assert.rejects(change("sheet",p,14), {code:"42501"});
+await as(p);
+assert.equal((await change("sheet",p,0)).instances.find(i=>i.isPC).initiative,0);
+await assert.rejects(change("sheet",x,14), {code:"42501"});
+await assert.rejects(change("score",id(7),14), {code:"42501"});
+await assert.rejects(change("advance",id(7),1), {code:"42501"});
+await assert.rejects(change("reset",null,null), {code:"42501"});
+const rolled=await change("sheet",p,14);
+await as(n);
+const scored=await change("score",id(10),12);
+assert.equal(scored.instances.find(i=>i.isPC).initiative,14);
+await assert.rejects(change("advance",id(7),1,rolled), {code:"40001"});
+await change("advance",id(7),1,scored);
+assert.equal((await active()).activeInstanceId,id(7));
+await q(`delete from map_tokens where id='${id(7)}'`);
+const pc=(await active()).instances.find(i=>i.isPC);
+assert.equal(pc.mapTokenId,id(12));
+assert.equal(pc.initiative,14);
+await q(`update map_tokens set hidden=true where id='${id(12)}'`);
+assert.equal((await active()).activeInstanceId,null);
+await as(p);
+assert.equal(await change("sheet",p,18),null);
+await as(n);
+const now=await change("score",id(10),16);
+const cleared=await change("reset",null,null,now);
+assert(cleared.instances.every(i=>i.initiative==null));
+await q(`delete from map_tokens where id='${id(12)}'`);
+assert(!(await active()).instances.some(i=>i.isPC));
+console.log("OK: tokens, iniciativa de ficha, propiedad, duplicados, turnos y cambios concurrentes");
 await update(first, "archived");
 await as(p);
 assert.equal(await role(), null);

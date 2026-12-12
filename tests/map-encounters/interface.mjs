@@ -178,7 +178,7 @@ assert.equal(managerFetches, 1);
 assert.deepEqual(sections, ["templates", "decor"]);
 assert.equal(player.get("#modal-decor"), null);
 
-const sheet = world("");
+const sheet = world('<iframe id="acs-frame"></iframe>');
 sheet.w.ABNActiveCharacterSheet = { service: { getSheetIdFromHash: () => "sheet" } };
 load(sheet.w, "features/active-character-sheet/encounter-bridge.js");
 const snapshots = [];
@@ -190,6 +190,31 @@ await bridge.connect();
 await tick();
 assert.equal(bridge.state.connected, true);
 assert.equal(snapshots.at(-1).encounterId, bridge.state.encounterId);
+// El resultado sale de la hoja de PJ, nunca del mapa superpuesto ni de otro emisor.
+const sheetRpc = sheet.w.supabase.rpc;
+const rolls = [];
+sheet.w.supabase.rpc = (name, args) => {
+  if (name === "change_map_initiative") {
+    rolls.push(args);
+    return Promise.resolve({ data: {} });
+  }
+  return sheetRpc(name, args);
+};
+sheet.w.supabase.channel = ((original) => (topic) => ({ ...original(topic), send: noop }))(sheet.w.supabase.channel);
+const result = { type: "abn-dice-roll-result", rollType: "initiative", total: 0 };
+for (const source of [sheet.w, sheet.get("#acs-frame").contentWindow]) {
+  sheet.w.dispatchEvent(new sheet.w.MessageEvent("message", { source, data: result }));
+}
+await tick();
+assert.equal(rolls.length, 1);
+assert.equal(rolls[0].p_target, "sheet");
+assert.equal(rolls[0].p_value, 0);
+const own = { id: "pc", characterSheetId: "sheet", isPC: true };
+const extra = { id: "bonus", isExtraAction: true, extraActionSourceInstanceId: "pc" };
+sheet.channels.get("sheet-encounter-bridge-e").notify({new: {
+  id:"e", status:"in_game", data:{ instances:[own,extra], round:2, activeInstanceId:"bonus" },
+}});
+assert(bridge.isMyTurn());
 const map = world(read("fragments/map-scene.html"), "#map-scene?id=s");
 const { w } = map;
 w.localStorage.setItem("currentChronicleId", "c");
@@ -232,6 +257,36 @@ w.ABNMapEngine = {
 };
 load(w, "features/shared/tags.js");
 load(w, "features/map-scene/library.js");
+load(w, "features/active-encounter/active-encounter-turns.js");
+load(w, "features/active-encounter/encounter-powers.js");
+load(w, "features/character-sheets/modules/movement.js");
+load(w, "features/character-sheets/disciplineRepository.js");
+load(w, "features/map-scene/participants.js");
+const details = w.ABNMapScene.participants.describe({}, {}, {
+  "destreza-value": 3, tempDestreza: 1, "astucia-value": 2,
+  "magullado-value": 1, "malherido-value": 2,
+  disciplines: [{id:27,level:2},{id:29,level:1}],
+});
+assert.equal(details.dex, 4);
+assert.equal(details.remaining, 5);
+assert.equal(details.speeds[0].speed, 3);
+assert.equal(details.powers.join(","), "Ofuscación,Manto de la Noche");
+const guard = w.ABNMapScene.participants.describe({resource: {
+  kind: "archetype", health: 4, maxHealth: 6,
+  groups: [{ fields: [{name:"Destreza",value:2},{name:"Astucia",value:3},{name:"Vuelo",value:1}] }],
+}}, {});
+assert.equal(guard.powers[0], "Volar");
+assert.equal(guard.remaining, 4);
+assert.equal(guard.dex + guard.wits, 5);
+const order = {round:1,activeInstanceId:"bonus",instances:[
+  {...extra,extraActionRound:1,health:7,initiative:6},
+  {...own,health:7,initiative:0},
+  {id:"hidden",visible:false,health:7,initiative:12},
+]};
+assert(w.AEEncounterTurns.nextTurn(order));
+assert.equal(order.activeInstanceId,"pc");
+assert.equal(order.round,2);
+assert.equal(order.instances.length,2);
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();
@@ -247,6 +302,8 @@ assert.equal(map.get('#map-scene-grid-opacity [role="slider"]'), null);
 assert.equal(map.get("#map-scene-edit").disabled, true);
 assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
 assert.equal(map.get("#map-turns-list").children.length, 1);
+assert(map.get("#map-turns-controls").hidden);
+assert(!map.get(".turn-score").matches("input"));
 assert.equal(map.get("#map-turns-list [aria-current]").textContent, "13Selene");
 assert.equal(map.get("#map-turns-round").textContent, "Ronda 2");
 assert.equal(map.get("#map-turns").open, true);
@@ -292,6 +349,8 @@ map.get("#map-scene-save").click();
 await tick();
 assert.equal(map.get("#map-scene-title").textContent, "Nombre nuevo");
 assert.equal(map.get("#map-turns-list").children.length, 3);
+assert(!map.get("#map-turns-controls").hidden);
+assert.equal(map.get("#map-turns-list").querySelectorAll("input").length, 2);
 stop();
 active = true;
 await sheet.change();
@@ -462,3 +521,23 @@ assert(!changed);
 crop.clear();
 assert(picture.parentElement.hidden);
 console.log("OK: secciones del narrador, ajuste de transparencia, edición y restablecimiento del recorte");
+
+// Un PJ solo renueva el gasto cada ronda, también si repite el turno al cambiar de ronda.
+const tracker = world('<input id="turn-tracker-state">');
+let hooks;
+tracker.w.ABNSheetHealthBlood = { setConsumeHooks: (h) => { hooks = h; } };
+load(tracker.w, "features/character-sheets/modules/encounter-blood-tracker.js");
+tracker.w.ABNEncounterBloodTracker.init();
+const stateFor = (round,isMyTurn) => tracker.w.dispatchEvent(new tracker.w.MessageEvent("message", {data:{
+  type:"abn-encounter-state", encounterId:"e", connected:true, round,isMyTurn,
+}}));
+stateFor(1,false);
+stateFor(1,true);
+hooks.afterConsume(1);
+stateFor(1,false);
+stateFor(1,true);
+assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),1);
+stateFor(2,true);
+assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),0);
+tracker.w.close();
+console.log("OK: ficha, iniciativa cero, poderes, Celeridad y gasto de sangre por ronda");

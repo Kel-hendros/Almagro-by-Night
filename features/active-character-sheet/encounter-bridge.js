@@ -102,7 +102,9 @@
 
   function isMyTurn() {
     if (!state.connected || !state.myInstance) return false;
-    return state.activeInstanceId === state.myInstance.id;
+    const active = state.instances.find((i) => i.id === state.activeInstanceId);
+    return active?.id === state.myInstance.id ||
+      (active?.isExtraAction === true && active.extraActionSourceInstanceId === state.myInstance.id);
   }
 
   function applyEncounterData(enc) {
@@ -243,6 +245,13 @@
 
     // Dice roll result from character sheet — broadcast to encounter and/or chronicle
     if (data.type === "abn-dice-roll-result") {
+      // La tirada pertenece a esta ficha aun con la persiana cerrada. No depender
+      // de que haya una pestaña del narrador escuchando notificaciones.
+      if (data.rollType === "initiative" && state.connected && state.sheetId &&
+          event.source === document.getElementById("acs-frame")?.contentWindow &&
+          Number.isInteger(data.total) && data.total >= 0) {
+        void recordInitiative(state.encounterId, state.sheetId, data.total);
+      }
       // Broadcast if connected to encounter OR if we have a chronicle ID
       if ((state.connected && state.encounterId) || state.chronicleId) {
         broadcastDiceRoll(data);
@@ -314,6 +323,17 @@
     rollBroadcastChannel = null;
   }
 
+  async function recordInitiative(encounterId, sheetId, total) {
+    try {
+      const { error } = await getSupabase().rpc("change_map_initiative", {
+        p_encounter_id: encounterId, p_action: "sheet", p_target: sheetId, p_value: total,
+      });
+      if (error) throw error;
+    } catch (error) {
+      console.warn("[EncounterBridge] No se pudo registrar la iniciativa", error.message);
+    }
+  }
+
   async function callExtraActionsRPC(encId, sId, count) {
     const supabase = getSupabase();
     if (!supabase) return;
@@ -362,9 +382,10 @@
         return;
       }
       if (state.connected && state.encounterId !== enc?.id) disconnect();
-      if (!enc || state.connected) return;
+      if (!enc) return;
+      const opening = !state.connected;
       applyEncounterData(enc);
-      subscribeToEncounter(enc.id);
+      if (opening) subscribeToEncounter(enc.id);
     }
 
     // El canal de la mesa avisa también al pasar a Listo o Archivado.

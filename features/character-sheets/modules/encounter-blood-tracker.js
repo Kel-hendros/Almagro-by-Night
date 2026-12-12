@@ -33,6 +33,7 @@
       encounterId: encounterId,
       round: encounterRound,
       spent: bloodSpentThisRound,
+      hasResetThisRound,
       activatedDisciplines: activatedDiscs ? Array.from(activatedDiscs) : [],
       celeridadPoints: celeridadPoints,
     });
@@ -47,6 +48,7 @@
     if (!saved) return;
     if (saved.encounterId === encounterId && saved.round === encounterRound) {
       bloodSpentThisRound = saved.spent || 0;
+      hasResetThisRound = saved.hasResetThisRound ?? isMyTurn;
 
       var disciplines = global.ABNSheetDisciplines;
       if (disciplines?.restoreTurnState) {
@@ -194,22 +196,25 @@
     var turnEnded = prevIsMyTurn && !isMyTurn;
     var turnStarted = !prevIsMyTurn && isMyTurn;
 
+    // El último de una ronda puede ser el primero de la siguiente, o el único
+    // participante. Una acción de Celeridad en la misma ronda conserva el gasto.
+    if (isNewRound) hasResetThisRound = false;
     if (isNewEncounter) {
       // Different encounter → full reset, then try to restore
       bloodSpentThisRound = 0;
       hasResetThisRound = false;
       restoreIfMatch();
-    } else if (turnEnded) {
+    } else if (turnEnded && !isNewRound) {
       // My turn just ended → deactivate Potencia, keep Celeridad and blood spent
       deactivatePotencia();
-    } else if (isNewRound && isMyTurn && !hasResetThisRound) {
+    } else if (isNewRound && isMyTurn) {
       // New round and it's my turn → reset everything
       hasResetThisRound = true;
       resetAllForNewRound();
     } else if (isNewRound) {
-      // New round but not my turn yet → restore saved state
-      hasResetThisRound = false;
+      // La ronda cambió mientras terminaba mi turno.
       bloodSpentThisRound = 0;
+      if (turnEnded) deactivatePotencia();
       restoreIfMatch();
     } else if (turnStarted && !hasResetThisRound) {
       // Same round, just became my turn → reset everything

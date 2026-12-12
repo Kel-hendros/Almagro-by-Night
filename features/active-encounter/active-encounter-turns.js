@@ -18,7 +18,7 @@
       wits = parseInt(data.stats["Astucia"], 10) || 0;
     }
 
-    return dex + wits + Math.ceil(Math.random() * 10);
+    return dex + wits + 1 + Math.floor(Math.random() * 10);
   }
 
   function isInstanceDown(inst) {
@@ -100,9 +100,9 @@
       return true;
     }
 
-    // Sort ALL instances (including down/hidden) to preserve initiative positions
+    // Una tirada posterior no desplaza las acciones de Celeridad del final de la ronda.
     const allSorted = [...d.instances].sort(
-      (a, b) => (b.initiative || 0) - (a.initiative || 0),
+      (a, b) => Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative || 0) - (a.initiative || 0),
     );
 
     const currId = d.activeInstanceId;
@@ -117,7 +117,9 @@
       if (!wrapped && currIdx >= 0 && nextIdx <= currIdx) {
         wrapped = true;
       }
-      if (!shouldSkipTurn(allSorted[nextIdx])) {
+      const candidate = allSorted[nextIdx];
+      if (wrapped && candidate.isExtraAction && (candidate.extraActionRound || 0) <= (d.round || 1)) continue;
+      if (!shouldSkipTurn(candidate)) {
         if (wrapped) {
           d.round = (d.round || 1) + 1;
           // Remove expired extra-action instances from previous rounds

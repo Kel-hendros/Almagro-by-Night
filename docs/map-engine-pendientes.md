@@ -154,6 +154,16 @@ suprimir, deshacer y volver a abrir la escena.
 | **Filas del menú lado a lado.** En Atlas "Agrupar / Desagrupar" y "Traer al frente / Enviar al fondo" van de a dos por fila. | Acá cada una es una fila (`atlas-shims/selection/selectionMenu.tsx`): el menú de la pantalla no dibuja filas partidas. |
 | **Sin probar:** agrupar, bloquear, girar y cambiar de tamaño por las manijas, la línea punto a punto, el relleno, y "Borrar → Todo en este mapa". | Es todo código de Atlas sin tocar (`AnnotationsRenderer`); faltó la prueba. |
 
+## Partida y fichas
+
+**En juego** permite abrir la mesa sobre la hoja. La iniciativa tiene su propio ciclo. Cada PJ queda vinculado por el identificador de su ficha, aunque haya varias copias del token. Los PNJ de Mundo y las copias de arquetipos participan por separado. Objetos y decorados no participan. Al colocar, ocultar, mostrar o retirar tokens se actualiza la lista de participantes en `encounters.data.instances`. La ficha envía su iniciativa directamente al encuentro activo. El resultado 0 es válido. La notificación de tirada sigue su recorrido habitual.
+
+El panel flotante permite desplegar salud, Destreza, Astucia, movimiento, disciplinas y poderes disponibles para el narrador o el dueño de la ficha. Los datos de ficha se consultan por separado. La vista de jugador y la previsualización ocultan a los participantes ocultos y sus acciones adicionales. El narrador puede corregir resultados, tirar por los PNJ pendientes, iniciar combate, pasar de turno y reiniciar la iniciativa. Sólo entran en la secuencia los participantes visibles con iniciativa y en condiciones de actuar. Las acciones de Celeridad caducan al cambiar la ronda. Reiniciar conserva los tokens y sus fichas. La ejecución de efectos de poderes y los límites de movimiento quedan pendientes.
+
+### Exploración acordada, pendiente de implementar
+
+Fuera de combate se juega en **rondas simultáneas**. No hay un orden de iniciativa. Cada personaje puede actuar en cualquier momento de la ronda y recorrer, sumando todos sus desplazamientos, hasta **el doble de su velocidad**. Al agotar ese recorrido termina su turno. También puede terminar antes o pasar sin moverse. Quien termina espera al resto. La siguiente vuelta sólo empieza cuando todos los participantes de la ronda hayan terminado o pasado. El estado debe compartirse entre la mesa y la hoja y sobrevivir a recargas. Queda por definir cómo se resuelve una desconexión o una incorporación a mitad de ronda.
+
 ## Biblioteca de recursos
 
 En la crónica, solo el narrador ve Encuentros con Listado, Arquetipos y Decorados. La ficha del jugador muestra el encuentro en juego en su encabezado y lo despliega sobre la hoja. El gestor usa la crónica y el usuario del panel. Los arquetipos siguen siendo propios del usuario o del sistema.
@@ -173,7 +183,7 @@ Se descartan los grupos y las formaciones guardadas de Atlas.
   al PNJ. Si ya hay una sola estadística, la copia queda deshabilitada, incluso para completar
   campos vacíos.
 - **Arquetipo genérico.** Elegir Policía × 3 crea tres instancias numeradas con salud independiente
-  en el encuentro, sin crear entidades en Mundo. Cada token guarda una copia de los grupos de estadísticas, salud y salud máxima. Queda pendiente conectar estos datos con el combate y la iniciativa.
+  en el encuentro, sin crear entidades en Mundo. Cada token guarda una copia de los grupos de estadísticas, salud y salud máxima. El panel usa estos datos para salud e iniciativa.
 
 ### Decorados
 
@@ -187,7 +197,7 @@ En la mesa, Recursos → Decorados reúne las categorías `decor` y `prop` de `e
 
 El clic derecho permite ajustar el ancho de a ¼ de casilla, girar de a 15°, ocultar, bloquear la posición, duplicar y eliminar. El submenú Bloquea permite marcar Paso, Visión y Luz de forma independiente. Los tres empiezan apagados. Los bloqueos y la selección siguen la silueta al mover, girar o cambiar el tamaño del decorado. Las copias anteriores sin silueta conservan el rectángulo hasta que se vuelvan a colocar desde la biblioteca. Al ocultar la copia se suspenden sus bloqueos hasta volver a mostrarla.
 
-La configuración queda en `map_tokens.resource`. El motor calcula los cuatro lados para movimiento, pedidos de puerta, luz y visión. No se crean filas en `map_walls`. Para probar las ocho combinaciones, ejecutar `node scripts/decor.mjs` desde `map-engine`.
+La configuración queda en `map_tokens.resource`. El motor usa los contornos para movimiento, pedidos de puerta, luz y visión. No se crean filas en `map_walls`. Para probar las ocho combinaciones, ejecutar `node scripts/decor.mjs` desde `map-engine`.
 
 ### Tiradas
 
@@ -215,7 +225,7 @@ Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 | Falta | Cómo quedó listo |
 |---|---|
 | **Aplicar y probar en Supabase** `sql/map_grid_scale.sql` (metros por casilla), `sql/map_grid_opacity.sql` (visibilidad) y `sql/map_encounters.sql` después de `sql/map_scenes.sql` y `encounter_bridge.sql`, antes de publicar el cliente. | Mesa crea juntos un encuentro y una escena. El encuentro controla el acceso. Los enlaces de la ficha también resuelven la escena por `encounter_id`. Los encuentros sin escena quedan fuera de la aplicación y se conservan sus datos y archivos. Ver [pruebas y permisos](../tests/map-encounters/README.md). |
-| **Iniciativa, ronda y turno activo en el mapa.** | Falta vincular los tokens con las instancias de `encounters.data` para compartir turnos y movimiento con la ficha. |
+| **Participantes e iniciativa.** | Antes del despliegue aplicar `sql/map_initiative.sql` después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`. La mesa local ya usa esta versión. |
 | **Publicarlo.** | `map-engine/dist/` no se sube al repositorio y GitHub Pages no compila: hay que decidir cómo llega el compilado. |
 | **Crédito de Atlas VTT (AGPL).** | `map-engine/src/atlas/UPSTREAM.md` dice de qué versión de Atlas es cada archivo. Falta mostrarlo en la aplicación. |
 | **La regla "sin grilla en la lógica" de `CLAUDE.md`.** Los tokens se ajustan a la grilla al soltarlos, como en Atlas. | A revisar: o se cambia la regla para el mapa nuevo, o se apaga el ajuste. |
