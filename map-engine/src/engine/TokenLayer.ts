@@ -1,5 +1,5 @@
-import { CanvasSource, Circle, Container, Rectangle, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
-import { blockingWalls, containsPoint, decorBox, holdDecor, isDecor } from './decor';
+import { CanvasSource, Circle, Container, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
+import { blockingWalls, containsPoint, decorBox, decorHitArea, holdDecor, isDecor } from './decor';
 import type { Viewport } from 'pixi-viewport';
 import type { MapSize } from '../atlas/online/movement/movementWalls';
 import { dragPosition, dropPosition, movementLimits } from './tokenMovement';
@@ -344,7 +344,7 @@ export class TokenLayer {
       sprite.alpha = token.hidden ? HIDDEN_TOKEN_ALPHA : 1;
       sprite.eventMode = 'none';
       view.root.addChild(sprite);
-      view.root.hitArea = new Rectangle(-width / 2, -height / 2, width, height);
+      view.root.hitArea = decorHitArea(token, gridSize);
       view.root.rotation = angle;
       view.root.zIndex = -1;
       this.deps.requestRender();

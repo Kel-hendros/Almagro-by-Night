@@ -1,8 +1,8 @@
 import type { GridSystem } from '../atlas/grid/GridSystem';
-import { movementWalls, type MapSize } from '../atlas/online/movement/movementWalls';
+import type { MapSize } from '../atlas/online/movement/movementWalls';
 import { movePath, reaches, type MoveWalls, type Point } from '../atlas/online/movement/wallCollision';
 import type { SceneState } from './sceneStore';
-import { wallSegments } from './wallSegments';
+import { movementBarriers } from './decor';
 
 interface PlayerLimits {
   walls: MoveWalls;
@@ -11,7 +11,7 @@ interface PlayerLimits {
 
 /** El narrador coloca libremente. Las paredes del jugador valen incluso sin iluminación. */
 export function movementLimits(canEdit: boolean, walls: SceneState['walls'], map: MapSize | null): PlayerLimits | null {
-  return canEdit ? null : { walls: movementWalls(wallSegments(walls), map), map };
+  return canEdit ? null : { walls: movementBarriers(walls, map), map };
 }
 
 function inside(point: Point, map: MapSize | null): boolean {

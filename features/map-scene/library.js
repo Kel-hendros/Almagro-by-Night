@@ -19,7 +19,7 @@
         .eq("chronicle_id", chronicleId).in("kind", ["npc", "object"]).is("archived_at", null).abortSignal(signal),
       db.from("templates").select("id, name, data").eq("type", "npc")
         .or("user_id.eq." + user.id + ",is_system.eq.true").abortSignal(signal),
-      db.from("encounter_design_assets").select("id, name, image_path, tags")
+      db.from("encounter_design_assets").select("id, name, image_path, tags, silhouette")
         .in("category", ["decor", "prop"])
         .or("chronicle_id.eq." + chronicleId + ",and(chronicle_id.is.null,or(owner_user_id.eq." + user.id + ",is_shared.eq.true))")
         .abortSignal(signal),
@@ -36,7 +36,7 @@
       const name = row.name?.trim() || "Sin nombre";
       const cleanTags = global.ABNShared.tags.dedupe(Array.isArray(tags) ? tags : []);
       items.push({
-        kind, name, id: row.id, image, tags: cleanTags, summary: row.summary, data: row.data,
+        kind, name, id: row.id, image, silhouette: row.silhouette, tags: cleanTags, summary: row.summary, data: row.data,
         search: normalize([name, ...cleanTags].join(" ")),
         color: TOKEN_COLORS[items.length % TOKEN_COLORS.length],
       });
@@ -62,14 +62,11 @@
     return false;
   }
 
-  // Congelar la proporción al colocar la copia. Así todos calculan el mismo
-  // rectángulo aun antes de que termine de cargar la textura en sus pantallas.
-  async function measureDecor(item) {
-    const image = new Image();
-    image.src = item.image;
-    await image.decode();
-    if (!image.naturalWidth || !image.naturalHeight) throw new Error("Imagen sin dimensiones");
-    item.aspect = image.naturalWidth / image.naturalHeight;
+  // Las imágenes anteriores a la migración también llevan su silueta al mapa.
+  async function prepareDecor(item) {
+    if (item.silhouette?.version === 1 && item.silhouette.aspect > 0 && item.silhouette.rings?.length) return;
+    const { silhouetteOf } = await import("../../map-engine/dist/abn-decor.js");
+    item.silhouette = await silhouetteOf(item.image);
   }
 
   function makeTokens(view, selected, hidden) {
@@ -83,7 +80,8 @@
         const token = { name: item.name, imageUrl: item.image || null, color: item.color, hidden };
         if (item.kind === "pc") token.characterSheetId = item.id;
         else if (item.kind === "decor") {
-          token.resource = { kind: "decor", assetId: item.id, width: 1, aspect: item.aspect };
+          const { aspect, rings } = item.silhouette;
+          token.resource = { kind: "decor", assetId: item.id, width: 1, aspect, contours: rings };
         } else if (item.kind === "archetype") {
           while (names.has(item.name + " " + number)) number++;
           token.name += " " + number++;
@@ -363,9 +361,9 @@
       submit.setAttribute("aria-busy", "true");
       find(".btn-modal-close").disabled = true;
       try {
-        const decor = [...selected.keys()].filter((item) => item.kind === "decor" && !item.aspect);
+        const decor = [...selected.keys()].filter((item) => item.kind === "decor");
         try {
-          await Promise.all(decor.map(measureDecor));
+          await Promise.all(decor.map(prepareDecor));
         } catch {
           error.textContent = "No se pudo leer la imagen de un decorado. Revisala y volvé a intentar.";
           return;

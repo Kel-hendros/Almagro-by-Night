@@ -337,17 +337,16 @@ w.structuredClone = structuredClone;
 w.abnGetSession = async () => ({ data: { session: { user: { id: "n" } } } });
 view.freeTokenSpots = (count) => Array.from({ length: count }, (_, i) => ({ x: i * 70, y: 0 }));
 view.store.getState = () => ({ grid, lighting: {}, tokens: { a: { characterSheetId: "p1", name: "Selene" } } });
+const silhouette = { version: 1, aspect: 2.5, rings: [[{ x: 0.1, y: 0.5 }, { x: 0.9, y: 0.1 }, { x: 0.9, y: 0.9 }]] };
 const resources = {
   chronicle_characters: [{ character: { id: "p1", name: "Selene" } }, { character: { id: "p2", name: "Mora" } }],
   chronicle_entities: [{ id: "n1", kind: "npc", name: "Roberto", tags: ["Comisaría"] },
     { id: "o1", kind: "object", name: "Llave" }],
-  encounter_design_assets: [{ id: "car", name: "Auto", image_path: "auto.png", tags: ["Vehículo"] }],
+  encounter_design_assets: [{ id: "car", name: "Auto", image_path: "auto.png", silhouette, tags: ["Vehículo"] }],
   templates: [{ id: "t1", name: "Policía", data: { maxHealth: 6, groups: [{ fields: [] }] } }],
 };
 w.Image = class {
-  naturalWidth = 200;
-  naturalHeight = 80;
-  async decode() {}
+  constructor() { assert.fail("Una silueta ya guardada no debe volver a analizarse"); }
 };
 w.supabase.storage = { from: (bucket) => ({ getPublicUrl: (path) => ({ data: { publicUrl: bucket + "/" + path } }) }) };
 w.supabase.from = (table) => ({
@@ -381,7 +380,7 @@ assert(!library.open);
 assert.equal(batches.length, 1);
 const [pc, npc, object, one, two, car, other] = batches[0];
 assert.equal(car.imageUrl, "encounter-assets/auto.png");
-assert.equal(JSON.stringify(car.resource), JSON.stringify({ kind: "decor", assetId: "car", width: 1, aspect: 2.5 }));
+assert.equal(JSON.stringify(car.resource), JSON.stringify({ kind: "decor", assetId: "car", width: 1, aspect: 2.5, contours: silhouette.rings }));
 assert.notEqual(car.resource, other.resource);
 assert.equal(pc.characterSheetId, "p2");
 assert.equal(npc.resource.entityId, "n1");

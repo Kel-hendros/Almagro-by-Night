@@ -7,7 +7,6 @@ import { pointInPolygon } from '../atlas/vision/visibility';
 import type { Viewport } from 'pixi-viewport';
 import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
 import { MIN_SOFTNESS, worldTexel } from '../atlas/lighting/lightingConstants';
-import { sealedWalls } from '../atlas/lighting/sealWalls';
 import { LightingEngine } from '../atlas/pixi/lighting/engine/LightingEngine';
 import type { EngineLight, EngineZone } from '../atlas/pixi/lighting/engine/types';
 import { lightZoneList } from '../atlas/lighting/lightZones';
@@ -22,7 +21,7 @@ import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
 import type { MapToken, SceneState, SceneStore } from './sceneStore';
 import { doorsInSight } from '../atlas/vision/doorSight';
-import { blockingWalls, isDecor } from './decor';
+import { blockingWalls, isDecor, lightingBarriers } from './decor';
 import { wallSegments } from './wallSegments';
 
 /** El parpadeo de las luces se mira en lo que se ve más la mitad de su tamaño hacia cada lado, como en Atlas. */
@@ -248,8 +247,9 @@ export class Lighting {
       this.lights = { from: state.lights, tokens, grid: state.grid, ambient, list: engineLights(state.lights, tokens, state.grid, ambient) };
     }
     // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
-    const segments = wallSegments(blockingWalls(state));
-    const walls = sealedWalls(segments, worldTexel(bounds));
+    const barriers = blockingWalls(state);
+    const segments = wallSegments(barriers);
+    const walls = lightingBarriers(barriers, worldTexel(bounds));
 
     // Quién ve y cómo lo dice Atlas (`sightSources`): cada token con su alcance, su ángulo y sus sentidos.
     // El narrador ve con todos, también con los ocultos; un jugador, con los suyos.

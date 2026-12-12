@@ -7,7 +7,7 @@
   "description": "Motor de mapa de encuentros de Buenos Aires by Night. Incluye código de Atlas VTT (AGPL-3.0), ver src/atlas/UPSTREAM.md.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build --config vite.decor.config.ts",
     "typecheck": "tsc --noEmit",
     "lift-atlas": "python3 scripts/lift_atlas.py",
     "postinstall": "node scripts/nosync.mjs"

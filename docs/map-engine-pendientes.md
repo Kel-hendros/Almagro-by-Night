@@ -179,9 +179,13 @@ Se descartan los grupos y las formaciones guardadas de Atlas.
 
 Desde Crónica → Encuentros → Decorados se suben las imágenes. El editor permite ajustar los bordes a mano o quitar solo los márgenes completamente transparentes. Al recortar un decorado existente se crea una copia en PNG y se conservan el original y las imágenes de los mapas anteriores. Al subir uno nuevo, solo se guarda el resultado elegido.
 
+Al subir o recortar una imagen se guarda su silueta en `encounter_design_assets.silhouette` junto con la relación de aspecto. Se analiza una muestra de hasta 192 px de lado, con un umbral alfa de 64/255 (o el máximo disponible si es menor), hasta cuatro contornos de 24 vértices cada uno y coordenadas normalizadas. Pueden perderse detalles pequeños. Si el recurso es anterior a la migración, la biblioteca calcula la silueta al colocarlo. Cada copia guarda sus contornos en `map_tokens.resource`.
+
+Antes de desplegar, aplicar `sql/encounter_asset_silhouette.sql` y ejecutar `npm run build` en `map-engine` para generar también `dist/abn-decor.js`.
+
 En la mesa, Recursos → Decorados reúne las categorías `decor` y `prop` de `encounter_design_assets`. Cada copia empieza con una casilla de ancho y conserva la proporción original. El narrador la arrastra libremente por debajo de los personajes. Con Mayús y arrastre puede girarla.
 
-El clic derecho permite ajustar el ancho de a ¼ de casilla, girar de a 15°, ocultar, bloquear la posición, duplicar y eliminar. El submenú Bloquea permite marcar Paso, Visión y Luz de forma independiente. Los tres empiezan apagados. El área abarca el rectángulo completo de la imagen, incluidos los márgenes transparentes. Al ocultar la copia se suspenden sus bloqueos hasta volver a mostrarla.
+El clic derecho permite ajustar el ancho de a ¼ de casilla, girar de a 15°, ocultar, bloquear la posición, duplicar y eliminar. El submenú Bloquea permite marcar Paso, Visión y Luz de forma independiente. Los tres empiezan apagados. Los bloqueos y la selección siguen la silueta al mover, girar o cambiar el tamaño del decorado. Las copias anteriores sin silueta conservan el rectángulo hasta que se vuelvan a colocar desde la biblioteca. Al ocultar la copia se suspenden sus bloqueos hasta volver a mostrarla.
 
 La configuración queda en `map_tokens.resource`. El motor calcula los cuatro lados para movimiento, pedidos de puerta, luz y visión. No se crean filas en `map_walls`. Para probar las ocho combinaciones, ejecutar `node scripts/decor.mjs` desde `map-engine`.
 

@@ -1,10 +1,9 @@
 import { computeTokenPixelSize } from '../atlas/pixi/token-renderer/tokenSizing';
 import { doorMiddle } from '../atlas/vision/doorSight';
-import { movementWalls } from '../atlas/online/movement/movementWalls';
 import { reaches } from '../atlas/online/movement/wallCollision';
 import type { MapToken, MapWall, SceneState, SceneStore } from './sceneStore';
-import { blockingWalls } from './decor';
-import { toSegment, wallSegments } from './wallSegments';
+import { blockingWalls, movementBarriers } from './decor';
+import { toSegment } from './wallSegments';
 
 // Mismo alcance que PlayerDoorAsks de Atlas, medido al tramo desde el borde del token.
 const REACH_CELLS = 1.5;
@@ -23,7 +22,7 @@ function distanceFromEdge(token: MapToken, wall: MapWall, state: SceneState): nu
   const away = d - computeTokenPixelSize(cell, token.size) / 2;
   if (away > REACH_CELLS * cell) return Infinity;
   // No pedir a través de otra pared, incluso con la iluminación apagada.
-  const walls = movementWalls(wallSegments(blockingWalls(state)), null);
+  const walls = movementBarriers(blockingWalls(state), null);
   if (d <= walls.gap + 0.01) return away;
   const share = (d - walls.gap - 0.01) / d;
   return reaches(walls, token, { x: token.x + x * share, y: token.y + y * share }) ? away : Infinity;

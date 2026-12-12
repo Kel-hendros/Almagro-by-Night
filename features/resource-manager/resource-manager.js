@@ -866,6 +866,9 @@
       .replace(/^-|-$/g, "");
     const quota = await ensureChronicleQuota(state.currentChronicleId, file.size);
     if (!quota.ok) throw new Error(quota.message);
+    // Procesar el archivo definitivo, también si proviene del recortador.
+    const { silhouetteOf } = await import("../../map-engine/dist/abn-decor.js");
+    const silhouette = await silhouetteOf(file);
     const path = `chronicle/${state.currentChronicleId}/encounter-assets/${crypto.randomUUID()}-${cleanName}`;
     const storage = supabase.storage.from("encounter-assets");
     const upload = await storage.upload(path, file, { upsert: false });
@@ -875,6 +878,7 @@
       chronicle_id: state.currentChronicleId,
       name,
       image_path: path,
+      silhouette,
       category,
       tags,
       is_shared: false,
