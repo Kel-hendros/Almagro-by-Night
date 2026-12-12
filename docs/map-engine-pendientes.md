@@ -7,6 +7,8 @@ atarlo. Se va sumando a medida que se trae cada parte de Atlas. Cuando algo se a
 
 ## Movimiento
 
+Ver la [revisión de Atlas Online](atlas-online.md) para bloquear el paso de jugadores por paredes y puertas cerradas, proteger la visión durante el arrastre y validar el recorrido en Supabase.
+
 | Falta | Cómo quedó listo |
 |---|---|
 | **Las fichas que ya existen no tienen velocidades guardadas.** Hasta que una ficha se guarde una vez, su token camina 7 m y no ofrece el submenú Movimiento. | La ficha las calcula y las guarda sola en cada guardado (`features/character-sheets/modules/movement.js` → `data.movement.speeds`). Falta decidir si se recorren las fichas una vez para llenarlas, o se espera a que cada jugador abra la suya. |
