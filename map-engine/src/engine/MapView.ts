@@ -38,7 +38,7 @@ import { drawCell } from '../atlas/annotations/drawSizes';
 import { shownStyle, type DrawStyle, type ShownStyle, type StyleField } from '../atlas/packages/components/toolbar/drawStyle';
 import { pickDrawStyle, selectedAnnotations } from '../atlas/packages/components/toolbar/drawStyleStore';
 import { PIN_ICON_GROUPS, PIN_ICON_PATHS } from '../atlas/types/pinIcons';
-import { SceneTools, type FogChoice, type MemoryChoice, type RoomChoice, type SceneTool } from './SceneTools';
+import { SceneTools, type FogChoice, type MemoryChoice, type RoomBrush, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
 import { Pins, type PinNote } from './Pins';
@@ -288,7 +288,8 @@ export class MapView {
       store,
       viewport,
       canvas: app.canvas,
-      canEdit: options.canEdit ?? (() => true),
+      canEdit: () => !playerView() && (options.canEdit?.() ?? true),
+      bounds: () => map.worldRect,
       add: async (copies) => {
         if (options.onTokensAdd) return options.onTokensAdd(copies);
         const added = copies.map((copy) => ({ ...copy, id: crypto.randomUUID() }));
@@ -297,7 +298,7 @@ export class MapView {
       },
       failed: (error) => {
         console.warn('map-engine: no se pudieron sumar las copias', error);
-        options.onNotice?.('No se pudieron copiar los tokens.');
+        options.onNotice?.('No se pudieron copiar los elementos seleccionados.');
       },
     });
 
@@ -330,6 +331,7 @@ export class MapView {
     });
 
     const tools = new SceneTools({
+      mapImage: () => map.imageSize ? map : null,
       app,
       viewport,
       store,
@@ -343,6 +345,7 @@ export class MapView {
       changeTokens,
       editToken: (id) => tokenDialog.edit(id),
       fogPictureUrl: (path) => options.fogPictureUrl?.(path) ?? path,
+      duplicateLights: (ids) => void clipboard.duplicate(ids),
       duplicateTokens: (ids) => void clipboard.duplicate(ids),
       copyTokens: (ids) => void clipboard.copy(ids),
       editExplored: (edit) => lighting.editExplored(edit),
@@ -482,11 +485,11 @@ export class MapView {
   }
 
   /** El pincel del modo salas (el menú "Más" de su barra: `RoomMoreMenu` de Atlas). */
-  get roomBrush(): { size: number; stabilize: boolean } {
+  get roomBrush(): RoomBrush {
     return this.tools.roomBrush;
   }
 
-  setRoomBrush(changes: { size?: number; stabilize?: boolean }): void {
+  setRoomBrush(changes: Partial<RoomBrush>): void {
     this.tools.setRoomBrush(changes);
   }
 
@@ -678,28 +681,28 @@ export class MapView {
   }
 
   /**
-   * Copiar, cortar, pegar y duplicar los tokens elegidos con la herramienta Mover, como las teclas
+   * Copiar, cortar, pegar y duplicar tokens y luces con Mover e Iluminación, como las teclas
    * de Atlas (`useMapClipboardHotkeys`). Copiar y cortar devuelven si había algo elegido.
    */
   copySelection(): boolean {
-    if (this.tools.tool !== 'move' || !this.canEdit() || this.selectedTokens.length === 0) return false;
+    if (!this.clipboard?.hasSelection) return false;
     void this.clipboard?.copy();
     return true;
   }
 
   cutSelection(): boolean {
-    if (this.tools.tool !== 'move' || !this.canEdit() || this.selectedTokens.length === 0) return false;
+    if (!this.clipboard?.hasSelection) return false;
     void this.clipboard?.cut();
     return true;
   }
 
   /** Pega lo copiado donde está el puntero, o en el medio de lo que se ve. */
   pasteClipboard(): void {
-    if (this.tools.tool === 'move') void this.clipboard?.paste();
+    void this.clipboard?.paste();
   }
 
   duplicateSelection(): boolean {
-    if (this.tools.tool !== 'move' || !this.canEdit() || this.selectedTokens.length === 0) return false;
+    if (!this.clipboard?.hasSelection) return false;
     void this.clipboard?.duplicate();
     return true;
   }

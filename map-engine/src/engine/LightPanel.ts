@@ -1,6 +1,8 @@
 import type { Viewport } from 'pixi-viewport';
 import { unitLabelFor } from '../atlas/grid/measurementFormat';
 import { t } from '../atlas/i18n';
+import { lightEdits, type LightEdits } from '../atlas/pixi/lighting/lightEdits';
+import { lightEditTargets } from '../atlas/lighting/lightSelection';
 import { LIGHT_SCHEDULES, scheduleOf } from '../atlas/lighting/lightActivity';
 import { areaRadius } from '../atlas/lighting/lightArea';
 import { BEAM_SLIDER, DIRECTION_STEP, INNER_SLIDER, beamInner, beamOf, withBeam, withInner } from '../atlas/lighting/lightBeam';
@@ -16,7 +18,7 @@ import { placeLightPopover, type PopoverChoice } from '../atlas/pixi/lighting/li
 import { ringHandlePoints } from '../atlas/pixi/lighting/lightRingGeometry';
 import { mapMarkerScale } from '../atlas/pixi/utils/mapMarkerScale';
 import { beginHistoryTransaction, endHistoryTransaction } from '../atlas/stores/history';
-import type { LightAnimation, LightChanges, LightEmission, LightSource } from '../atlas/types/lightingTypes';
+import type { LightAnimation, LightEmission, LightSource } from '../atlas/types/lightingTypes';
 import { coneAngle, type VisionCone } from '../atlas/vision/visionCone';
 import type { AtlasStore } from './atlasStore';
 
@@ -113,6 +115,7 @@ export interface LightPanel {
   /** `measure`: el de una medición conservada (`atlas-measure-popover`), que deja Suprimir al mapa. */
   variant?: 'zone' | 'measure';
   title: string;
+  heading?: string;
   fields: LightPanelField[];
   actions: LightPanelAction[];
   /** Un arrastre de un control, o el selector de color abierto: todo lo que cambie entre medio es un solo paso de deshacer. */
@@ -160,7 +163,7 @@ function withPriority(emission: LightEmission, priority: number): LightEmission 
 export interface EmissionFieldsOptions {
   atlas: AtlasStore;
   emission: LightEmission;
-  update(next: LightEmission): void;
+  update: LightEdits['emission'];
   /** Alumbra desde una superficie: no tiene haz ni tamaño de fuente. */
   surface?: boolean;
   /** Hacia dónde apunta el haz, donde se puede girar (una luz puesta en el mapa; la de un token sigue al token). */
@@ -194,15 +197,15 @@ export function emissionFields({ atlas, emission, update, surface = false, direc
     badge: css(theme.background),
     tint: css(look.glyphTint),
     kinds: [
-      ...[...chips, ...more].map((preset) => ({ label: lightPresetName(preset), glyph: LIGHT_GLYPH_PATHS[preset.kind], pressed: preset === current, pick: () => update(emissionOf(preset)) })),
-      { label: t('light.custom'), glyph: LIGHT_GLYPH_PATHS.custom, pressed: current === null, pick: () => update(asCustomLight(emission)) },
+      ...[...chips, ...more].map((preset) => ({ label: lightPresetName(preset), glyph: LIGHT_GLYPH_PATHS[preset.kind], pressed: preset === current, pick: () => update(emissionOf(preset), 'whole') })),
+      { label: t('light.custom'), glyph: LIGHT_GLYPH_PATHS.custom, pressed: current === null, pick: () => update(asCustomLight(emission), ['kind', 'preset']) },
     ],
   };
   const slider = rangeSliderScale(settings.unitDistance, emission.dim);
   const range = (field: RangeField, label: string): LightPanelRange => ({
     label,
     text: formatRange(emission[field]),
-    typed: (text) => update(editEmission(emission, field, text, maxRange)),
+    typed: (text) => update(editEmission(emission, field, text, maxRange), [field]),
   });
   const ranges = (section: number, fields: readonly RangeField[], labels: string[], names: string[]): LightPanelField => ({
     id: 'ranges',
@@ -215,7 +218,7 @@ export function emissionFields({ atlas, emission, update, surface = false, direc
     min: 0,
     max: Math.min(slider.max, maxRange),
     step: slider.step,
-    set: (index, value) => update(withEmissionValue(emission, fields[index]!, value, maxRange)),
+    set: (index, value) => update(withEmissionValue(emission, fields[index]!, value, maxRange), [fields[index]!]),
   });
   // Una fuente de oscuridad mágica tiene su tipo y un solo radio.
   if (emission.darkness) return [kinds, ranges(1, ['dim'], [t('light.radius')], [t('light.darknessRadius')])];
@@ -227,7 +230,7 @@ export function emissionFields({ atlas, emission, update, surface = false, direc
     kinds,
     {
       id: 'colour', section: 1, type: 'colour', label: t('light.colourLabel'), customLabel: t('light.customColour'), value: emission.color, swatches: swatches(),
-      set: (color) => update({ ...emission, color }),
+      set: (color) => update({ ...emission, color }, ['color']),
     },
     ranges(2, ['bright', 'dim'], [t('light.bright'), t('light.dim')], [t('light.brightRange'), t('light.dimRange')]),
     {
@@ -237,11 +240,11 @@ export function emissionFields({ atlas, emission, update, surface = false, direc
       sliders: [
         {
           id: 'beam', label: t('light.beam'), value: beam, ...BEAM_SLIDER, display: surface ? '–' : narrow ? `${beam}°` : t('light.beamAll'), disabled: surface,
-          set: (value) => update(withBeam(emission, value)), ...(settled && { settled }),
+          set: (value) => update(withBeam(emission, value), ['angle']), ...(settled && { settled }),
         },
         {
           id: 'core', label: t('light.beamCore'), value: core, min: INNER_SLIDER.min, max: beam, step: INNER_SLIDER.step, display: narrow ? `${Math.round(core)}°` : '–', disabled: !narrow,
-          set: (value) => update(withInner(emission, value)), ...(settled && { settled }),
+          set: (value) => update(withInner(emission, value), ['innerAngle']), ...(settled && { settled }),
         },
         ...(direction ? [{
           id: 'direction', label: t('light.direction'), value: direction.degrees, min: 0, max: 360 - DIRECTION_STEP, step: DIRECTION_STEP, display: narrow ? `${direction.degrees}°` : '–', disabled: !narrow,
@@ -251,19 +254,19 @@ export function emissionFields({ atlas, emission, update, surface = false, direc
     },
     {
       id: 'intensity', section: 2, type: 'slider', label: t('light.intensity'), value: emission.intensity, min: 0, max: 2, step: 0.05, display: `${Math.round(emission.intensity * 100)} %`, disabled: false,
-      set: (value) => update(editEmission(emission, 'intensity', String(value))),
+      set: (value) => update(editEmission(emission, 'intensity', String(value)), ['intensity']),
     },
     {
       id: 'softness', section: 2, type: 'slider', label: t('light.softness'), value: emission.sourceRadius ?? 1, min: 0, max: 5, step: 0.25, display: surface ? '–' : String(emission.sourceRadius ?? 1), disabled: surface,
-      set: (value) => update(editEmission(emission, 'sourceRadius', String(value))),
+      set: (value) => update(editEmission(emission, 'sourceRadius', String(value)), ['sourceRadius']),
     },
     {
       id: 'flicker', section: 2, type: 'select', label: t('light.flicker'), value: emission.animation, options: flickers(),
-      set: (animation) => update({ ...emission, animation: animation as LightAnimation }),
+      set: (animation) => update({ ...emission, animation: animation as LightAnimation }, ['animation']),
     },
     {
       id: 'outshines', section: 2, type: 'toggle', label: t('light.outshines'), value: (emission.priority ?? 0) > 0,
-      set: (on) => update(withPriority(emission, on ? 1 : 0)),
+      set: (on) => update(withPriority(emission, on ? 1 : 0), ['priority']),
     },
   ];
 }
@@ -278,7 +281,7 @@ export class LightPanelHost {
   private readonly unsubscribe: () => void;
   private shown: LightPanel | null = null;
   /** De qué se armó el panel que se muestra. */
-  private from: { light: LightSource; grid: unknown } | null = null;
+  private from: { light: LightSource; grid: unknown; selectedIds: readonly string[] } | null = null;
   /** De qué lado de la luz está el panel, y el anillo y el haz que esquiva: los de cuando tomó su lugar. */
   private side: { lightId: string; choice: PopoverChoice | null; ring: number; beam: VisionCone | undefined } | null = null;
 
@@ -315,25 +318,25 @@ export class LightPanelHost {
       this.side = null;
       return;
     }
-    const { grid } = this.deps.atlas.store.getState();
-    if (this.shown && this.from?.light === light && this.from.grid === grid) return;
-    this.from = { light, grid };
+    const { grid, selectedIds } = this.deps.atlas.store.getState();
+    if (this.shown && this.from?.light === light && this.from.grid === grid && this.from.selectedIds === selectedIds) return;
+    this.from = { light, grid, selectedIds };
     this.shown = this.panel(light);
     this.deps.show(this.shown);
   }
 
   private panel(light: LightSource): LightPanel {
     const { store } = this.deps.atlas;
-    const patch = (changes: LightChanges): void => store.getState().patchObject('lights', light.id, changes);
+    const edits = lightEdits(store, light.id);
+    const count = lightEditTargets(store.getState(), light.id).length;
     return {
       lightId: light.id,
       title: t('light.popover'),
-      fields: this.fields(light, (next) => {
-        if (next !== light.emission) patch({ emission: next });
-      }, patch),
+      ...(count > 1 && { heading: t('light.count', { count }) }),
+      fields: this.fields(light, edits.emission, edits.set),
       actions: [
-        { label: light.hidden ? t('light.turnOn') : t('light.turnOff'), icon: light.hidden ? 'lightbulb' : 'lightbulb-off', destructive: false, run: () => patch({ hidden: light.hidden ? undefined : true }) },
-        { label: t('common.delete'), icon: 'trash-2', destructive: true, run: () => store.getState().removeObjects([light.id]) },
+        { label: light.hidden ? t('light.turnOn') : t('light.turnOff'), icon: light.hidden ? 'lightbulb' : 'lightbulb-off', destructive: false, run: () => edits.set({ hidden: light.hidden ? undefined : true }) },
+        { label: t('common.delete'), icon: 'trash-2', destructive: true, run: edits.remove },
       ],
       beginGesture: () => beginHistoryTransaction(store),
       endGesture: () => endHistoryTransaction(store),
@@ -342,7 +345,7 @@ export class LightPanelHost {
     };
   }
 
-  private fields(light: LightSource, update: (next: LightEmission) => void, patch: (changes: LightChanges) => void): LightPanelField[] {
+  private fields(light: LightSource, update: LightEdits['emission'], patch: LightEdits['set']): LightPanelField[] {
     const schedule = scheduleOf(light);
     const shines = (section: number): LightPanelField => ({
       id: 'shines',

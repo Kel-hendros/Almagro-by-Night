@@ -431,12 +431,12 @@
                 { value: "polygon", icon: "pen-tool", label: "Puntos", ready: true },
                 { value: "lasso", icon: "lasso", label: "Lazo", ready: true },
                 { value: "brush", icon: "brush", label: "Pincel", ready: true },
+                { value: "bucket", icon: "paint-bucket", label: "Cubo", tip: "Hacé clic o arrastrá sobre el piso para detectar los muros de la imagen", ready: true },
               ],
             },
             {
               actions: [
                 {
-                  // El menú "Más" de las salas (`RoomMoreMenu` de Atlas), sin lo del cubo, que en Atlas es experimental.
                   id: "rooms.more",
                   icon: "more-horizontal",
                   label: "Más",
@@ -446,6 +446,8 @@
                     {
                       rows: [
                         { slider: "rooms.brushSize", label: "Tamaño del pincel", min: 10, max: 300, ready: true },
+                        { slider: "rooms.bucketRadius", label: "Radio del cubo", min: 50, max: 1500, step: 10, ready: true },
+                        { slider: "rooms.bucketSensitivity", label: "Sensibilidad de bordes", min: 1, max: 10, unit: "", ready: true },
                         { toggle: "rooms.stabilize", label: "Estabilización", ready: true },
                       ],
                     },

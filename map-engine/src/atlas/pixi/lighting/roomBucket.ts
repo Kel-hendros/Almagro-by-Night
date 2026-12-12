@@ -70,9 +70,8 @@ export async function pouredFloor(map: BucketMap, points: readonly Point[], { ra
   } finally {
     bitmap.close();
   }
-  // The window is a cut of one level of the map's pyramid (`rectAtLevel`): halved `factor` times, its corner rounded down to that level's pixels.
-  const factor = 2 ** Math.max(0, Math.round(Math.log2(rect.width / image.width)));
-  const origin = { x: Math.floor(rect.x / factor) * factor, y: Math.floor(rect.y / factor) * factor };
+  const factor = rect.width / image.width;
+  const origin = rect;
   // On the main thread: tens of ms at 8 cells, more for a long drag.
   const outline = pourBucket({
     image,

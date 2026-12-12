@@ -462,11 +462,12 @@
 
   /** De qué está hecho el panel: mientras no cambie, se pone al día sin armarlo de nuevo. */
   const shapeOf = (panel) =>
-    [panel.lightId, panel.variant ?? "", fieldsShape(panel.fields), ...panel.actions.map((action) => action.label)].join("/");
+    [panel.lightId, panel.heading ?? "", panel.variant ?? "", fieldsShape(panel.fields), ...panel.actions.map((action) => action.label)].join("/");
 
   function build(panel, host) {
     const { fields, nodes } = layout(panel.fields, builders);
     const actions = actionsRow(panel);
+    if (panel.heading) nodes.unshift(element("div", "atlas-light-popover__heading", panel.heading));
     host.replaceChildren(...nodes, actions.row);
     host.classList.toggle("atlas-light-popover--zone", panel.variant === "zone");
     // Por esta clase sabe la regla de Atlas que un clic es en el panel de una medición (`MeasureHandleInteraction`).

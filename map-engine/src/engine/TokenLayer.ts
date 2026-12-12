@@ -444,7 +444,8 @@ export class TokenLayer {
     for (const each of starts.keys()) this.remoteDrags.delete(each);
     view.root.cursor = 'grabbing';
     // Los que se llevan van por encima de los demás.
-    for (const each of starts.keys()) this.container.addChild(this.views.get(each)!.root);
+    for (const each of starts.keys()) if (each !== id) this.container.addChild(this.views.get(each)!.root);
+    this.container.addChild(view.root);
   }
 
   private moveDrag(id: string, event: FederatedPointerEvent): void {

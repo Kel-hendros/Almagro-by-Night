@@ -39,10 +39,23 @@ DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 # Se comprueba cada cambio: si cambia el original, revisar antes de regenerar.
 PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
 MAP_EDITS = {
+    # Con el catálogo reducido puede no haber ni una sola variante táctil o móvil.
+    'i18n/index.ts': [
+        (rf"^type {variant}Key = Extract<[^\n]+\nexport type {key}Key = [^\n]+",
+         "export type " + key + "Key = { [K in MessageKey]: `${K}." + suffix + "` extends MessageKey ? K : never }[MessageKey];")
+        for variant, key, suffix in [('Touch', 'Pointer', 'touch'), ('Mobile', 'Platform', 'mobile')]
+    ],
+    'lighting/lightSelection.ts': [(r'\n+\Z', '\n')],
+    'keyboard/textEntry.ts': [(r'event\.targetNode\?\.ownerDocument', '(event.target as Node | null)?.ownerDocument')],
+    # MapImage.window reduce el recorte exacto, sin la pirámide de mosaicos de Atlas.
+    'pixi/lighting/roomBucket.ts': [
+        (r'^  // The window is a cut[^\n]+\n  const factor = [^\n]+\n  const origin = [^\n]+',
+         '  const factor = rect.width / image.width;\n  const origin = rect;'),
+    ],
     'pixi/lighting/lightingMenus.ts': [
         (r'^  lightAt: .*;$', r'\g<0>\n  duplicateLight(lightId: string): void;'),
-        (r"^    \{ type: 'item', label: t\('light\.delete'\)",
-         "    { type: 'item', label: t('common.duplicate'), icon: 'files', onClick: () => context.duplicateLight(lightId) },\n" + r"\g<0>"),
+        (r'^  const entries = lightMenuEntries\(context.store, lightId\);$',
+         r"\g<0>" + "\n  if (entries.length) entries.splice(-1, 0, { type: 'item', label: t('common.duplicate'), icon: 'files', onClick: () => context.duplicateLight(lightId) });"),
     ],
     'types.ts': [(r"^  \| 'dice'\n", '')],
     'types/widgetIcons.ts': [(rf"^  '{icon}':\n    '[^'\n]+',\n", '') for icon in ('d6', 'd20')],
@@ -301,7 +314,7 @@ def main():
         out.write('\n## Archivos compartidos\n\n'
                   'El mapa recibe el resultado de la ficha por las notificaciones de la app. '
                   'El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. '
-                  'El script retira sus referencias y agrega Duplicar al menú de una luz (`MAP_EDITS`):\n\n'
+                  'También adapta los textos, el teclado, el cubo de salas y el menú de las luces para la web (`MAP_EDITS`):\n\n'
                   + ''.join(f'- `{name}`\n' for name in sorted(MAP_EDITS)))
         if used:
             out.write('\n## Reemplazos\n\n'

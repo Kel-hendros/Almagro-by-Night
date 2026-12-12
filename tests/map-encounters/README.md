@@ -12,7 +12,7 @@ node "$pruebas/interface.mjs"
 
 La primera ejecuta el SQL de escenas, la consulta de la ficha y la migración de encuentros dos veces sobre PostgreSQL en memoria. Simula la identidad, las tablas previas y la entrega de avisos de Realtime. La segunda usa los fragmentos y controladores reales con Supabase y el renderizador simulados.
 
-Con las dependencias del motor instaladas, ejecutar también `node scripts/grid-scale.mjs` desde `map-engine` para comprobar la regla, el movimiento y las luces al cambiar la escala. En la misma carpeta, `node scripts/duplicate-light.mjs` prueba el menú contextual de una luz, la ubicación y el estado de las copias, deshacer y rehacer.
+Con las dependencias del motor instaladas, ejecutar también `node scripts/grid-scale.mjs` desde `map-engine` para comprobar la regla, el movimiento y las luces al cambiar la escala. En la misma carpeta, `node scripts/duplicate-light.mjs` prueba el menú contextual de una luz, la edición múltiple, los atajos de copia, la ubicación y el estado de las copias, deshacer y rehacer.
 
 ## Antes de publicar
 

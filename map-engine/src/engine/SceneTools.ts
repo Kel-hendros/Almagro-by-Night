@@ -19,6 +19,7 @@ import { LightZoneEditor } from '../atlas/pixi/lighting/LightZoneEditor';
 import { MAX_LIGHT_ZONES } from '../atlas/lighting/lightZones';
 import { t } from '../atlas/i18n';
 import { showNotice } from '../atlas/ui/notice';
+import type { BucketMap } from '../atlas/pixi/lighting/roomBucket';
 import { RoomEditor } from '../atlas/pixi/lighting/RoomEditor';
 import { WallEditor } from '../atlas/pixi/lighting/WallEditor';
 import type { RoomToolOptions } from '../atlas/stores/roomsSlice';
@@ -27,7 +28,8 @@ import type { AtlasStore } from './atlasStore';
 import { openContextMenuGlobal } from '../atlas/react/root/ContextMenuContext';
 import type { MapToken, SceneStore, TokenChanges } from './sceneStore';
 import { speedTokenOf } from './Movement';
-import { duplicateLight } from './duplicateLight';
+import { lightEditTargets } from '../atlas/lighting/lightSelection';
+import { markHandled } from '../atlas/pixi/utils/handledEvents';
 import { tokenMenuEntries, type TokenAura } from './TokenMenu';
 import { aurasOf } from '../atlas/measure/auraUpkeep';
 import { roomSizesOf } from '../atlas/stores/roomsSlice';
@@ -38,10 +40,17 @@ import { showMeasuresFullNotice } from '../atlas/pixi/measure/measureNotices';
 /** Qué hace un trazo sobre lo explorado (revelar u olvidar), con qué forma y con qué pincel. */
 export type MemoryChoice = ExploredBrushOptions;
 
-/** Qué hace un trazo del modo salas y con qué forma (`RoomToolOptions` de Atlas, todavía sin el cubo). */
+export interface RoomBrush {
+  size: number;
+  bucketRadius: number;
+  bucketSensitivity: number;
+  stabilize: boolean;
+}
+
+/** Qué hace un trazo del modo salas y con qué forma. */
 export interface RoomChoice {
   action: RoomToolOptions['action'];
-  shape: Exclude<RoomToolOptions['shape'], 'bucket'>;
+  shape: RoomToolOptions['shape'];
   /** Las esquinas caen en el cruce de grilla más cercano. Mayús hace lo contrario mientras se aprieta. */
   snap: boolean;
 }
@@ -70,7 +79,7 @@ export interface SceneToolsDeps {
   setTokensInteractive(on: boolean): void;
   /** El tamaño del mapa. */
   bounds(): { width: number; height: number } | null;
-  /** Dónde se dibuja la niebla. */
+  mapImage(): BucketMap | null;
   /** Quien mira lo hace como jugador. */
   playerView(): boolean;
   /** Escape con la regla: deja la medición en curso. Devuelve si había una. */
@@ -84,6 +93,7 @@ export interface SceneToolsDeps {
   /** La dirección de la que se lee una imagen de la niebla, dado lo que la escena guarda de ella (el nombre de una textura). */
   fogPictureUrl(path: string): string;
   /** Duplica esos tokens, o los copia, con todo lo elegido con ellos. */
+  duplicateLights(ids: string[]): void;
   duplicateTokens(ids: string[]): void;
   copyTokens(ids: string[]): void;
   /** Los dibujos y textos del mapa: toman el puntero ellos mismos, y acá se les pregunta por su cursor y su menú. */
@@ -213,8 +223,7 @@ export class SceneTools {
       bounds: deps.bounds,
       onActiveChange: () => this.syncLayers(),
       canvas: deps.app.canvas,
-      // El cubo vierte sobre la imagen del mapa; todavía no se la damos.
-      mapImage: () => null,
+      mapImage: deps.mapImage,
     });
     this.zones = new LightZoneEditor({
       viewport,
@@ -245,6 +254,7 @@ export class SceneTools {
       }),
     );
     viewport.on('zoomed', deps.requestRender);
+    viewport.on('pointerdown', this.onMoveLightDown);
     viewport.on('pointerdown', this.onMenuPress);
     this.syncLayers();
   }
@@ -320,13 +330,16 @@ export class SceneTools {
   }
 
   /** El pincel del modo salas: su tamaño (de la escena) y si estabiliza el trazo. */
-  get roomBrush(): { size: number; stabilize: boolean } {
+  get roomBrush(): RoomBrush {
     const state = this.deps.atlas.store.getState();
-    return { size: roomSizesOf(state).brushSize, stabilize: state.roomTool.stabilize };
+    const { brushSize, bucketRadius } = roomSizesOf(state);
+    const { stabilize, bucketSensitivity } = state.roomTool;
+    return { size: brushSize, bucketRadius, bucketSensitivity, stabilize };
   }
 
-  setRoomBrush(changes: { size?: number; stabilize?: boolean }): void {
-    this.deps.atlas.setRoomTool({ ...(changes.size !== undefined && { brushSize: changes.size }), ...(changes.stabilize !== undefined && { stabilize: changes.stabilize }) });
+  setRoomBrush(changes: Partial<RoomBrush>): void {
+    const { size, ...options } = changes;
+    this.deps.atlas.setRoomTool({ ...options, ...(size !== undefined && { brushSize: size }) });
   }
 
   /** Qué hace la herramienta de niebla y con qué forma. */
@@ -379,6 +392,7 @@ export class SceneTools {
     this.deps.app.canvas.removeEventListener('pointerleave', this.onLeave);
     this.deps.app.canvas.removeEventListener('pointercancel', this.onCancel);
     this.deps.viewport.off('zoomed', this.deps.requestRender);
+    this.deps.viewport.off('pointerdown', this.onMoveLightDown);
     this.deps.viewport.off('pointerdown', this.onMenuPress);
     this.stopMenu?.();
     for (const cleanup of this.cleanups) cleanup();
@@ -474,13 +488,8 @@ export class SceneTools {
       lightAt: (x, y) => this.lightMarkers.hitTest(x, y),
       duplicateLight: (id) => {
         if (this.deps.playerView() || !this.deps.canEdit()) return;
-        const copy = duplicateLight(this.deps.store, id, this.deps.bounds());
-        if (copy) {
-          this.deps.atlas.store.getState().closeLightPopover();
-          this.editor.walls.selectLight(copy, false);
-        } else if (this.deps.store.getState().lights[id]) {
-          showNotice('No hay espacio cerca para duplicar la luz.');
-        }
+        const targets = lightEditTargets(this.deps.atlas.store.getState(), id);
+        this.deps.duplicateLights(targets);
       },
     };
   }
@@ -578,6 +587,13 @@ export class SceneTools {
     if (!all) showMeasuresFullNotice();
   }
 
+  // Con Mover hay que tomar la marca antes de que el recuadro de selección interprete el clic como fondo.
+  private readonly onMoveLightDown = (event: FederatedPointerEvent): void => {
+    if (this.current !== 'move' || event.button !== 0 || onToken(event) || takenByDrawing(event)) return;
+    if (!this.deps.canEdit() || this.deps.playerView()) return;
+    if (this.lights.pointerDown(this.world(event), event)) markHandled(event);
+  };
+
   private readonly onDown = (event: FederatedPointerEvent): void => {
     // La regla, la niebla y el lápiz escuchan el puntero ellos mismos, como en Atlas; y un clic que tomó algo dibujado ya no es de nadie más.
     if (event.button !== 0 || this.current === 'measure' || this.current === 'fog' || this.current === 'draw' || this.current === 'laser' || !this.deps.canEdit() || takenByDrawing(event)) return;
@@ -600,8 +616,7 @@ export class SceneTools {
     if (this.current === 'move') {
       // Un token se toma antes que lo que tenga debajo.
       if (onToken(event)) return;
-      // Con cualquier herramienta: la marca de una luz, y después el ícono de una puerta.
-      if (!lights.pointerDown(point, event)) this.doorClick(point);
+      this.doorClick(point);
       return;
     }
     if (this.current === 'room') {
@@ -616,8 +631,8 @@ export class SceneTools {
       this.rooms.pointerDown(point, event);
       return;
     }
-    // Con la herramienta de iluminación, la manija de un muro se toma antes que la marca que tiene debajo, y Mayús dibuja por encima de las luces.
-    if (lights.pointerDown(point, event, editor.handleAt(point) || (editor.shown && event.shiftKey && !ctrl))) return;
+    // Con la herramienta de iluminación, la manija de un muro se toma antes que la marca que tiene debajo, y Mayús permite continuar un muro por encima de una luz.
+    if (lights.pointerDown(point, event, editor.handleAt(point) || (editor.shown && editor.drawingChain && event.shiftKey && !ctrl))) return;
     // Un clic que cerró el panel de una luz solo lo cierra y suelta la selección: no pone una luz ni dibuja un muro.
     if (lights.takeDismissal()) {
       if (!ctrl) editor.walls.clearSelection();

@@ -4,9 +4,9 @@ Todo lo que hay en esta carpeta viene de [Atlas VTT](https://github.com/atlas-vt
 
 Los archivos se traen desde `src/app/` de Atlas, con las mismas rutas. No se editan a mano: los trae `scripts/lift_atlas.py`.
 
-- Versión de Atlas: 0.22.1
-- Commit: a0eb5c246252c7202db86e04624f3453ff25f273 2026-12-03
-- Archivos: 799
+- Versión de Atlas: 0.23.0
+- Commit: 601aa3d3def9c4282959ff7f1a2d078655002c16 2026-12-11
+- Archivos: 803
 - Paquetes externos que usan: clipper2-ts, obsidian, pixi-viewport, pixi.js, zustand, zustand/middleware, zustand/vanilla, zustand/vanilla/shallow
 
 ## Estilos
@@ -15,14 +15,18 @@ Los archivos se traen desde `src/app/` de Atlas, con las mismas rutas. No se edi
 
 ## Archivos compartidos
 
-El mapa recibe el resultado de la ficha por las notificaciones de la app. El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. El script retira sus referencias y agrega Duplicar al menú de una luz (`MAP_EDITS`):
+El mapa recibe el resultado de la ficha por las notificaciones de la app. El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. También adapta los textos, el teclado, el cubo de salas y el menú de las luces para la web (`MAP_EDITS`):
 
+- `i18n/index.ts`
 - `i18n/locales/en/pin.ts`
 - `i18n/locales/en/pinMenu.ts`
 - `i18n/locales/es/pin.ts`
 - `i18n/locales/es/pinMenu.ts`
+- `keyboard/textEntry.ts`
+- `lighting/lightSelection.ts`
 - `packages/components/toolbar/tool-options-bar.scss`
 - `pixi/lighting/lightingMenus.ts`
+- `pixi/lighting/roomBucket.ts`
 - `pixi/pinBadgeMarks.ts`
 - `pixi/pinFace.ts`
 - `styles/_main-rules.scss`

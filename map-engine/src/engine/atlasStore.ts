@@ -18,7 +18,7 @@ import { maxLightRange } from '../atlas/lighting/lightRanges';
 import { DEFAULT_LIGHTING_TOOL, type LightingToolOptions } from '../atlas/lighting/lightingTool';
 import { unitScaleOf } from '../atlas/lighting/lightingUnits';
 import type { ViewAtlasState, ViewAtlasStore } from '../atlas/storeFactory';
-import type { HistoryState } from '../atlas/stores/history';
+import { runHistoryTransaction, type HistoryState } from '../atlas/stores/history';
 import { DEFAULT_ROOM_TOOL, roomSizesOf, type RoomSizes, type RoomToolOptions } from '../atlas/stores/roomsSlice';
 import type { GridState } from '../atlas/types/gridTypes';
 import type { LightPresetDefinition } from '../atlas/types/lightPresetTypes';
@@ -377,7 +377,10 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       const state = scene.getState();
       const walls = ids.filter((id) => state.walls[id]);
       if (walls.length > 0) state.editWalls(walls, []);
-      for (const id of ids) if (state.lights[id]) scene.getState().removeLight(id);
+      const lights = ids.filter((id) => state.lights[id]);
+      if (lights.length) runHistoryTransaction(scene, () => {
+        for (const id of lights) scene.getState().removeLight(id);
+      });
       for (const id of ids) if (state.lightZones[id]) scene.getState().removeLightZone(id);
       const measures = ids.filter((id) => state.measures[id]);
       if (measures.length > 0) scene.getState().removeMeasures(measures);
@@ -540,7 +543,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     const lightZonePopover = shown.lightZonePopover !== null && !objects.lightZones?.[shown.lightZonePopover] ? null : shown.lightZonePopover;
     const measurePopover = shown.measurePopover !== null && !objects.measures?.[shown.measurePopover] ? null : shown.measurePopover;
     // Lo elegido que ya no está en la escena (otro lo borró) deja de estar elegido.
-    const there = (id: string): boolean => !!(objects.tokens[id] ?? objects.drawings[id] ?? objects.texts[id]);
+    const there = (id: string): boolean => !!(objects.tokens[id] ?? objects.lights[id] ?? objects.drawings[id] ?? objects.texts[id]);
     const selectedIds = shown.selectedIds.every(there) ? shown.selectedIds : shown.selectedIds.filter(there);
     if (objects === shown.objects && grid === shown.grid && state.lighting === shown.lighting && lightPopover === shown.lightPopover && lightZonePopover === shown.lightZonePopover && measurePopover === shown.measurePopover && selectedIds === shown.selectedIds) return;
     store.setState({ objects, grid, lighting: state.lighting, lightPopover, lightZonePopover, measurePopover, selectedIds });
@@ -562,7 +565,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
       const roomTool = Object.keys(tool).length > 0 ? { ...state.roomTool, ...tool } : state.roomTool;
       if (brushSize === undefined && bucketRadius === undefined) return { roomTool };
       const now = roomSizesOf(state);
-      const size = brushSize ?? now.brushSize;
+      const size = Math.min(brushSize ?? now.brushSize, bucketRadius ?? Infinity);
       return { roomTool, roomSizes: { brushSize: size, bucketRadius: Math.max(bucketRadius ?? now.bucketRadius, size) } };
     }),
     setToolSwitch: (id, on) => {

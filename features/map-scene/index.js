@@ -16,7 +16,7 @@
     points: " Clic en cada esquina; doble clic, Enter o clic en la primera la cierra. Escape la deja.",
     door: "Arrastrá la puerta a través de una abertura o a lo largo de un muro. Un clic sobre un muro pone una de una casilla.",
     zone: "Clic en cada esquina de la zona; doble clic, Enter o clic en la primera la cierra, y Escape la deja. Las esquinas se pegan a los extremos de los muros (Alt las deja libres). Clic en la manija de una zona abre su panel, arrastrá una esquina para moverla y Suprimir borra la zona abierta.",
-    light: "Clic para poner la luz elegida. Arrastrá una luz para moverla; clic la selecciona y Suprimir la borra.",
+    light: "Hacé clic para colocar una luz o arrastrala para moverla. Con Mayús + clic elegís varias. Hacé clic en una de las elegidas para editarlas juntas. Ctrl/⌘ + D duplica la selección.",
     fog: "Pintá para tapar esa parte del mapa: los jugadores no la ven. Con Alt, destapa.",
     eraser: "Pintá para destapar esa parte del mapa. Con Alt, tapa.",
     fogRoom: " Clic dentro de una sala cerrada por muros.",
@@ -403,6 +403,9 @@
     toolbar?.refresh();
     let hint = PENDING_HINT;
     if (tool === "wall" && picked.wallDraw === "freeform") hint = TOOL_HINTS.freeform;
+    else if (tool === "room" && picked.roomShape === "bucket" && picked.roomAction !== "door") {
+      hint = "Hacé clic o arrastrá sobre el piso para " + (picked.roomAction === "fill" ? "rellenar" : "excavar") + " hasta los muros de la imagen. Con Alt usás solo el pincel.";
+    }
     else if (tool === "room") hint = TOOL_HINTS[picked.roomAction] + (picked.roomAction !== "door" && picked.roomShape === "polygon" ? TOOL_HINTS.points : "");
     else if (tool === "fog") {
       const extra = { polygon: TOOL_HINTS.points, room: TOOL_HINTS.fogRoom, cells: TOOL_HINTS.fogCells, rectangle: TOOL_HINTS.fogSquare };
@@ -540,6 +543,10 @@
 
   function choose(changes) {
     if (!current?.scene || current.scene.role !== "narrator") return;
+    if (changes.roomShape === "bucket" && !current.view.hasBackground) {
+      setMessage("Cargá una imagen de fondo para detectar los muros con el cubo.", true);
+      return;
+    }
     Object.assign(picked, changes);
     applyTool();
   }
@@ -648,6 +655,8 @@
     if (id === "move.lasso") return current?.view.selectionMode === "lasso";
     if (id === "move.selectMore") return !!current?.view.selectMore;
     if (id === "rooms.brushSize") return current?.view.roomBrush.size;
+    if (id === "rooms.bucketRadius") return current?.view.roomBrush.bucketRadius;
+    if (id === "rooms.bucketSensitivity") return current?.view.roomBrush.bucketSensitivity;
     if (id === "rooms.stabilize") return !!current?.view.roomBrush.stabilize;
     if (id === "fog.brushSize") return fogBrush;
     if (id.startsWith("fog.")) return fogValue(id);
@@ -684,6 +693,8 @@
       else lightingSnap = !!value;
       applyTool();
     } else if (id === "rooms.brushSize") current?.view.setRoomBrush({ size: value });
+    else if (id === "rooms.bucketRadius") current?.view.setRoomBrush({ bucketRadius: value });
+    else if (id === "rooms.bucketSensitivity") current?.view.setRoomBrush({ bucketSensitivity: value });
     else if (id === "rooms.stabilize") {
       current?.view.setRoomBrush({ stabilize: !!value });
       toolbar?.refresh();
@@ -738,7 +749,8 @@
     // Solo el pincel tiene tamaño, y solo una textura el suyo.
     if (id === "fog.brushSize") return picked.fogShape === "brush";
     // Como en Atlas, las filas quedan en su lugar, apagadas, cuando no dicen nada: sin pincel, o con una puerta.
-    if (id === "rooms.brushSize" || id === "rooms.stabilize") return picked.roomShape === "brush" && picked.roomAction !== "door";
+    if (id === "rooms.brushSize" || id === "rooms.stabilize") return ["brush", "bucket"].includes(picked.roomShape) && picked.roomAction !== "door";
+    if (id === "rooms.bucketRadius" || id === "rooms.bucketSensitivity") return picked.roomShape === "bucket" && picked.roomAction !== "door";
     if (id === "fog.tileSize") return fogLook().kind === "picture";
     if (id === "fog.hideRooms") return !!current?.view.hasRoomWalls;
     if (id === "lighting.revealAll") return !!lighting()?.enabled;
@@ -1018,11 +1030,11 @@
         current.view.selectAllTokens();
         return;
       }
-      // Copiar, cortar, pegar y duplicar los tokens elegidos, con las teclas de Atlas (keyboard/mapHotkeys.ts).
+      // Copiar, cortar, pegar y duplicar tokens y luces, con las teclas de Atlas (keyboard/mapHotkeys.ts).
       if (!event.shiftKey && !event.altKey && "cxvd".includes(key) && key.length === 1) {
         // Copiar y cortar son del texto elegido en la página, si lo hay.
         const pageText = (key === "c" || key === "x") && !!global.getSelection?.()?.toString();
-        if (pageText || picked.tool !== "move") return;
+        if (pageText || playerPreview || !["move", "wall", "light"].includes(engineTool())) return;
         if (key === "v") current.view.pasteClipboard();
         else if (key === "c" ? !current.view.copySelection() : key === "x" ? !current.view.cutSelection() : !current.view.duplicateSelection()) return;
         event.preventDefault();

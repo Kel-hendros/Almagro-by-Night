@@ -62,18 +62,20 @@ conservado sin manijas.
 
 ## Iluminación
 
-La barra quedó como `LightingToolBar` de Atlas: muros a mano alzada, y en las salas el menú "Más"
-con el tamaño del pincel y Estabilización (`RoomMoreMenu`). Probado como narrador: un muro a mano
-alzada (y deshacerlo), y que el menú abre y sus valores llegan a la herramienta. Se sacaron dos
-botones que Atlas no muestra: la luz "Personalizada" (en Atlas se hace desde el panel de una luz,
-"A medida") y el Cubo de las salas (en Atlas es experimental y viene apagado).
+Con Atlas 0.23.0, Mayús + clic sobre las luces permite elegir varias. Un clic en una de
+las elegidas abre el panel con la cantidad. Se pueden editar, apagar o eliminar juntas,
+y copiar, cortar, pegar o duplicar con Ctrl o ⌘ y C, X, V o D. El menú de clic derecho
+conserva Duplicar. Las copias mantienen la posición relativa de las luces.
+
+En Dibujar salas, el Cubo lee los píxeles del fondo para detectar el contorno de una sala.
+El menú Más regula el radio, la sensibilidad de bordes, el pincel y la estabilización.
+Se probó el trazado de dos salas y deshacer en un mapa sintético.
 
 | Falta | Cómo quedó listo |
 |---|---|
 | **Sin probar: el efecto de cada ajuste de iluminación** en lo que ve un jugador (visión de los tokens, recordar lo explorado, actualizar al soltar, el umbral, los colores, el aspecto y el tono en la oscuridad) y "Olvidar zonas exploradas" desde la pantalla. | La pantalla es `engine/LightingSettings.ts` (lo de `LightingSettingsPanel` de Atlas) dibujada por `lighting-settings.js`; se abre desde el menú de Iluminación. Se guardan en `map_scenes.lighting_settings` (`sql/map_scenes_lighting_settings.sql`, aplicada el 2026-12-07) y `sceneDb.ts` los lee con `readSceneLighting`. Probado: abre, un interruptor y el aspecto cambian la escena y quedan guardados. El motor de luz ya leía todo de `lighting`. |
 | **Aberturas** (`level-surface`). | Son de los mapas con plantas, que el mapa nuevo no tiene. |
-| **El Cubo de las salas** (`roomBucket`). | El código está traído (`roomBucketTool.ts`); el botón y sus dos filas de "Más" (radio y sensibilidad) no se muestran, como en Atlas sin la función experimental. |
-| **El tamaño del pincel de las salas no se guarda.** | En Atlas es de la escena y va en su archivo (`roomSizes`). Acá vive en `atlasStore` mientras la escena está abierta; después vuelve al que da la grilla (`roomSizesOf`). |
+| **Los ajustes del pincel y el cubo de las salas no se guardan al cerrar.** | En Atlas es de la escena y va en su archivo (`roomSizes`). Acá vive en `atlasStore` mientras la escena está abierta; después vuelve al que da la grilla (`roomSizesOf`). |
 | **Sin probar:** pintar una sala con el pincel más grande y con Estabilización, y un muro a mano alzada con curvas. | `MapView.setRoomBrush` y `setWallDraw` solo le pasan lo elegido a Atlas (`setRoomTool`, `setLightingTool({ drawMode })`). |
 
 ## Chinchetas

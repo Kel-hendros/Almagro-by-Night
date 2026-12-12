@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { MosaicCanvasChange, MosaicCanvasView } from '../atlas/pixi/mosaicCanvas/mosaicCanvasView';
+import { NO_STRETCH } from '../atlas/grid/mapStretch';
 import type { PixelRect } from '../atlas/pixi/mosaicCanvas/pyramid';
 
 /** Color del mundo vacío de una escena sin imagen de fondo. */
@@ -28,6 +29,8 @@ function fitWithin(width: number, height: number, maxSide: number): { resizeWidt
  * las imágenes enormes en mosaicos; acá alcanza un sprite hasta que haga falta más.
  */
 export class MapImage implements MosaicCanvasView {
+  readonly mapStretch = NO_STRETCH;
+  get imageKey(): string | null { return this.image?.src ?? null; }
   readonly layer = new Container();
   worldRect: PixelRect | null = null;
   imageSize: { width: number; height: number } | null = null;
