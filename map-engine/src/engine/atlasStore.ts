@@ -45,9 +45,6 @@ import { createAnnotationsActions } from '../atlas/stores/annotationsSlice';
 import type { AnnotationsDraft } from '../atlas/stores/annotationWrites';
 import { newId } from '../atlas/utils/ids';
 
-/** Cuánto mide una celda del mapa: 1,5 metros. */
-export const METERS_PER_CELL = 1.5;
-
 type AtlasObjects = ViewAtlasState['objects'];
 type AtlasTool = ViewAtlasState['activeTool'];
 
@@ -67,31 +64,33 @@ export function atlasGrid(grid: SceneGrid): GridState {
       opacity: 1,
       measurementType: 'units',
       unitType: 'meters',
-      unitDistance: METERS_PER_CELL,
+      unitDistance: grid.metersPerCell,
     };
     grids.set(grid, known);
   }
   return known;
 }
 
-const lightSources = new WeakMap<MapLight, LightSource>();
+// Al cambiar la escala, también cambia la conversión de los radios guardados en casillas.
+type Scaled<T> = { metersPerCell: number; value: T };
+const lightSources = new WeakMap<MapLight, Scaled<LightSource>>();
 
 /** Una luz de la escena como la lee Atlas: sus radios en metros (la escena los guarda en celdas). */
-function toLightSource(light: MapLight): LightSource {
-  let source = lightSources.get(light);
-  if (!source) {
-    source = {
+function toLightSource(light: MapLight, metersPerCell: number): LightSource {
+  let cached = lightSources.get(light);
+  if (cached?.metersPerCell !== metersPerCell) {
+    const source: LightSource = {
       id: light.id,
       kind: 'light',
       x: light.x,
       y: light.y,
       emission: {
-        bright: light.bright * METERS_PER_CELL,
-        dim: light.dim * METERS_PER_CELL,
+        bright: light.bright * metersPerCell,
+        dim: light.dim * metersPerCell,
         color: light.color,
         intensity: light.intensity,
         animation: light.animation,
-        ...(light.sourceRadius !== undefined && { sourceRadius: light.sourceRadius * METERS_PER_CELL }),
+        ...(light.sourceRadius !== undefined && { sourceRadius: light.sourceRadius * metersPerCell }),
         ...(light.kind !== undefined && { kind: light.kind }),
         ...(light.darkness && { darkness: true }),
         ...(light.priority !== undefined && { priority: light.priority }),
@@ -103,23 +102,24 @@ function toLightSource(light: MapLight): LightSource {
       ...(light.rotation !== undefined && { rotation: light.rotation }),
       ...(light.activeBelowAmbient !== undefined && { activeBelowAmbient: light.activeBelowAmbient }),
     };
-    lightSources.set(light, source);
+    cached = { metersPerCell, value: source };
+    lightSources.set(light, cached);
   }
-  return source;
+  return cached.value;
 }
 
 const ANIMATIONS: readonly string[] = ['none', 'torch', 'candle', 'pulse', 'magic', 'smoulder'] satisfies MapLight['animation'][];
 
 /** Una luz de Atlas como la guarda la escena. De lo de Atlas, solo queda afuera la luz de superficie (`area`). */
-function fromLightSource(id: string, light: LightInput): MapLight {
+function fromLightSource(id: string, light: LightInput, metersPerCell: number): MapLight {
   const { emission } = light;
-  const bright = Math.max(0, emission.bright) / METERS_PER_CELL;
+  const bright = Math.max(0, emission.bright) / metersPerCell;
   return {
     id,
     x: light.x,
     y: light.y,
     bright,
-    dim: Math.max(bright, emission.dim / METERS_PER_CELL),
+    dim: Math.max(bright, emission.dim / metersPerCell),
     color: /^#[0-9a-fA-F]{6}$/.test(emission.color) ? emission.color : '#ffffff',
     intensity: Math.max(0, emission.intensity),
     animation: ANIMATIONS.includes(emission.animation) ? (emission.animation as MapLight['animation']) : 'none',
@@ -129,23 +129,22 @@ function fromLightSource(id: string, light: LightInput): MapLight {
     ...(emission.innerAngle !== undefined && { innerAngle: emission.innerAngle }),
     ...(emission.kind !== undefined && { kind: emission.kind }),
     ...(emission.preset !== undefined && { preset: emission.preset }),
-    ...(emission.sourceRadius !== undefined && { sourceRadius: Math.max(0, emission.sourceRadius) / METERS_PER_CELL }),
+    ...(emission.sourceRadius !== undefined && { sourceRadius: Math.max(0, emission.sourceRadius) / metersPerCell }),
     ...(emission.darkness && { darkness: true }),
     ...(emission.priority !== undefined && { priority: emission.priority }),
     ...(light.activeBelowAmbient !== undefined && { activeBelowAmbient: light.activeBelowAmbient }),
   };
 }
 
-const lightRecords = new WeakMap<SceneState['lights'], Record<string, LightSource>>();
+const lightRecords = new WeakMap<SceneState['lights'], Scaled<Record<string, LightSource>>>();
 
-/** Las luces de la escena como las lee Atlas; el mismo objeto mientras no cambien. */
-export function lightSourcesOf(lights: SceneState['lights']): Record<string, LightSource> {
-  let record = lightRecords.get(lights);
-  if (!record) {
-    record = Object.fromEntries(Object.values(lights).map((light) => [light.id, toLightSource(light)]));
-    lightRecords.set(lights, record);
-  }
-  return record;
+/** Reutilizar las luces mientras no cambien ni ellas ni la escala del mapa. */
+export function lightSourcesOf(lights: SceneState['lights'], metersPerCell: number): Record<string, LightSource> {
+  const cached = lightRecords.get(lights);
+  if (cached?.metersPerCell === metersPerCell) return cached.value;
+  const value = Object.fromEntries(Object.values(lights).map((light) => [light.id, toLightSource(light, metersPerCell)]));
+  lightRecords.set(lights, { metersPerCell, value });
+  return value;
 }
 
 /** Lo que Atlas tiene en una escena y nosotros no le damos (todavía): vacío, siempre el mismo. */
@@ -179,7 +178,7 @@ export function tokensOf(tokens: SceneState['tokens']): Record<string, TokenEnti
 
 function objectsOf(state: SceneState, before?: AtlasObjects): AtlasObjects {
   const walls = segmentsOf(state.walls);
-  const lights = lightSourcesOf(state.lights);
+  const lights = lightSourcesOf(state.lights, state.grid.metersPerCell);
   const tokens = tokensOf(state.tokens);
   // La niebla de la escena ya son las operaciones de Atlas, tal cual.
   // Las zonas de luz también son las de Atlas, tal cual. Y los dibujos y textos.
@@ -349,7 +348,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
     addObject: (kind, data) => {
       const id = crypto.randomUUID();
       if (kind === 'walls') scene.getState().putWall(fromSegment(id, data as WallInput));
-      else if (kind === 'lights') scene.getState().putLight(fromLightSource(id, data as LightInput));
+      else if (kind === 'lights') scene.getState().putLight(fromLightSource(id, data as LightInput, scene.getState().grid.metersPerCell));
       else if (kind === 'lightZones') scene.getState().putLightZone({ ...(data as LightZoneInput), id, kind: 'light-zone' });
       else throw new Error(`La escena todavía no guarda objetos de Atlas del tipo "${kind}".`);
       return id;
@@ -360,7 +359,7 @@ export function createAtlasStore(scene: SceneStore, host: AtlasHost): AtlasStore
         if (wall) scene.getState().putWall(fromSegment(id, patched(wall, changes)));
       } else if (kind === 'lights') {
         const light = lightOf(id);
-        if (light) scene.getState().putLight(fromLightSource(id, patched(light, changes)));
+        if (light) scene.getState().putLight(fromLightSource(id, patched(light, changes), scene.getState().grid.metersPerCell));
       } else if (kind === 'lightZones') {
         const zone = scene.getState().lightZones[id];
         if (zone) scene.getState().putLightZone(patched(zone, changes));

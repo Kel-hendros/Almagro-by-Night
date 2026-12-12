@@ -12,7 +12,11 @@ node "$pruebas/interface.mjs"
 
 La primera ejecuta el SQL de escenas, la consulta de la ficha y la migración de encuentros dos veces sobre PostgreSQL en memoria. Simula la identidad, las tablas previas y la entrega de avisos de Realtime. La segunda usa los fragmentos y controladores reales con Supabase y el renderizador simulados.
 
+Con las dependencias del motor instaladas, ejecutar también `node scripts/grid-scale.mjs` desde `map-engine` para comprobar la regla, el movimiento y las luces al cambiar la escala.
+
 ## Antes de publicar
+
+Aplicar `sql/map_grid_scale.sql` después de `sql/map_scenes.sql`. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.
 
 Revisar en la base de destino las políticas existentes de encounters, los permisos de la función de la ficha, el índice de un único encuentro en juego y la disponibilidad de realtime.send. La migración limita la lectura a los encuentros vinculados a una escena visible. La función de la ficha pasa a respetar esos permisos. La restricción de un único encuentro en juego por crónica pasa al índice parcial de escenas vinculadas. Así un encuentro anterior que quedó en juego no impide iniciar uno nuevo. No volver a crear el índice antiguo de encounter_bridge.sql. Las filas y archivos anteriores se conservan y siguen ocupando espacio. Eliminar un encuentro nuevo elimina su escena en cascada.
 

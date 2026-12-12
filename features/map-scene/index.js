@@ -757,13 +757,22 @@
 
   function showGrid() {
     const { grid } = current.view.store.getState();
+    el("map-scene-grid-meters").value = String(grid.metersPerCell ?? 1).replace(".", ",");
     el("map-scene-grid-size").value = String(grid.size);
     el("map-scene-grid-offset-x").value = String(grid.offsetX);
     el("map-scene-grid-offset-y").value = String(grid.offsetY);
   }
 
   async function changeGrid() {
-    if (!current?.scene) return;
+    const open = current;
+    if (open?.scene?.role !== "narrator") return;
+    const raw = el("map-scene-grid-meters").value.trim().replace(",", ".");
+    const metersPerCell = Number(raw);
+    if (!/^(?:[0-9]+[.]?[0-9]*|[.][0-9]+)$/.test(raw) || !Number.isFinite(metersPerCell) || metersPerCell <= 0) {
+      showGrid();
+      setMessage("Ingresá una distancia mayor que cero en metros.", true);
+      return;
+    }
     const size = Number(el("map-scene-grid-size").value);
     const offsetX = Number(el("map-scene-grid-offset-x").value);
     const offsetY = Number(el("map-scene-grid-offset-y").value);
@@ -772,9 +781,11 @@
       return;
     }
     try {
-      await current.scene.updateScene({ grid: { ...current.view.store.getState().grid, size, offsetX, offsetY } });
-      setMessage("Grilla guardada.");
+      const grid = { ...open.view.store.getState().grid, size, metersPerCell, offsetX, offsetY };
+      await open.scene.updateScene({ grid });
+      if (open === current) setMessage("Grilla guardada.");
     } catch (error) {
+      if (open !== current) return;
       console.error("map-scene: no se pudo guardar la grilla", error);
       showGrid();
       setMessage("No se pudo guardar la grilla.", true);
@@ -820,7 +831,7 @@
     const grid = current.view.store.getState().grid;
     try {
       await current.scene.updateScene({
-        grid: { type: result.gridType || grid.type, size: result.cellSize, offsetX: result.offsetX, offsetY: result.offsetY },
+        grid: { ...grid, type: result.gridType || grid.type, size: result.cellSize, offsetX: result.offsetX, offsetY: result.offsetY },
       });
       setMessage("Grilla alineada.");
     } catch (error) {
@@ -1304,9 +1315,16 @@
       event.target.value = "";
       void uploadBackground(chronicleId, file);
     });
-    ["map-scene-grid-size", "map-scene-grid-offset-x", "map-scene-grid-offset-y"].forEach((id) => {
-      el(id).addEventListener("change", () => void changeGrid());
-    });
+    for (const field of el("map-scene-scene-menu").querySelectorAll(".map-scene__number")) {
+      field.addEventListener("change", () => void changeGrid());
+      field.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") field.blur();
+        if (event.key === "Escape") {
+          showGrid();
+          field.blur();
+        }
+      });
+    }
     controlEvents?.abort();
     controlEvents = new AbortController();
     const { signal } = controlEvents;

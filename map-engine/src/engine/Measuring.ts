@@ -83,7 +83,7 @@ export class Measuring {
       this.shown = null;
       this.tell(this.state(), before);
       // Sin la herramienta, o con otro modo, los anillos y lo que se medía se van: se dibuja de nuevo.
-      if (state.objects.measures !== previous.objects.measures || state.measureTool !== previous.measureTool || state.measurePopover !== previous.measurePopover
+      if (state.grid !== previous.grid || state.objects.measures !== previous.objects.measures || state.measureTool !== previous.measureTool || state.measurePopover !== previous.measurePopover
         || state.activeTool !== previous.activeTool) deps.requestRender();
     });
   }

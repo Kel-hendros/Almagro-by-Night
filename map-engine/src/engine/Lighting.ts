@@ -20,7 +20,7 @@ import { sourcesInDarkness } from '../atlas/vision/magicalDarkness';
 import { computeSight, sightSources, SightCache, type AmbientLight, type Sight } from '../atlas/vision/sight';
 import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '../atlas/vision/tokenSightPolicy';
 import type { TokenEntity } from '../atlas/types';
-import { lightSourcesOf, METERS_PER_CELL, tokensOf } from './atlasStore';
+import { lightSourcesOf, tokensOf } from './atlasStore';
 import type { MapToken, SceneState, SceneStore } from './sceneStore';
 import { toSegment } from './wallSegments';
 
@@ -70,9 +70,10 @@ function placedTokens(tokens: SceneState['tokens'], held: ReadonlyMap<string, { 
  * ambiente que decide si una luz se prende es la de la zona de luz donde está, o la de la escena.
  * Las que llevan los tokens van con ellos. Una luz sin tamaño de llama propio tiene la de siempre.
  */
-function engineLights(lights: SceneState['lights'], tokens: Record<string, TokenEntity>, cellSize: number, ambient: AmbientLight): EngineLight[] {
-  const scale = { unitDistance: METERS_PER_CELL, cellSize };
-  return activeLights(lightSourcesOf(lights), tokens, ambient).map((light) => {
+function engineLights(lights: SceneState['lights'], tokens: Record<string, TokenEntity>, grid: SceneState['grid'], ambient: AmbientLight): EngineLight[] {
+  const { size: cellSize, metersPerCell: unitDistance } = grid;
+  const scale = { unitDistance, cellSize };
+  return activeLights(lightSourcesOf(lights, unitDistance), tokens, ambient).map((light) => {
     const made = engineLight(light, scale);
     return light.emission.sourceRadius === undefined ? { ...made, flame: Math.max(FLAME_CELLS * cellSize, made.dim * MIN_SOFTNESS) } : made;
   });
@@ -116,7 +117,7 @@ export class Lighting {
   /** Tokens que se están arrastrando: ven desde donde van, no desde donde están guardados. */
   private readonly held = new Map<string, { x: number; y: number }>();
   private walls: { from: SceneState['walls']; drawn: WallSegment[] } | null = null;
-  private lights: { from: SceneState['lights']; tokens: Record<string, TokenEntity>; cellSize: number; ambient: AmbientLight; list: EngineLight[] } | null = null;
+  private lights: { from: SceneState['lights']; tokens: Record<string, TokenEntity>; grid: SceneState['grid']; ambient: AmbientLight; list: EngineLight[] } | null = null;
   /** Los tokens como los lee Atlas, con los que se arrastran por donde van; el mismo objeto mientras no cambien. */
   private placed: { from: SceneState['tokens']; held: string; tokens: Record<string, TokenEntity> } | null = null;
   /**
@@ -236,8 +237,8 @@ export class Lighting {
       this.zones = { from: state.lightZones, cellSize, list: engineZones(state.lightZones, cellSize) };
     }
     const tokens = this.placedTokens(state.tokens);
-    if (this.lights?.from !== state.lights || this.lights.tokens !== tokens || this.lights.cellSize !== cellSize || this.lights.ambient !== ambient) {
-      this.lights = { from: state.lights, tokens, cellSize, ambient, list: engineLights(state.lights, tokens, cellSize, ambient) };
+    if (this.lights?.from !== state.lights || this.lights.tokens !== tokens || this.lights.grid !== state.grid || this.lights.ambient !== ambient) {
+      this.lights = { from: state.lights, tokens, grid: state.grid, ambient, list: engineLights(state.lights, tokens, state.grid, ambient) };
     }
     // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
     const walls = sealedWalls(this.walls.drawn, worldTexel(bounds));
@@ -245,7 +246,7 @@ export class Lighting {
     // Quién ve y cómo lo dice Atlas (`sightSources`): cada token con su alcance, su ángulo y sus sentidos.
     // El narrador ve con todos, también con los ocultos; un jugador, con los suyos.
     const reaches = this.reaches.sync(this.lights.list, walls);
-    const scale = { unitDistance: METERS_PER_CELL, cellSize };
+    const scale = { unitDistance: state.grid.metersPerCell, cellSize };
     const policy = playerView ? this.playerPolicy : GM_SIGHT_POLICY;
     const sources = sourcesInDarkness(sightSources(tokens, scale, bounds, undefined, policy), ambient, reaches);
     this.sightCache.useWalls(walls);

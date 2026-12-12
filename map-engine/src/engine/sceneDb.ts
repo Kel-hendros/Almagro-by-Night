@@ -105,6 +105,7 @@ interface SceneRow {
   status: SceneStatus;
   grid_type: GridType;
   grid_size: number;
+  grid_meters_per_cell: number;
   grid_offset_x: number;
   grid_offset_y: number;
   background_url: string | null;
@@ -231,6 +232,7 @@ const sceneFromRow = (row: SceneRow): SceneInfo => ({
 const gridFromRow = (row: SceneRow): SceneGrid => ({
   type: row.grid_type,
   size: row.grid_size,
+  metersPerCell: row.grid_meters_per_cell ?? 1,
   offsetX: row.grid_offset_x,
   offsetY: row.grid_offset_y,
 });
@@ -762,7 +764,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     scene = sceneFromRow(row);
     const grid = gridFromRow(row);
     const current = store.getState().grid;
-    if (grid.type !== current.type || grid.size !== current.size || grid.offsetX !== current.offsetX || grid.offsetY !== current.offsetY) {
+    if (grid.type !== current.type || grid.size !== current.size || grid.metersPerCell !== current.metersPerCell
+      || grid.offsetX !== current.offsetX || grid.offsetY !== current.offsetY) {
       store.getState().setGrid(grid);
     }
     if (scene.backgroundUrl !== previous.backgroundUrl) void view.setBackground(scene.backgroundUrl);
@@ -1145,6 +1148,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       if (patch.grid) {
         changes.grid_type = patch.grid.type;
         changes.grid_size = patch.grid.size;
+        changes.grid_meters_per_cell = patch.grid.metersPerCell;
         changes.grid_offset_x = patch.grid.offsetX;
         changes.grid_offset_y = patch.grid.offsetY;
       }

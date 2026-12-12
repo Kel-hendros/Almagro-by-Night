@@ -166,6 +166,8 @@ export interface SceneLight {
 
 export interface SceneGrid {
   type: GridType;
+  /** Distancia real en metros, independiente del tamaño en píxeles. */
+  metersPerCell: number;
   /** Lado de una celda, en unidades de mundo. */
   size: number;
   offsetX: number;
@@ -173,7 +175,7 @@ export interface SceneGrid {
 }
 
 export function squareGrid(size: number): SceneGrid {
-  return { type: 'square', size, offsetX: 0, offsetY: 0 };
+  return { type: 'square', size, metersPerCell: 1, offsetX: 0, offsetY: 0 };
 }
 
 export interface SceneState {
