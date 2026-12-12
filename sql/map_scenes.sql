@@ -50,6 +50,10 @@ create table if not exists public.map_tokens (
   updated_at timestamptz not null default now()
 );
 
+-- La biblioteca conserva la referencia a Mundo o la copia de estadísticas del arquetipo.
+-- Los PJ siguen usando character_sheet_id para el control del jugador.
+alter table public.map_tokens add column if not exists resource jsonb;
+
 create index if not exists map_tokens_scene_idx on public.map_tokens (scene_id);
 
 create or replace function public.map_touch_updated_at()

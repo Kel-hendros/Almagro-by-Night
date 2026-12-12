@@ -36,6 +36,33 @@
         <div id="mesa-panel-body"></div>
     </aside>
 
+    <dialog id="map-library" class="app-modal" aria-labelledby="map-library-title">
+        <header class="app-modal-header">
+            <h2 id="map-library-title" class="app-modal-title"><i data-atlas-icon="library"></i>Biblioteca de recursos</h2>
+            <button type="button" class="btn-modal-close" aria-label="Cerrar biblioteca"><i data-atlas-icon="x"></i></button>
+        </header>
+        <div class="library-layout">
+            <div class="library-browser">
+                <label class="library-search">
+                    <i data-atlas-icon="search"></i>
+                    <input type="search" class="app-input" placeholder="Buscar por nombre o etiqueta" aria-label="Buscar por nombre o etiqueta" autofocus>
+                </label>
+                <div class="app-tabs app-tabs--underline" role="group" aria-label="Tipo de recurso"></div>
+                <div class="library-feedback" role="status"></div>
+                <div class="library-grid" aria-label="Recursos disponibles"></div>
+            </div>
+            <section class="library-selection" aria-label="Selección">
+                <h3>Selección <span class="library-count" aria-live="polite"></span></h3>
+                <div class="library-picks"></div>
+                <footer>
+                    <label><input type="checkbox"> Agregar ocultos</label>
+                    <div class="library-error" role="alert"></div>
+                    <button type="button" class="btn btn--primary library-add" disabled><i data-atlas-icon="plus"></i>Agregar al mapa</button>
+                </footer>
+            </section>
+        </div>
+    </dialog>
+
     <section id="map-scene-align" class="map-scene__toolbar hidden" aria-labelledby="map-scene-align-title">
         <div class="grid-align-head">
             <h2 id="map-scene-align-title"><span>Alinear </span>grilla</h2>
@@ -170,6 +197,7 @@
 <script src="features/map-scene/lighting-settings.js"></script>
 <script src="features/map-scene/pin-note.js"></script>
 <script src="features/map-scene/toolbar.js"></script>
+<script src="features/map-scene/library.js"></script>
 <script src="features/map-scene/encounter.js"></script>
 <script src="features/map-scene/index.js"></script>
 <script>

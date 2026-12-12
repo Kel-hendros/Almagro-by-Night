@@ -154,22 +154,24 @@ suprimir, deshacer y volver a abrir la escena.
 | **Filas del menú lado a lado.** En Atlas "Agrupar / Desagrupar" y "Traer al frente / Enviar al fondo" van de a dos por fila. | Acá cada una es una fila (`atlas-shims/selection/selectionMenu.tsx`): el menú de la pantalla no dibuja filas partidas. |
 | **Sin probar:** agrupar, bloquear, girar y cambiar de tamaño por las manijas, la línea punto a punto, el relleno, y "Borrar → Todo en este mapa". | Es todo código de Atlas sin tocar (`AnnotationsRenderer`); faltó la prueba. |
 
-## Cajón de recursos (pendiente)
+## Biblioteca de recursos
 
-El botón A y su atajo abren el cajón del narrador para buscar y colocar recursos de la crónica.
+El botón Recursos y el atajo A abren la biblioteca del narrador. Tiene búsqueda por nombre o etiqueta, selección múltiple y colocación en casillas libres alrededor del centro de la vista.
+En instalaciones existentes, ejecutar `alter table public.map_tokens add column if not exists resource jsonb` de [map_scenes.sql](../sql/map_scenes.sql). La consulta de Mundo necesita `chronicle_entities`.
+Los PJ, PNJ y objetos que ya están en el mapa se muestran deshabilitados. Los arquetipos se pueden repetir.
 Las altas, las subidas y la edición de nombres, imágenes y estadísticas se hacen en la crónica.
 El narrador puede colocar tokens ocultos desde el inicio y revelarlos durante la partida.
 Se descartan los grupos y las formaciones guardadas de Atlas.
 
 - **PJ.** El token mantiene el vínculo con la ficha.
-- **PNJ de Mundo.** Se busca por nombre. La instancia del encuentro conserva la referencia al
-  PNJ y a su bloque de estadísticas. Solo si el PNJ no tiene ninguna estadística cargada, el
+- **PNJ de Mundo.** Se busca por nombre. El token conserva el identificador de la entidad, igual que los objetos.
+  **Pendiente en Mundo.** Solo si el PNJ no tiene ninguna estadística cargada, el
   narrador puede copiar las de un arquetipo desde Mundo. Los valores pasan a ser propios y
   editables. No se guarda un vínculo con el arquetipo. Editarlo o borrarlo después no afecta
   al PNJ. Si ya hay una sola estadística, la copia queda deshabilitada, incluso para completar
   campos vacíos.
 - **Arquetipo genérico.** Elegir Policía × 3 crea tres instancias numeradas con salud independiente
-  en el encuentro, sin crear entidades en Mundo.
+  en el encuentro, sin crear entidades en Mundo. Cada token guarda una copia de los grupos de estadísticas, salud y salud máxima. Queda pendiente conectar estos datos con el combate y la iniciativa.
 
 Las tiradas se hacen desde la hoja. El mapa solo recibe la notificación del resultado.
 Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.

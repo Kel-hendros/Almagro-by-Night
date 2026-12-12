@@ -200,11 +200,19 @@ w.ABNMapEngine = {
     };
   },
 };
+load(w, "features/shared/tags.js");
+load(w, "features/map-scene/library.js");
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();
 await tick();
 assert(!closed);
+const library = map.get("#map-library");
+const openLibrary = () => w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "a", bubbles: true }));
+library.showModal = () => { library.open = true; };
+library.close = () => { library.open = false; };
+openLibrary();
+assert(!library.open);
 assert.equal(map.get('#map-scene-grid-opacity [role="slider"]'), null);
 assert.equal(map.get("#map-scene-edit").disabled, true);
 assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
@@ -266,12 +274,14 @@ w.location.hash = "#map-scene?id=otra";
 await w.ABNMapScene.init();
 assert.match(map.get("#map-scene-empty").textContent, /no está disponible/);
 // El narrador puede ocultar las líneas sin escribir los campos de escala y posición.
+const batches = [];
 const previews = [];
 const updates = [];
 view.previewGridOpacity = (value) => previews.push(value);
 w.ABNMapEngine.openScene = async () => ({
   role: "narrator",
   scene: { chronicleId: "c", status: "in_game", name: "Nuevo" },
+  async addTokens(tokens) { batches.push(tokens); },
   async updateScene(patch) {
     updates.push({ ...patch });
     grid.alpha = patch.gridOpacity / 100;
@@ -290,6 +300,60 @@ for (const [key, percent] of [["Home", 0], ["ArrowRight", 33], ["ArrowRight", 67
 }
 assert.deepEqual(previews, [0, 33, 67, 100]);
 assert.deepEqual(updates, previews.map((gridOpacity) => ({ gridOpacity })));
+
+// Probar el selector sobre los controladores reales, sin escribir en una crónica.
+map.get("#mesa-panel").hidePopover = noop;
+w.structuredClone = structuredClone;
+w.abnGetSession = async () => ({ data: { session: { user: { id: "n" } } } });
+view.freeTokenSpots = (count) => Array.from({ length: count }, (_, i) => ({ x: i * 70, y: 0 }));
+view.store.getState = () => ({ grid, lighting: {}, tokens: { a: { characterSheetId: "p1", name: "Selene" } } });
+const resources = {
+  chronicle_characters: [{ character: { id: "p1", name: "Selene" } }, { character: { id: "p2", name: "Mora" } }],
+  chronicle_entities: [{ id: "n1", kind: "npc", name: "Roberto", tags: ["Comisaría"] },
+    { id: "o1", kind: "object", name: "Llave" }],
+  templates: [{ id: "t1", name: "Policía", data: { maxHealth: 6, groups: [{ fields: [] }] } }],
+};
+w.supabase.from = (table) => ({
+  select() { return this; }, eq() { return this; }, in() { return this; },
+  is() { return this; }, or() { return this; }, abortSignal() { return { data: resources[table] }; },
+});
+openLibrary();
+await tick();
+assert(library.open);
+assert.equal(map.get(".library-card:disabled .library-name").textContent, "Selene");
+const search = (q) => {
+  const input = map.get(".library-search input");
+  input.value = q;
+  input.dispatchEvent(new w.Event("input"));
+};
+for (const q of ["mora", "comisaria", "llave", "policia"]) {
+  search(q);
+  assert.equal(library.querySelectorAll(".library-card").length, 1);
+  map.get(".library-card").click();
+}
+map.get('.library-pick [aria-label="Sumar Policía"]').click();
+assert.equal(map.get(".library-count").textContent, "5");
+map.get(".library-selection input").checked = true;
+map.get(".library-add").click();
+await tick();
+assert(!library.open);
+assert.equal(batches.length, 1);
+const [pc, npc, object, one, two] = batches[0];
+assert.equal(pc.characterSheetId, "p2");
+assert.equal(npc.resource.entityId, "n1");
+assert.equal(object.resource.entityId, "o1");
+assert.equal(one.name, "Policía 1");
+assert.equal(two.name, "Policía 2");
+assert.notEqual(one.resource.groups, two.resource.groups);
+assert.equal(one.resource.health, 6);
+assert(batches[0].every((t) => t.hidden));
+openLibrary();
+await tick();
+assert.equal(map.get(".library-count").textContent, "0");
+assert(!map.get(".library-selection input").checked);
+library.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+assert(!library.open);
+console.log("OK: biblioteca, rol, búsqueda por etiqueta, selección múltiple, arquetipos y ocultos");
 console.log(
   "OK: visibilidad de la grilla, Mesa, jugador, legado, enlace embebido, hoja, cierre del mapa, reapertura, canales y enlace inaccesible",
 );

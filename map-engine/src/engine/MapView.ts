@@ -890,6 +890,38 @@ export class MapView {
     this.measuring.zoomed();
   }
 
+  /** Casillas cercanas al centro de la cámara, en anillos. No pisar tokens ni salir del mapa. */
+  freeTokenSpots(count: number): { x: number; y: number }[] {
+    const spots: { x: number; y: number }[] = [];
+    const bounds = this.map.worldRect;
+    const size = this.grid.gridSize;
+    if (!(size > 0) || count <= 0) return spots;
+    const occupied = Object.values(this.store.getState().tokens);
+    const center = this.viewport.center;
+    const cx = bounds ? Math.min(bounds.width, Math.max(0, center.x)) : center.x;
+    const cy = bounds ? Math.min(bounds.height, Math.max(0, center.y)) : center.y;
+    const start = this.grid.snapTokenCenter(cx, cy, 1);
+    const limit = bounds ? 1 + Math.ceil(Math.max(bounds.width, bounds.height) / size)
+      : occupied.length + count;
+    const trySpot = (dx: number, dy: number) => {
+      if (spots.length >= count) return;
+      const p = this.grid.snapTokenCenter(start.x + dx * size, start.y + dy * size, 1);
+      if (bounds && (p.x < 0 || p.y < 0 || p.x >= bounds.width || p.y >= bounds.height)) return;
+      if (occupied.some((t) => Math.hypot(t.x - p.x, t.y - p.y) < size * t.size - 0.01)) return;
+      if (!spots.some((t) => Math.hypot(t.x - p.x, t.y - p.y) < size - 0.01)) spots.push(p);
+    };
+    trySpot(0, 0);
+    for (let r = 1; spots.length < count && r <= limit; r++) {
+      for (let i = -r; i < r && spots.length < count; i++) {
+        trySpot(r, i);
+        trySpot(-i, r);
+        trySpot(-r, -i);
+        trySpot(i, -r);
+      }
+    }
+    return spots;
+  }
+
   /** Dónde queda, ajustado a la grilla, un token de `tokenSize` puesto en el centro de lo que se ve. */
   snappedCenter(tokenSize = 1): { x: number; y: number } {
     const { x, y } = this.viewport.center;

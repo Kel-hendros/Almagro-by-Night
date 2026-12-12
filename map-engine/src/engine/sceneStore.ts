@@ -32,6 +32,9 @@ export interface MapToken {
   imageUrl?: string | null;
   /** La ficha que el token representa; su dueño puede moverlo. */
   characterSheetId?: string | null;
+  /** Una entidad de Mundo o los valores propios de una copia de arquetipo. */
+  resource?: { kind: 'npc' | 'object'; entityId: string }
+    | { kind: 'archetype'; groups: unknown[]; maxHealth: number; health: number };
   /**
    * Cómo ve el token (`TokenVision` de Atlas): si ve, hasta dónde, con qué ángulo y con qué
    * sentidos. Sin dato, ve el que representa una ficha (`visionOf`).

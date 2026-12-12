@@ -39,6 +39,7 @@ export interface NewToken {
   color?: number;
   imageUrl?: string | null;
   characterSheetId?: string | null;
+  resource?: MapToken['resource'];
   /** Lo demás de un token, para una copia de otro: cómo ve, la luz que lleva, si está oculto, su placa, su altura y su giro. */
   vision?: TokenVision;
   light?: LightEmission;
@@ -204,6 +205,7 @@ interface TokenRow {
   color: number;
   image_url: string | null;
   character_sheet_id: string | null;
+  resource?: MapToken['resource'] | null;
   /** `TokenVision` de Atlas; null es "ve si representa una ficha". */
   vision: TokenVision | null;
   /** `LightEmission` de Atlas, con alcances en metros; null es que no lleva luz. */
@@ -257,6 +259,7 @@ const tokenFromRow = (row: TokenRow): MapToken => ({
   color: row.color,
   imageUrl: row.image_url,
   characterSheetId: row.character_sheet_id,
+  ...(row.resource && { resource: row.resource }),
   ...(row.vision && { vision: row.vision }),
   ...(row.light && { light: row.light }),
   ...(row.hidden && { hidden: true }),
@@ -278,6 +281,7 @@ const tokenRowOf = (sceneId: string, token: NewToken): Omit<TokenRow, 'id'> => (
   color: token.color ?? 0x808080,
   image_url: token.imageUrl ?? null,
   character_sheet_id: token.characterSheetId ?? null,
+  ...(token.resource && { resource: token.resource }),
   vision: token.vision ?? null,
   light: token.light ?? null,
   hidden: !!token.hidden,
@@ -1120,7 +1124,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     },
     async addTokens(tokens) {
       if (tokens.length === 0) return [];
-      const { data, error } = await client.from('map_tokens').insert(tokens.map((token) => tokenRowOf(sceneId, token))).select();
+      const rows = tokens.map((token) => tokenRowOf(sceneId, token));
+      // En un lote mixto PostgREST espera las mismas columnas en todas las filas.
+      if (rows.some((row) => row.resource)) for (const row of rows) row.resource ??= null;
+      const { data, error } = await client.from('map_tokens').insert(rows).select();
       if (error) throw error;
       const added = ((data as TokenRow[] | null) ?? []).map(tokenFromRow);
       for (const token of added) {

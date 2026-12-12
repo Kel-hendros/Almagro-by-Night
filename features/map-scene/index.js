@@ -4,7 +4,6 @@
 (function initMapSceneFeature(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
   const ENGINE_SRC = "map-engine/dist/abn-map-engine.js";
-  const TOKEN_COLORS = [0x8e2b3a, 0x2f5d8a, 0x6b4a8c, 0x4d6b3c, 0x9a6a1f, 0x3c7a78, 0x7a3c5f];
 
   const TOOL_HINTS = {
     laser: "Mové el puntero para señalar; con el botón apretado deja un trazo que se apaga solo. Los demás lo ven en vivo. El botón del medio hace lo mismo con cualquier herramienta.",
@@ -1026,7 +1025,7 @@
   }
 
   function onKey(event) {
-    if (!current || !el("map-scene-toolbar")) return;
+    if (!current || !el("map-scene-toolbar") || el("map-library")?.open) return;
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
     if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen() || ns.pinNote.isOpen()) return;
     if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
@@ -1238,6 +1237,7 @@
     const open = current;
     current = null;
     if (!open) return;
+    open.closeLibrary?.();
     open.doorPrompts?.forEach((prompt) => prompt.remove());
     open.stopWatching?.();
     open.stopEncounter?.();
@@ -1389,89 +1389,37 @@
 
   }
 
-  /** Centro de la primera celda sin token, yendo hacia la derecha desde el centro de lo que se ve. */
-  function freeSpot(taken) {
-    const state = current.view.store.getState();
-    const used = taken || new Set(Object.values(state.tokens).map((token) => `${token.x}|${token.y}`));
-    const spot = current.view.snappedCenter(1);
-    while (used.has(`${spot.x}|${spot.y}`)) spot.x += state.grid.size;
-    used.add(`${spot.x}|${spot.y}`);
-    return { spot, used };
-  }
-
-  async function openPanel(name) {
+  function openPanel(name) {
     const panel = el("mesa-panel");
-    if (panel.matches(":popover-open") && panel.dataset.name === name) return panel.hidePopover();
-    const help = name === "help";
-    panel.dataset.name = name;
-    el("mesa-panel-title").textContent = help ? "Ayuda de la herramienta" : "Personajes de la crónica";
+    if (name === "assets") {
+      if (current?.scene?.role !== "narrator" || playerPreview || alignment) return;
+      panel.hidePopover();
+      closeContextMenu();
+      current.closeDoorCard?.();
+      ns.openLibrary(current, setMessage);
+      return;
+    }
+    if (panel.matches(":popover-open")) return panel.hidePopover();
+    el("mesa-panel-title").textContent = "Ayuda de la herramienta";
     const body = el("mesa-panel-body");
     body.replaceChildren();
-    if (!panel.matches(":popover-open")) panel.showPopover();
-    if (help) {
-      const text = document.createElement("p");
-      text.textContent = toolHint;
-      body.append(text);
-      for (const [key, label] of [
-        ["V", "Mover o señalar"],
-        ["F", "Niebla"],
-        ["B", "Lápiz"],
-        ["M", "Regla"],
-        ["P", "Chincheta"],
-        ["A", "Recursos"],
-      ]) {
-        const row = document.createElement("div");
-        const k = document.createElement("kbd");
-        k.textContent = key;
-        row.textContent = label;
-        row.append(k);
-        body.append(row);
-      }
-      return;
-    }
-    const open = current;
-    body.textContent = "Cargando…";
-    const { data, error } = await global.supabase
-      .from("chronicle_characters")
-      .select("character:character_sheets(id, name, avatar_url)")
-      .eq("chronicle_id", open.scene.scene.chronicleId);
-    if (current !== open || panel.dataset.name !== name) return;
-    if (error) {
-      body.textContent = "No se pudieron cargar los personajes.";
-      return;
-    }
-    const sheets = (data || []).map((row) => row.character).filter(Boolean);
-    body.textContent = sheets.length ? "" : "Todavía no hay personajes en la crónica.";
-    for (const sheet of sheets) {
+    panel.showPopover();
+    const text = document.createElement("p");
+    text.textContent = toolHint;
+    body.append(text);
+    for (const [key, label] of [
+      ["V", "Mover o señalar"],
+      ["F", "Niebla"],
+      ["B", "Lápiz"],
+      ["M", "Regla"],
+      ["P", "Chincheta"],
+      ["A", "Recursos"],
+    ]) {
       const row = document.createElement("div");
-      const button = document.createElement("button");
-      const present = Object.values(open.view.store.getState().tokens).some(
-        (t) => t.characterSheetId === sheet.id,
-      );
-      row.textContent = sheet.name;
-      button.type = "button";
-      button.className = "btn btn--secondary btn--sm";
-      button.disabled = present;
-      button.textContent = present ? "En el mapa" : "Colocar";
-      button.onclick = async () => {
-        if (current !== open || button.disabled) return;
-        button.disabled = true;
-        try {
-          await open.scene.addToken({
-            name: sheet.name,
-            ...freeSpot().spot,
-            color: TOKEN_COLORS[sheets.indexOf(sheet) % TOKEN_COLORS.length],
-            imageUrl: sheet.avatar_url,
-            characterSheetId: sheet.id,
-          });
-          panel.hidePopover();
-          setMessage(sheet.name + " está en el mapa.");
-        } catch {
-          button.disabled = false;
-          setMessage("No se pudo colocar el personaje.", true);
-        }
-      };
-      row.append(button);
+      const k = document.createElement("kbd");
+      k.textContent = key;
+      row.textContent = label;
+      row.append(k);
       body.append(row);
     }
   }
