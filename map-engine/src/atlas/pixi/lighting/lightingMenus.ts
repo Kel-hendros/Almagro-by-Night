@@ -18,6 +18,7 @@ export interface LightingMenuContext {
   wallRenderer: WallRenderer;
   /** The light whose marker is at the world point. */
   lightAt: (worldX: number, worldY: number) => string | null;
+  duplicateLight(lightId: string): void;
 }
 
 export function showLightMenu(context: LightingMenuContext, lightId: string, screenX: number, screenY: number): void {
@@ -31,6 +32,7 @@ export function showLightMenu(context: LightingMenuContext, lightId: string, scr
       icon: light.hidden ? 'lightbulb' : 'lightbulb-off',
       onClick: () => context.store.getState().patchObject('lights', lightId, { hidden: !light.hidden }),
     },
+    { type: 'item', label: t('common.duplicate'), icon: 'files', onClick: () => context.duplicateLight(lightId) },
     { type: 'item', label: t('light.delete'), icon: 'trash-2', onClick: () => context.store.getState().removeObjects([lightId]) },
   ];
   openContextMenuGlobal(entries, { x: screenX, y: screenY });

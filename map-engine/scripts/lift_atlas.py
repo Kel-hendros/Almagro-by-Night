@@ -35,10 +35,15 @@ STYLE_USE = re.compile(r"""@(?:use|forward|import)\s+['"]([^'"]+)['"]""")
 DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 
 
-# En los archivos compartidos quitamos únicamente lo que corresponde al tirador de Atlas.
-# Se comprueba cada recorte: si cambia el original, revisar antes de regenerar.
+# Adaptaciones puntuales a los archivos compartidos de Atlas.
+# Se comprueba cada cambio: si cambia el original, revisar antes de regenerar.
 PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
 MAP_EDITS = {
+    'pixi/lighting/lightingMenus.ts': [
+        (r'^  lightAt: .*;$', r'\g<0>\n  duplicateLight(lightId: string): void;'),
+        (r"^    \{ type: 'item', label: t\('light\.delete'\)",
+         "    { type: 'item', label: t('common.duplicate'), icon: 'files', onClick: () => context.duplicateLight(lightId) },\n" + r"\g<0>"),
+    ],
     'types.ts': [(r"^  \| 'dice'\n", '')],
     'types/widgetIcons.ts': [(rf"^  '{icon}':\n    '[^'\n]+',\n", '') for icon in ('d6', 'd20')],
     'pixi/pinFace.ts': [
@@ -296,7 +301,7 @@ def main():
         out.write('\n## Archivos compartidos\n\n'
                   'El mapa recibe el resultado de la ficha por las notificaciones de la app. '
                   'El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. '
-                  'El script también retira sus referencias en estos archivos compartidos (`MAP_EDITS`):\n\n'
+                  'El script retira sus referencias y agrega Duplicar al menú de una luz (`MAP_EDITS`):\n\n'
                   + ''.join(f'- `{name}`\n' for name in sorted(MAP_EDITS)))
         if used:
             out.write('\n## Reemplazos\n\n'

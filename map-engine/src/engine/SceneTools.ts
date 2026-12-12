@@ -6,7 +6,7 @@ import { DEFAULT_FOG_EDGE } from '../atlas/fog/fogEdge';
 import type { FogShape } from '../atlas/fog/fogToolChoices';
 import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { FogOfWarRenderer } from '../atlas/pixi/fog/FogOfWarRenderer';
-import { showDoorMenu, showWallMenu, wallMenuAt, type LightingMenuContext } from '../atlas/pixi/lighting/lightingMenus';
+import { showDoorMenu, showLightMenu, showWallMenu, wallMenuAt, type LightingMenuContext } from '../atlas/pixi/lighting/lightingMenus';
 import { watchClick } from '../atlas/pixi/utils/clickRelease';
 import { isCtrlClick, isSecondaryPress } from '../atlas/pixi/utils/pointerButtons';
 import { DoorIcons } from '../atlas/pixi/lighting/DoorIcons';
@@ -27,6 +27,7 @@ import type { AtlasStore } from './atlasStore';
 import { openContextMenuGlobal } from '../atlas/react/root/ContextMenuContext';
 import type { MapToken, SceneStore, TokenChanges } from './sceneStore';
 import { speedTokenOf } from './Movement';
+import { duplicateLight } from './duplicateLight';
 import { tokenMenuEntries, type TokenAura } from './TokenMenu';
 import { aurasOf } from '../atlas/measure/auraUpkeep';
 import { roomSizesOf } from '../atlas/stores/roomsSlice';
@@ -445,6 +446,7 @@ export class SceneTools {
    * - Con la herramienta de iluminación es siempre el del menú de muros: sobre un muro o su
    *   extremo, sobre una luz, o en cualquier lado con muros seleccionados (ahí se pone una puerta
    *   en un muro ya hecho). No con una forma de sala en curso ni con las zonas exploradas.
+   * - Con Mover también se abre el menú de las luces visibles, después de puertas y tokens.
    * - Con las otras: sobre el ícono de una puerta, su menú; sobre la niebla o lo destapado que se
    *   recuerda, el de la niebla, con la herramienta de mover y con la de niebla.
    *
@@ -463,19 +465,33 @@ export class SceneTools {
     else this.stopMenu = watchClick(this.deps.viewport, event, open);
   };
 
+  private lightingMenu(): LightingMenuContext {
+    return {
+      store: this.deps.atlas.store,
+      walls: this.editor.walls,
+      doors: this.editor.doors,
+      wallRenderer: this.editor.renderer,
+      lightAt: (x, y) => this.lightMarkers.hitTest(x, y),
+      duplicateLight: (id) => {
+        if (this.deps.playerView() || !this.deps.canEdit()) return;
+        const copy = duplicateLight(this.deps.store, id, this.deps.bounds());
+        if (copy) {
+          this.deps.atlas.store.getState().closeLightPopover();
+          this.editor.walls.selectLight(copy, false);
+        } else if (this.deps.store.getState().lights[id]) {
+          showNotice('No hay espacio cerca para duplicar la luz.');
+        }
+      },
+    };
+  }
+
   /** El menú que abre un clic derecho en el punto, o ninguno. */
   private menuAt(at: Point): ((up: FederatedPointerEvent) => void) | null {
     const { store } = this.deps.atlas;
     if (store.getState().activeTool === 'wall') {
       // En el modo de zonas de luz no hay menú de muros (`menuShown` de Atlas).
       const shown = this.editor.shown && (this.editsWalls || this.roomsAtRest);
-      const context: LightingMenuContext = {
-        store,
-        walls: this.editor.walls,
-        doors: this.editor.doors,
-        wallRenderer: this.editor.renderer,
-        lightAt: (x, y) => this.lightMarkers.hitTest(x, y),
-      };
+      const context = this.lightingMenu();
       if (!shown || !wallMenuAt(context, at.x, at.y)) return null;
       return (up) => showWallMenu(context, at.x, at.y, up.clientX, up.clientY);
     }
@@ -483,6 +499,10 @@ export class SceneTools {
     if (doorId) return (up) => showDoorMenu(store, doorId, up.clientX, up.clientY);
     const token = this.current === 'move' ? this.tokenMenuAt(at) : null;
     if (token) return token;
+    if (this.current === 'move') {
+      const lightId = this.lightMarkers.hitTest(at.x, at.y);
+      if (lightId) return (up) => showLightMenu(this.lightingMenu(), lightId, up.clientX, up.clientY);
+    }
     // Lo dibujado, con Mover y con el lápiz (`MAP_POINTER_ROWS` de Atlas: después de los tokens).
     const { drawing } = this.deps;
     if ((this.current === 'move' || this.current === 'draw') && drawing.menuAt(at)) return (up) => void drawing.openMenu(at, up);

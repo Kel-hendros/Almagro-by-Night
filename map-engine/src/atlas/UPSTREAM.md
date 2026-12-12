@@ -15,13 +15,14 @@ Los archivos se traen desde `src/app/` de Atlas, con las mismas rutas. No se edi
 
 ## Archivos compartidos
 
-El mapa recibe el resultado de la ficha por las notificaciones de la app. El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. El script también retira sus referencias en estos archivos compartidos (`MAP_EDITS`):
+El mapa recibe el resultado de la ficha por las notificaciones de la app. El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. El script retira sus referencias y agrega Duplicar al menú de una luz (`MAP_EDITS`):
 
 - `i18n/locales/en/pin.ts`
 - `i18n/locales/en/pinMenu.ts`
 - `i18n/locales/es/pin.ts`
 - `i18n/locales/es/pinMenu.ts`
 - `packages/components/toolbar/tool-options-bar.scss`
+- `pixi/lighting/lightingMenus.ts`
 - `pixi/pinBadgeMarks.ts`
 - `pixi/pinFace.ts`
 - `styles/_main-rules.scss`
