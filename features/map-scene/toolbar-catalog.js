@@ -493,7 +493,7 @@
         menuLabel: "Opciones de chincheta",
         menu: [{ rows: [{ toggle: "pin.snap", label: "Ajustar" }] }],
       },
-      { id: "assets", icon: "image", label: "Recursos", key: "A", ready: true },
+      { id: "assets", icon: "library", label: "Recursos", key: "A", ready: true },
 
     ],
 
