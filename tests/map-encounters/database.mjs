@@ -38,6 +38,9 @@ create publication supabase_realtime;
 grant usage on schema auth, realtime to authenticated;
 `);
 await run(fs.readFileSync("sql/map_scenes.sql", "utf8"));
+const opacityMigration = fs.readFileSync("sql/map_grid_opacity.sql", "utf8");
+await run(opacityMigration);
+await run(opacityMigration);
 const scaleMigration = fs.readFileSync("sql/map_grid_scale.sql", "utf8");
 await run(scaleMigration);
 await run(scaleMigration);
@@ -57,6 +60,14 @@ const update = (e, status) => q(`select public.set_map_encounter_status('${e.id}
 const count = async (table) => (await q("select * from " + table)).length;
 const first = await create(" Castelar ");
 const second = await create("Estación");
+const opacity = async (scene) => (await q("select grid_opacity from map_scenes where id='" + scene + "'"))[0].grid_opacity;
+const setOpacity = (value) => q("update map_scenes set grid_opacity=" + value + " where id='" + first.scene_id + "'");
+for (const value of [33, 67, 100, 0]) {
+  await setOpacity(value);
+  assert.equal(await opacity(first.scene_id), value);
+}
+assert.equal(await opacity(second.scene_id), 67);
+await assert.rejects(setOpacity(101), { code: "23514" });
 const scale = async (scene) => (await q("select grid_meters_per_cell as meters from map_scenes where id='" + scene + "'"))[0].meters;
 const setScale = (meters) => q("update map_scenes set grid_meters_per_cell=" + meters + " where id='" + first.scene_id + "'");
 assert.equal(await scale(first.scene_id), 1);
@@ -100,6 +111,8 @@ assert.equal(await count("encounters"), 1);
 assert.equal(await count("map_scenes"), 1);
 const role = async () => (await q("select public.map_scene_role('" + first.scene_id + "') as role"))[0].role;
 assert.equal(await role(), "player");
+await setOpacity(100);
+assert.equal(await opacity(first.scene_id), 0);
 await setScale(3);
 assert.equal(await scale(first.scene_id), 1.5);
 await assert.rejects(rename("Cambio del jugador"), { code: "42501" });

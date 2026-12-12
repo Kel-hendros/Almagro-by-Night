@@ -758,6 +758,63 @@
     el("map-scene-scene-holder")?.setAttribute("data-state", "closed");
   }
 
+  function bindGridOpacity(open) {
+    const levels = [0, 33, 67, 100];
+    const saved = () => Math.round(open.view.store.getState().grid.alpha * 100);
+    const holder = el("map-scene-grid-opacity");
+    const shown = el("map-scene-grid-percent");
+    let value = saved();
+    let dragging = false;
+    let saving = false;
+
+    function draw(percent) {
+      value = percent;
+      shown.textContent = percent + "%";
+      slider.update({ values: [levels.indexOf(percent)], min: 0, max: levels.length - 1, step: 1, labels: ["Visibilidad de la grilla"] });
+      slider.node.querySelector('[role="slider"]').setAttribute("aria-valuetext", shown.textContent);
+    }
+
+    // Una escritura al soltar. Si se usan las flechas rápido, guardar el último valor en orden.
+    async function commit() {
+      dragging = false;
+      if (saving || current !== open || value === saved()) return;
+      saving = true;
+      try {
+        let sent;
+        do {
+          sent = value;
+          await open.scene.updateScene({ gridOpacity: sent });
+        } while (current === open && !dragging && sent !== value);
+      } catch (error) {
+        if (current !== open) return;
+        console.error("map-scene: no se pudo guardar la visibilidad de la grilla", error);
+        if (!dragging) {
+          draw(saved());
+          open.view.previewGridOpacity(value);
+        }
+        setMessage("No se pudo guardar la visibilidad de la grilla.", true);
+      } finally {
+        saving = false;
+      }
+    }
+
+    const slider = ns.atlasControls.slider({
+      onPress: () => { dragging = true; },
+      onChange: (_, index) => {
+        if (current !== open) return;
+        draw(levels[index]);
+        open.view.previewGridOpacity(value);
+      },
+      onCommit: commit,
+    });
+    holder.replaceChildren(slider.node);
+    draw(value);
+    open.syncGridOpacity = () => {
+      if (!dragging && !saving) draw(saved());
+      else if (value !== saved()) open.view.previewGridOpacity(value);
+    };
+  }
+
   function showGrid() {
     const { grid } = current.view.store.getState();
     el("map-scene-grid-meters").value = String(grid.metersPerCell ?? 1).replace(".", ",");
@@ -1157,6 +1214,7 @@
     playerPreview = false;
     resetTools();
     showBars(opening.scene.role === "narrator");
+    if (opening.scene.role === "narrator") bindGridOpacity(opening);
     showGrid();
     // Otro narrador puede cambiar la iluminación o la grilla desde su pantalla.
     opening.view.store.subscribe((state, previous) => {
@@ -1168,7 +1226,13 @@
       if ((Object.keys(state.fog).length > 0) !== (Object.keys(previous.fog).length > 0)) toolbar?.refresh();
       // "Borrar" de la regla solo tiene qué hacer si hay algo conservado.
       if (state.measures !== previous.measures && picked.tool === "measure") toolbar?.refresh();
-      if (state.grid !== previous.grid) showGrid();
+      if (state.grid !== previous.grid) {
+        opening.syncGridOpacity?.();
+        const { type, metersPerCell, size, offsetX, offsetY } = state.grid;
+        const prior = previous.grid;
+        if (type !== prior.type || metersPerCell !== prior.metersPerCell || size !== prior.size
+          || offsetX !== prior.offsetX || offsetY !== prior.offsetY) showGrid();
+      }
     });
     opening.view.onHistoryChange(() => {
       if (current === opening) toolbar?.refresh();

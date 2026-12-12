@@ -16,7 +16,7 @@ Con las dependencias del motor instaladas, ejecutar también `node scripts/grid-
 
 ## Antes de publicar
 
-Aplicar `sql/map_grid_scale.sql` después de `sql/map_scenes.sql`. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.
+Aplicar `sql/map_grid_scale.sql` y `sql/map_grid_opacity.sql` después de `sql/map_scenes.sql`. La visibilidad inicial es del 67 %. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.
 
 Revisar en la base de destino las políticas existentes de encounters, los permisos de la función de la ficha, el índice de un único encuentro en juego y la disponibilidad de realtime.send. La migración limita la lectura a los encuentros vinculados a una escena visible. La función de la ficha pasa a respetar esos permisos. La restricción de un único encuentro en juego por crónica pasa al índice parcial de escenas vinculadas. Así un encuentro anterior que quedó en juego no impide iniciar uno nuevo. No volver a crear el índice antiguo de encounter_bridge.sql. Las filas y archivos anteriores se conservan y siguen ocupando espacio. Eliminar un encuentro nuevo elimina su escena en cascada.
 

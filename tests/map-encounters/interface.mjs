@@ -164,7 +164,7 @@ const map = world(read("fragments/map-scene.html"), "#map-scene?id=s");
 const { w } = map;
 w.localStorage.setItem("currentChronicleId", "c");
 let closed = false;
-const stub = { init: noop, show: noop };
+const stub = { init: noop, show: noop, isOpen: () => false };
 w.ABNMapScene = {
   lightPanel: stub,
   tokenDialog: stub,
@@ -172,13 +172,15 @@ w.ABNMapScene = {
   pinNote: stub,
   toolbarCatalog: { defaults: { tool: "move" } },
   createToolbar: () => ({ refresh: noop, destroy: noop }),
-  atlasControls: { tooltip: noop },
 };
+load(w, "features/map-scene/atlas-controls.js");
+w.ABNMapScene.atlasControls.tooltip = noop;
+const grid = { size: 70, offsetX: 0, offsetY: 0, alpha: 0.67 };
 const view = new Proxy(
   {
     then: undefined,
     store: {
-      getState: () => ({ grid: { size: 70, offsetX: 0, offsetY: 0 }, lighting: {} }),
+      getState: () => ({ grid, lighting: {} }),
       subscribe: noop,
     },
     fogLook: { kind: "color" },
@@ -203,6 +205,7 @@ load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();
 await tick();
 assert(!closed);
+assert.equal(map.get('#map-scene-grid-opacity [role="slider"]'), null);
 assert.equal(map.get("#map-scene-edit").disabled, true);
 assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
 assert.equal(map.get("#map-turns-list").children.length, 1);
@@ -262,7 +265,32 @@ assert.equal(player.channels.size, 0);
 w.location.hash = "#map-scene?id=otra";
 await w.ABNMapScene.init();
 assert.match(map.get("#map-scene-empty").textContent, /no está disponible/);
+// El narrador puede ocultar las líneas sin escribir los campos de escala y posición.
+const previews = [];
+const updates = [];
+view.previewGridOpacity = (value) => previews.push(value);
+w.ABNMapEngine.openScene = async () => ({
+  role: "narrator",
+  scene: { chronicleId: "c", status: "in_game", name: "Nuevo" },
+  async updateScene(patch) {
+    updates.push({ ...patch });
+    grid.alpha = patch.gridOpacity / 100;
+  },
+  close: noop,
+});
+w.location.hash = "#map-scene?id=s";
+await w.ABNMapScene.init();
+const opacity = map.get('#map-scene-grid-opacity [role="slider"]');
+assert.equal(opacity.getAttribute("aria-valuetext"), "67%");
+for (const [key, percent] of [["Home", 0], ["ArrowRight", 33], ["ArrowRight", 67], ["End", 100]]) {
+  opacity.dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true }));
+  await tick();
+  assert.equal(map.get("#map-scene-grid-percent").textContent, percent + "%");
+  assert.equal(opacity.getAttribute("aria-valuetext"), percent + "%");
+}
+assert.deepEqual(previews, [0, 33, 67, 100]);
+assert.deepEqual(updates, previews.map((gridOpacity) => ({ gridOpacity })));
 console.log(
-  "OK: Mesa, jugador, legado, enlace embebido, hoja, cierre del mapa, reapertura, canales y enlace inaccesible",
+  "OK: visibilidad de la grilla, Mesa, jugador, legado, enlace embebido, hoja, cierre del mapa, reapertura, canales y enlace inaccesible",
 );
 for (const ctx of [gm, map, sheet, player]) ctx.w.close();

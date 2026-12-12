@@ -61,7 +61,7 @@ export function atlasGrid(grid: SceneGrid): GridState {
       size: grid.size,
       offsetX: grid.offsetX,
       offsetY: grid.offsetY,
-      opacity: 1,
+      opacity: grid.alpha,
       measurementType: 'units',
       unitType: 'meters',
       unitDistance: grid.metersPerCell,

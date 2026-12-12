@@ -189,9 +189,10 @@ export class MapView {
     const map = new MapImage();
     viewport.addChild(map.layer);
     map.showEmpty(EMPTY_WORLD_CELLS.columns * gridSize, EMPTY_WORLD_CELLS.rows * gridSize);
-    const grid = new GridSystem(app, viewport, map, { size: gridSize });
+    const initialGrid = squareGrid(gridSize);
+    const grid = new GridSystem(app, viewport, map, initialGrid);
 
-    const store = createSceneStore(squareGrid(gridSize));
+    const store = createSceneStore(initialGrid);
     // Antes que nadie: los tokens leen de la grilla el tamaño de celda con que se dibujan.
     store.subscribe((state, previous) => {
       if (state.grid !== previous.grid) grid.updateOptions(state.grid);
@@ -711,6 +712,11 @@ export class MapView {
   /** Escape: deja lo que la herramienta tenía a medio hacer. Devuelve si había algo. */
   cancelTool(): boolean {
     return this.tools.cancel();
+  }
+
+  /** Adelanta el efecto del deslizador localmente hasta que se suelte y se guarde. */
+  previewGridOpacity(percent: number): void {
+    if (!this.alignment) this.grid.setGridOpacity(percent / 100);
   }
 
   /** Si la escena tiene una imagen de fondo a la vista. */

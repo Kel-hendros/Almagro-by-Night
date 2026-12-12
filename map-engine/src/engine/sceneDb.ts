@@ -6,6 +6,7 @@ import { readSceneWeather, type SceneWeather } from '../atlas/lighting/sceneWeat
 import { readRemoteLaser, type LaserState } from './Laser';
 import type { MapView } from './MapView';
 import { fogLookForFile, readFogLook, type FogLook } from '../atlas/fog/fogLook';
+import { DEFAULT_GRID_ALPHA } from './sceneStore';
 import type { DrawingStroke, FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapPin, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TextElement, TokenChanges, TokenVision } from './sceneStore';
 import { readMeasure } from '../atlas/measure/keptMeasures';
 
@@ -54,7 +55,9 @@ export interface ScenePatch {
   backgroundUrl?: string | null;
   /** Cómo se ve la niebla (`FogLook` de Atlas). */
   fogLook?: FogLook;
-  grid?: SceneGrid;
+  grid?: Omit<SceneGrid, 'alpha'>;
+  /** Porcentaje de visibilidad, independiente de la calibración de la imagen. */
+  gridOpacity?: number;
 }
 
 /** La escena no existe o quien pregunta no puede verla (para un jugador: no está en juego). */
@@ -105,6 +108,7 @@ interface SceneRow {
   status: SceneStatus;
   grid_type: GridType;
   grid_size: number;
+  grid_opacity: number;
   grid_meters_per_cell: number;
   grid_offset_x: number;
   grid_offset_y: number;
@@ -232,6 +236,7 @@ const sceneFromRow = (row: SceneRow): SceneInfo => ({
 const gridFromRow = (row: SceneRow): SceneGrid => ({
   type: row.grid_type,
   size: row.grid_size,
+  alpha: row.grid_opacity == null ? DEFAULT_GRID_ALPHA : row.grid_opacity / 100,
   metersPerCell: row.grid_meters_per_cell ?? 1,
   offsetX: row.grid_offset_x,
   offsetY: row.grid_offset_y,
@@ -765,7 +770,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     const grid = gridFromRow(row);
     const current = store.getState().grid;
     if (grid.type !== current.type || grid.size !== current.size || grid.metersPerCell !== current.metersPerCell
-      || grid.offsetX !== current.offsetX || grid.offsetY !== current.offsetY) {
+      || grid.alpha !== current.alpha || grid.offsetX !== current.offsetX || grid.offsetY !== current.offsetY) {
       store.getState().setGrid(grid);
     }
     if (scene.backgroundUrl !== previous.backgroundUrl) void view.setBackground(scene.backgroundUrl);
@@ -1145,6 +1150,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       if (patch.status !== undefined) changes.status = patch.status;
       if (patch.backgroundUrl !== undefined) changes.background_url = patch.backgroundUrl;
       if (patch.fogLook !== undefined) changes.fog_look = fogLookForFile(patch.fogLook) ?? null;
+      if (patch.gridOpacity !== undefined) changes.grid_opacity = patch.gridOpacity;
       if (patch.grid) {
         changes.grid_type = patch.grid.type;
         changes.grid_size = patch.grid.size;

@@ -24,6 +24,13 @@ try {
   assert.equal(base.metersPerCell, 1);
   const scene = createSceneStore(base);
   const atlas = createAtlasStore(scene, { notice() {}, menu() {}, removeTokens() {} });
+  for (const alpha of [0, 0.33, 0.67, 1]) {
+    scene.getState().setGrid({ ...base, alpha });
+    const grid = atlas.store.getState().grid;
+    assert.equal(grid.opacity, alpha);
+    assert(grid.enabled && grid.snapToGrid);
+    assert.equal(formatDistance(1, atlas.measurement()), '1m');
+  }
   const id = atlas.store.getState().addObject('lights', {
     x: 10, y: 15,
     emission: { bright: 4, dim: 6, sourceRadius: 0.5, intensity: 1, color: '#dddddd', animation: 'none' },

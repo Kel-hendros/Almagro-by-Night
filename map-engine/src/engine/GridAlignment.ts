@@ -20,7 +20,7 @@ import { detectGridInWindows } from '../atlas/pixi/spectralEngine/windowedDetect
 import { prefersReducedMotion } from '../atlas/utils/motion';
 import type { MapImage } from './MapImage';
 import { GridReference } from './GridReference';
-import type { SceneGrid } from './sceneStore';
+import { DEFAULT_GRID_ALPHA, type SceneGrid } from './sceneStore';
 
 // Este archivo es el panel de alineación de Atlas (GridAlignmentOverlay, IntersectionsTab y sus
 // hooks de React) vuelto a escribir sin React: los mismos pasos, en el mismo orden, sobre el mismo
@@ -116,6 +116,7 @@ export class GridAlignment {
 
   constructor(private readonly deps: GridAlignmentDeps) {
     this.canvas = deps.app.canvas;
+    this.restoreGrid();
     const scanned = {
       get worldRect() { return deps.map.worldRect; },
       get imageSize() { return deps.map.imageSize; },
@@ -292,7 +293,10 @@ export class GridAlignment {
   }
 
   private restoreGrid(): void {
-    this.deps.grid.updateOptions({ ...this.deps.sceneGrid(), enabled: true, isAligning: false });
+    // La vista previa tiene que verse incluso si el narrador ocultó la grilla para jugar.
+    const grid = this.deps.sceneGrid();
+    const alpha = this.ended ? grid.alpha : Math.max(DEFAULT_GRID_ALPHA, grid.alpha);
+    this.deps.grid.updateOptions({ ...grid, alpha, enabled: true, isAligning: false });
   }
 
   /** Olvida lo medido y lo encontrado. */

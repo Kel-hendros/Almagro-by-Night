@@ -164,7 +164,11 @@ export interface SceneLight {
   darkSightTint?: string;
 }
 
+export const DEFAULT_GRID_ALPHA = 0.67;
+
 export interface SceneGrid {
+  /** Opacidad de las líneas entre 0 y 1. El ajuste a las casillas sigue activo en 0. */
+  alpha: number;
   type: GridType;
   /** Distancia real en metros, independiente del tamaño en píxeles. */
   metersPerCell: number;
@@ -175,7 +179,7 @@ export interface SceneGrid {
 }
 
 export function squareGrid(size: number): SceneGrid {
-  return { type: 'square', size, metersPerCell: 1, offsetX: 0, offsetY: 0 };
+  return { type: 'square', size, alpha: DEFAULT_GRID_ALPHA, metersPerCell: 1, offsetX: 0, offsetY: 0 };
 }
 
 export interface SceneState {
