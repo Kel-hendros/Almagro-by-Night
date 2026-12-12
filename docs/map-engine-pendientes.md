@@ -3,7 +3,7 @@
 Lo que ya está hecho en el mapa nuevo pero quedó con un cabo suelto, y cómo quedó preparado para
 atarlo. Se va sumando a medida que se trae cada parte de Atlas. Cuando algo se ata, se saca de acá.
 
-Última puesta al día: 2026-12-07.
+Última puesta al día: 2026-12-12.
 
 ## Movimiento
 
@@ -149,6 +149,26 @@ suprimir, deshacer y volver a abrir la escena.
 | **Una manija de un dibujo que cae sobre un token.** | El token toma el clic antes (`Drawing.onPress` mira las manijas primero, pero el arrastre del token también arranca). Sin probar. |
 | **Filas del menú lado a lado.** En Atlas "Agrupar / Desagrupar" y "Traer al frente / Enviar al fondo" van de a dos por fila. | Acá cada una es una fila (`atlas-shims/selection/selectionMenu.tsx`): el menú de la pantalla no dibuja filas partidas. |
 | **Sin probar:** agrupar, bloquear, girar y cambiar de tamaño por las manijas, la línea punto a punto, el relleno, y "Borrar → Todo en este mapa". | Es todo código de Atlas sin tocar (`AnnotationsRenderer`); faltó la prueba. |
+
+## Cajón de recursos (pendiente)
+
+El botón A y su atajo abren el cajón del narrador para buscar y colocar recursos de la crónica.
+Las altas, las subidas y la edición de nombres, imágenes y estadísticas se hacen en la crónica.
+El narrador puede colocar tokens ocultos desde el inicio y revelarlos durante la partida.
+Se descartan los grupos y las formaciones guardadas de Atlas.
+
+- **PJ.** El token mantiene el vínculo con la ficha.
+- **PNJ de Mundo.** Se busca por nombre. La instancia del encuentro conserva la referencia al
+  PNJ y a su bloque de estadísticas. Solo si el PNJ no tiene ninguna estadística cargada, el
+  narrador puede copiar las de un arquetipo desde Mundo. Los valores pasan a ser propios y
+  editables. No se guarda un vínculo con el arquetipo. Editarlo o borrarlo después no afecta
+  al PNJ. Si ya hay una sola estadística, la copia queda deshabilitada, incluso para completar
+  campos vacíos.
+- **Arquetipo genérico.** Elegir Policía × 3 crea tres instancias numeradas con salud independiente
+  en el encuentro, sin crear entidades en Mundo.
+
+Las tiradas se hacen desde la hoja. El mapa solo recibe la notificación del resultado.
+Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 
 ## Tokens
 
