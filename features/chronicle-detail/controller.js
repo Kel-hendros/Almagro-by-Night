@@ -415,7 +415,8 @@
   async function initPage() {
     ns.territory?.destroy?.();
     const { chronicleIdFromQuery, recapIdFromQuery } = getChronicleContextFromHash();
-    applyChronicleTab(recapIdFromQuery ? "diario" : getSavedChronicleTab() || "resumen");
+    const savedTab = getSavedChronicleTab();
+    applyChronicleTab(recapIdFromQuery ? "diario" : savedTab && savedTab !== "mesa" ? savedTab : "resumen");
     renderLoadingState();
 
     const chronicleId = chronicleIdFromQuery || localStorage.getItem("currentChronicleId");
@@ -468,6 +469,7 @@
     const isNarrator =
         myParticipation?.role === "narrator" || chronicle.creator_id === currentPlayer.id;
 
+    document.querySelector('#chronicle-tabs [data-tab="mesa"]')?.classList.toggle("hidden", !isNarrator);
     const activeSessionBtn = document.getElementById("cd-open-active-session");
     if (activeSessionBtn) {
         if (isNarrator) activeSessionBtn.classList.remove("hidden");
@@ -519,8 +521,9 @@
     });
 
     // Restore last active tab
-    const initialTab = recapIdFromQuery ? "diario" : getSavedChronicleTab();
-    if (initialTab) switchTab(initialTab);
+    const initialTab = recapIdFromQuery ? "diario" : savedTab;
+    if (initialTab === "mesa" && !isNarrator) switchTab("resumen");
+    else if (initialTab) switchTab(initialTab);
 
     // Game — store for later use
     if (game) {
@@ -618,7 +621,7 @@
             chronicleId,
             currentPlayerId: currentPlayer.id,
         }),
-        ns.mesa?.init({
+        isNarrator && ns.mesa?.init({
             chronicleId,
             isNarrator,
             currentUserId: session.user.id,

@@ -1428,7 +1428,7 @@
     const back = el("mesa-back");
     back.href = "#chronicle?id=" + encodeURIComponent(chronicleId);
     back.onclick = (event) => {
-      sessionStorage.setItem("chronicle-tab", "mesa");
+      sessionStorage.setItem("chronicle-tab", current?.scene?.role === "narrator" ? "mesa" : "resumen");
       if (global.__abnEmbedMode) {
         event.preventDefault();
         global.parent.postMessage({ type: "abn-encounter-embed-close" }, global.location.origin);

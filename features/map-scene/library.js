@@ -304,7 +304,7 @@
         cards.set(item, card);
       }
       if (!cards.size) {
-        const empty = category === "decor" ? "Subí las imágenes desde Gestión de Recursos → Decorados."
+        const empty = category === "decor" ? "Subí las imágenes desde Crónica → Encuentros → Decorados."
           : "Todavía no hay recursos de este tipo.";
         grid.append(element("p", "library-empty", query ? "No hay coincidencias." : empty));
       }

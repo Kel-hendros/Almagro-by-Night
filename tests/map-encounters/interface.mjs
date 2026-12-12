@@ -143,23 +143,53 @@ const select = gm.get(".cd-mesa-status-select");
 select.value = "in_game";
 select.dispatchEvent(new gm.w.Event("change"));
 await tick();
-await player.change();
-assert.equal(player.get(".cd-mesa-card-title").textContent, "Nuevo");
-assert.equal(player.get(".cd-mesa-status-select"), null);
-player.get(".cd-mesa-card").click();
-assert.equal(player.w.location.hash, "#map-scene?id=s&chronicle=c");
+assert(player.get("#cd-mesa-sections").classList.contains("hidden"));
+assert(!gm.get("#cd-mesa-sections").classList.contains("hidden"));
+assert.equal(player.channels.size, 0);
+assert.equal(player.get(".cd-mesa-card"), null);
+assert.equal(player.get('[data-panel="resumen"] a[href*="map-scene"]'), null);
+gm.get(".cd-mesa-card").click();
+assert.equal(gm.w.location.hash, "#map-scene?id=s&chronicle=c");
 assert.equal(
   await gm.w.ABNShared.mapEncounters.resolveRoute(new URLSearchParams("id=e&embed=true")),
   "map-scene?id=s&chronicle=c&embed=true",
 );
 assert.equal(await gm.w.ABNShared.mapEncounters.resolveRoute(new URLSearchParams("id=o")), null);
+// El gestor se carga al primer uso y no cambia la pestaña de la crónica.
+let managerFetches = 0;
+gm.w.fetch = async (url) => {
+  assert.equal(url, "fragments/resource-manager.html");
+  managerFetches++;
+  return { ok: true, text: async () => read(url) };
+};
+const sections = [];
+gm.w.ABNChronicleDetail.initResourceManager = ({ host, chronicleId, currentUserId }) => {
+  assert.equal(chronicleId, "c");
+  assert.equal(currentUserId, "n");
+  assert(host.querySelector("#modal-decor"));
+  return (section) => sections.push(section);
+};
+for (const section of ["templates", "decor", "list"]) {
+  gm.get(`[data-section="${section}"]`).click();
+  await tick();
+  assert.equal(gm.get("#cd-mesa-resources").classList.contains("hidden"), section === "list");
+}
+assert.equal(managerFetches, 1);
+assert.deepEqual(sections, ["templates", "decor"]);
+assert.equal(player.get("#modal-decor"), null);
+
 const sheet = world("");
 sheet.w.ABNActiveCharacterSheet = { service: { getSheetIdFromHash: () => "sheet" } };
 load(sheet.w, "features/active-character-sheet/encounter-bridge.js");
+const snapshots = [];
+sheet.w.ABNActiveCharacterSheet.encounterPersiana = { setState: (state) => snapshots.push(state) };
+load(sheet.w, "features/active-character-sheet/encounter-bar.js");
+sheet.w.ABNActiveCharacterSheet.encounterBar.bind();
 const bridge = sheet.w.ABNActiveCharacterSheet.encounterBridge;
 await bridge.connect();
 await tick();
 assert.equal(bridge.state.connected, true);
+assert.equal(snapshots.at(-1).encounterId, bridge.state.encounterId);
 const map = world(read("fragments/map-scene.html"), "#map-scene?id=s");
 const { w } = map;
 w.localStorage.setItem("currentChronicleId", "c");
@@ -239,9 +269,9 @@ assert.equal(map.get("#map-turns").open, false);
 assert.equal(map.get("#mesa-back").getAttribute("href"), "#chronicle?id=c");
 active = false;
 await map.change();
-await player.change();
 await sheet.change();
 assert.equal(bridge.state.connected, false);
+assert.equal(snapshots.at(-1), null);
 assert(closed);
 assert.equal(player.get(".cd-mesa-card"), null);
 assert(map.get("#map-scene-canvas").classList.contains("hidden"));
@@ -372,3 +402,32 @@ console.log(
   "OK: visibilidad de la grilla, Mesa, jugador, legado, enlace embebido, hoja, cierre del mapa, reapertura, canales y enlace inaccesible",
 );
 for (const ctx of [gm, map, sheet, player]) ctx.w.close();
+
+
+// Un píxel de sombra con alfa 1 también debe conservarse al quitar márgenes.
+const editor = world(read("fragments/resource-manager.html")).w;
+load(editor, "features/resource-manager/decor-crop.js");
+const dialog = editor.document.querySelector("#modal-decor");
+const picture = dialog.querySelector(".ct-crop-image img");
+picture.decode = async () => {};
+Object.defineProperties(picture, { naturalWidth: { value: 6 }, naturalHeight: { value: 4 } });
+const rgba = new Uint8ClampedArray(6 * 4 * 4);
+rgba[(6 + 1) * 4 + 3] = 1;
+rgba[(12 + 4) * 4 + 3] = 255;
+editor.HTMLCanvasElement.prototype.getContext = () => ({ drawImage: noop, getImageData: () => ({ data: rgba }) });
+let changed;
+const crop = editor.ABNDecorCrop.create(dialog, (value) => { changed = value; });
+await crop.load("decor.png");
+const dimensions = () => dialog.querySelector(".ct-crop-size").textContent;
+assert.equal(dimensions(), "6 × 4 px");
+dialog.querySelector('[data-crop="trim"]').click();
+assert.equal(dimensions(), "4 × 2 px");
+assert(changed);
+dialog.querySelector('[data-edge="e"]').dispatchEvent(new editor.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+assert.equal(dimensions(), "3 × 2 px");
+dialog.querySelector('[data-crop="reset"]').click();
+assert.equal(dimensions(), "6 × 4 px");
+assert(!changed);
+crop.clear();
+assert(picture.parentElement.hidden);
+console.log("OK: secciones del narrador, ajuste de transparencia, edición y restablecimiento del recorte");

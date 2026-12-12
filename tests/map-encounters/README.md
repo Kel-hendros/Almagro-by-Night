@@ -30,8 +30,13 @@ Revisar en la base de destino las políticas existentes de encounters, los permi
 
 Probar con dos sesiones reales después de aplicar la migración en un entorno de prueba.
 
-1. Crear un encuentro en Mesa y abrir su mapa como narrador. Verificar que el jugador no lo vea en preparación ni en Listo, incluso con el enlace directo.
-2. Pasarlo a En juego y comprobar que aparece sin recargar la crónica del jugador. Entrar desde la tarjeta y desde la hoja. Verificar que ambos abren el mismo mapa y que otra crónica queda fuera.
+1. Crear un encuentro en Crónica → Encuentros y abrir su mapa como narrador. Verificar que el jugador no lo vea en preparación ni en Listo, incluso con el enlace directo.
+2. Pasarlo a En juego. Comprobar que el encabezado de la ficha del jugador aparece sin recargar y despliega el mapa por encima de la hoja. El jugador sigue sin ver la pestaña Encuentros ni el gestor lateral.
 3. Intentar activar otro encuentro. Debe conservarse el primero.
-4. Volver a Listo desde el mapa y repetir desde Mesa. Deben desaparecer la tarjeta y el aviso de la ficha, y cerrarse el mapa del jugador. Repetir tras desconectar y reconectar.
-5. Verificar que un encuentro anterior sin escena no aparece en Mesa, Archivados, Sesión Activa ni la hoja. Un enlace viejo sin escena debe volver a la crónica.
+4. Volver a Listo desde el mapa y repetir desde Encuentros. Debe desaparecer el aviso de la ficha y cerrarse el mapa del jugador. Repetir tras desconectar y reconectar.
+5. Verificar que un encuentro anterior sin escena no aparece en Encuentros, Archivados, Sesión Activa ni la hoja. Un enlace viejo sin escena debe volver a la crónica.
+
+
+### Recursos del narrador
+
+En Encuentros, cambiar entre Listado, Arquetipos y Decorados. Editar una imagen con márgenes transparentes, pulsar Quitar márgenes y comprobar la selección. Ajustar un borde con el puntero y con las flechas. Restablecer debe recuperar las dimensiones completas. Cancelar no debe crear archivos. Guardar copia debe conservar el decorado de origen, sus colocaciones en mapas y la transparencia del nuevo PNG. Probar también el recorte al subir un archivo nuevo.

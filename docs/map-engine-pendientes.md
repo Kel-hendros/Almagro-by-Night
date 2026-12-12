@@ -156,6 +156,8 @@ suprimir, deshacer y volver a abrir la escena.
 
 ## Biblioteca de recursos
 
+En la crónica, solo el narrador ve Encuentros con Listado, Arquetipos y Decorados. La ficha del jugador muestra el encuentro en juego en su encabezado y lo despliega sobre la hoja. El gestor usa la crónica y el usuario del panel. Los arquetipos siguen siendo propios del usuario o del sistema.
+
 El botón Recursos y el atajo A abren la biblioteca del narrador. Tiene búsqueda por nombre o etiqueta, selección múltiple y colocación en casillas libres alrededor del centro de la vista.
 En instalaciones existentes, ejecutar `alter table public.map_tokens add column if not exists resource jsonb` de [map_scenes.sql](../sql/map_scenes.sql). La consulta de Mundo necesita `chronicle_entities`.
 Los PJ, PNJ y objetos que ya están en el mapa se muestran deshabilitados. Los arquetipos y los decorados se pueden repetir.
@@ -175,7 +177,9 @@ Se descartan los grupos y las formaciones guardadas de Atlas.
 
 ### Decorados
 
-Desde Gestión de Recursos → Decorados se suben las imágenes. En la mesa, Recursos → Decorados reúne las categorías `decor` y `prop` de `encounter_design_assets`. Cada copia empieza con una casilla de ancho y conserva la proporción original. El narrador la arrastra libremente por debajo de los personajes. Con Mayús y arrastre puede girarla.
+Desde Crónica → Encuentros → Decorados se suben las imágenes. El editor permite ajustar los bordes a mano o quitar solo los márgenes completamente transparentes. Al recortar un decorado existente se crea una copia en PNG y se conservan el original y las imágenes de los mapas anteriores. Al subir uno nuevo, solo se guarda el resultado elegido.
+
+En la mesa, Recursos → Decorados reúne las categorías `decor` y `prop` de `encounter_design_assets`. Cada copia empieza con una casilla de ancho y conserva la proporción original. El narrador la arrastra libremente por debajo de los personajes. Con Mayús y arrastre puede girarla.
 
 El clic derecho permite ajustar el ancho de a ¼ de casilla, girar de a 15°, ocultar, bloquear la posición, duplicar y eliminar. El submenú Bloquea permite marcar Paso, Visión y Luz de forma independiente. Los tres empiezan apagados. El área abarca el rectángulo completo de la imagen, incluidos los márgenes transparentes. Al ocultar la copia se suspenden sus bloqueos hasta volver a mostrarla.
 

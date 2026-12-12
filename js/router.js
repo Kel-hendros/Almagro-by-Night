@@ -129,7 +129,6 @@ function setActiveSidebarItem(baseHash) {
     "active-character-sheet": "menu-chars",
     games: "menu-games",
     game: "menu-games",
-    "resource-manager": "menu-resources",
     tools: "menu-tools",
     "portrait-generator": "menu-tools",
     "card-creator": "menu-tools",
@@ -316,10 +315,6 @@ async function updateSidebar() {
     const displayName = session.user.user_metadata?.full_name || session.user.email;
     if (spanName) spanName.textContent = displayName;
 
-    const liResources = document.getElementById("menu-resources");
-    if (liResources) {
-      liResources.classList.remove("hidden");
-    }
     // Check Admin for Tools Menu - NOW OPEN FOR ALL AUTHENTICATED USERS
     const liTools = document.getElementById("menu-tools");
     if (liTools) {
@@ -370,7 +365,6 @@ async function updateSidebar() {
     liLogout?.classList.add("hidden");
     liSettings?.classList.add("hidden");
     liQuickActions?.classList.add("hidden");
-    document.getElementById("menu-resources")?.classList.add("hidden");
     document.getElementById("menu-tools")?.classList.add("hidden");
     document.getElementById("menu-chars")?.classList.add("hidden");
     document.getElementById("menu-chronicles")?.classList.add("hidden");
@@ -407,7 +401,6 @@ const routes = {
   "document-archive": "fragments/document-archive.html",
   "revelations-archive": "fragments/revelations-archive.html",
   "oauth-consent": "fragments/oauth-consent.html",
-  "resource-manager": "fragments/resource-manager.html",
   "temporal-codex": "fragments/temporal-codex.html",
   "map-scene": "fragments/map-scene.html",
   dashboard: "fragments/dashboard.html",
@@ -477,6 +470,13 @@ async function loadRoute(force = false) {
 
   // Redirect resolution (compute target hash without causing loops)
   let targetHash = rawHash; // Keep full hash for redirect comparison
+
+  if (session && baseHash === "resource-manager") {
+    const chronicle = localStorage.getItem("currentChronicleId");
+    sessionStorage.setItem("chronicle-tab", "mesa");
+    window.location.replace(chronicle ? "#chronicle?id=" + encodeURIComponent(chronicle) : "#chronicles");
+    return;
+  }
 
   if (session && baseHash === "active-encounter") {
     let route;
@@ -683,12 +683,6 @@ async function loadRoute(force = false) {
       window.initGame();
     } else {
       console.warn("Router: initGame() is not defined on window");
-    }
-  }
-
-  if (baseHash === "resource-manager") {
-    if (typeof window.initResourceManager === "function") {
-      window.initResourceManager();
     }
   }
 

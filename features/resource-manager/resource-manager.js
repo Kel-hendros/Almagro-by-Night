@@ -5,7 +5,6 @@
     templates: [],
     decorAssets: [],
     user: null,
-    currentPlayer: null,
     currentChronicleId: null,
     templateFilter: null,
     templateTagFilter: null,
@@ -50,65 +49,29 @@
   }
 
   // --- Initialization ---
-  async function init() {
+  function init({ host, chronicleId, currentUserId }) {
+    state.user = { id: currentUserId };
+    state.currentChronicleId = chronicleId;
     lists = {
-      templates: document.getElementById("templates-list"),
-      decor: document.getElementById("decor-list"),
+      templates: host.querySelector("#templates-list"),
+      decor: host.querySelector("#decor-list"),
     };
-
-    modalTemplate = document.getElementById("modal-template");
-
-    const {
-      data: { session },
-    } = await window.abnGetSession();
-    if (!session) {
-      document.querySelector(".main-container").innerHTML =
-        "<p>Debes iniciar sesión.</p>";
-      return;
-    }
-    state.user = session.user;
-    state.currentChronicleId =
-      localStorage.getItem("currentChronicleId") || null;
-    state.currentPlayer = await fetchCurrentPlayerByUserId(session.user.id);
-
-    setupTabs();
+    modalTemplate = host.querySelector("#modal-template");
+    window.lucide?.createIcons({ nodes: [host] });
     setupSearch();
     setupModalListeners();
     setupDecorListeners();
-
-    await Promise.all([loadTemplates(), loadDecorAssets()]);
-  }
-
-  async function fetchCurrentPlayerByUserId(userId) {
-    if (!userId) return null;
-    const { data, error } = await supabase
-      .from("players")
-      .select("id, name, is_admin")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (error) {
-      console.warn("No se pudo resolver jugador actual:", error.message);
-      return null;
-    }
-    return data || null;
-  }
-
-  // --- Tab Switching ---
-  function setupTabs() {
-    document.querySelectorAll(".app-tab").forEach((tab) => {
-      tab.addEventListener("click", () => switchTab(tab.dataset.tab));
-    });
-  }
-
-  function switchTab(tabName) {
-    document.querySelectorAll(".app-tab").forEach((b) => {
-      if (b.dataset.tab)
-        b.classList.toggle("active", b.dataset.tab === tabName);
-    });
-
-    document.querySelectorAll(".app-tab-panel").forEach((panel) => {
-      panel.classList.toggle("active", panel.id === `view-${tabName}`);
-    });
+    const loaded = new Set();
+    return (section) => {
+      if (!loaded.has(section)) {
+        loaded.add(section);
+        if (section === "templates") void loadTemplates();
+        else void loadDecorAssets();
+      }
+      host.querySelectorAll(".app-tab-panel").forEach((panel) => {
+        panel.classList.toggle("active", panel.id === `view-${section}`);
+      });
+    };
   }
 
   // --- Search / Filter ---
@@ -149,7 +112,7 @@
   // TEMPLATES
   // =============================================
   async function loadTemplates() {
-    if (!state.currentPlayer?.id) {
+    if (!state.user?.id) {
       state.templates = [];
       lists.templates.innerHTML = "<p>No se pudo resolver tu usuario.</p>";
       return;
@@ -165,7 +128,7 @@
     if (error) {
       console.error(error);
       lists.templates.innerHTML =
-        '<p class="error">Error al cargar plantillas</p>';
+        '<p class="error">Error al cargar arquetipos</p>';
       return;
     }
 
@@ -176,7 +139,7 @@
   function renderTemplates() {
     if (state.templates.length === 0) {
       renderTemplateTagFilters([]);
-      lists.templates.innerHTML = "<p>No hay plantillas creadas.</p>";
+      lists.templates.innerHTML = "<p>No hay arquetipos creados.</p>";
       return;
     }
 
@@ -209,7 +172,7 @@
       card.setAttribute("role", "button");
       card.setAttribute(
         "aria-label",
-        `${isSystem ? "Ver" : "Editar"} plantilla ${tpl.name || ""}`.trim()
+        `${isSystem ? "Ver" : "Editar"} arquetipo ${tpl.name || ""}`.trim()
       );
 
       const tags = Array.isArray(tpl.data?.tags) ? tpl.data.tags : [];
@@ -366,7 +329,7 @@
 
     // Modal title
     document.getElementById("modal-template-title").textContent =
-      readonly ? (tpl ? tpl.name : "Plantilla") : (tpl ? "Editar Plantilla" : "Nueva Plantilla");
+      readonly ? (tpl ? tpl.name : "Arquetipo") : (tpl ? "Editar arquetipo" : "Nuevo arquetipo");
 
     // Hide/show save button
     const saveBtn = modal.querySelector('button[type="submit"]');
@@ -425,7 +388,7 @@
       const typeSelect = document.createElement("select");
       typeSelect.id = "tpl-type-select";
       typeSelect.className = "ct-select";
-      typeSelect.setAttribute("aria-label", "Tipo de plantilla");
+      typeSelect.setAttribute("aria-label", "Tipo de arquetipo");
 
       Object.keys(window.TEMPLATE_DEFINITIONS).forEach((key) => {
         const opt = document.createElement("option");
@@ -613,7 +576,7 @@
     }
 
     if (error) {
-      alert("Error al guardar plantilla: " + error.message);
+      alert("Error al guardar arquetipo: " + error.message);
     } else {
       document.getElementById("modal-template").classList.add("hidden");
       await loadTemplates();
@@ -652,7 +615,7 @@
   async function handleDeleteCurrentTemplate() {
     if (!currentTemplateId || !currentTemplateMeta.canDelete) return;
     const confirmed = confirm(
-      `¿Eliminar plantilla "${currentTemplateMeta.name}"? Esta acción no se puede deshacer.`
+      `¿Eliminar arquetipo "${currentTemplateMeta.name}"? Esta acción no se puede deshacer.`
     );
     if (!confirmed) return;
 
@@ -766,7 +729,7 @@
 
       if (isOwner) {
         card.querySelector(".btn-edit-decor")?.addEventListener("click", () => {
-          openDecorEditModal(asset);
+          openDecorEditor(asset);
         });
         card.querySelector(".btn-delete-decor")?.addEventListener("click", async () => {
           if (confirm(`¿Eliminar decorado "${asset.name}"? Se borrará la imagen del almacenamiento.`)) {
@@ -779,60 +742,77 @@
     });
   }
 
-  // --- Decor Upload ---
+  let openDecorEditor;
+
   function setupDecorListeners() {
-    const btnUpload = document.getElementById("btn-upload-decor");
-    const fileInput = document.getElementById("decor-upload-input");
-
-    if (btnUpload && fileInput) {
-      btnUpload.addEventListener("click", () => fileInput.click());
-      fileInput.addEventListener("change", async (e) => {
-        const file = e.target?.files?.[0];
-        if (!file) return;
-        await uploadDecorAsset(file);
-        e.target.value = "";
-      });
+    const dialog = document.getElementById("modal-decor");
+    const form = dialog.querySelector("form");
+    const name = form.querySelector("#decor-edit-name");
+    const submit = form.querySelector('[type="submit"]');
+    const error = form.querySelector(".ct-decor-error");
+    const note = form.querySelector(".ct-crop-note");
+    const input = document.getElementById("decor-upload-input");
+    let asset, file, previewUrl, cropped, saving;
+    function changed(next) {
+      cropped = next;
+      const copy = asset && cropped;
+      submit.textContent = copy ? "Guardar copia" : "Guardar";
+      note.hidden = !copy;
     }
-
-    // Edit modal
-    const formDecor = document.getElementById("form-decor");
-    if (formDecor) {
-      formDecor.addEventListener("submit", (e) => {
-        e.preventDefault();
-        saveDecorEdit();
-      });
-    }
-    document.getElementById("btn-cancel-decor")?.addEventListener("click", () => {
-      document.getElementById("modal-decor")?.classList.add("hidden");
-    });
-  }
-
-  function parseTagList(rawTags) {
-    const tagSystem = getTagSystem();
-    if (tagSystem?.parse) {
-      return tagSystem.parse(rawTags);
-    }
-
-    if (Array.isArray(rawTags)) {
-      return [...new Set(rawTags.map((t) => String(t || "").trim()).filter(Boolean))];
-    }
-    return [
-      ...new Set(
-        String(rawTags || "")
-          .split(",")
-          .map((tag) => tag.trim())
-          .filter(Boolean)
-      ),
-    ];
-  }
-
-  async function showStorageLimitReachedModal() {
-    const showModal = window.ABNShared?.modal?.showChronicleStorageLimitReached;
-    if (typeof showModal === "function") {
-      await showModal();
-      return;
-    }
-    alert(CHRONICLE_STORAGE_LIMIT_REACHED_MESSAGE);
+    const crop = window.ABNDecorCrop.create(dialog, changed);
+    openDecorEditor = (existing, upload = null) => {
+      asset = existing;
+      file = upload;
+      error.textContent = "";
+      changed(false);
+      form.querySelector("#decor-title").textContent = asset ? "Editar decorado" : "Subir decorado";
+      name.value = asset ? asset.name : file.name.replace(/\.[a-z0-9]+$/i, "");
+      state.decorEditTags = asset ? [...(asset.tags || [])] : ["decoracion", "mapa"];
+      state.decorEditTagComposerOpen = false;
+      renderDecorEditTags();
+      if (file) previewUrl = URL.createObjectURL(file);
+      crop.load(previewUrl || getAssetPublicUrl(asset.image_path));
+      dialog.showModal();
+      name.focus();
+    };
+    document.getElementById("btn-upload-decor").onclick = () => input.click();
+    input.onchange = () => {
+      const upload = input.files[0];
+      input.value = "";
+      if (upload) openDecorEditor(null, upload);
+    };
+    dialog.oncancel = (event) => { if (saving) event.preventDefault(); };
+    dialog.onclose = () => {
+      crop.clear();
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = asset = file = null;
+    };
+    form.querySelector(".btn-modal-close").onclick = form.querySelector("#btn-cancel-decor").onclick = () => dialog.close();
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (saving || !name.value.trim()) return;
+      saving = form.inert = true;
+      error.textContent = "";
+      const title = name.value.trim();
+      const tags = [...state.decorEditTags];
+      try {
+        if (file || cropped) {
+          const label = asset && title === asset.name ? title + " (recorte)" : title;
+          const category = asset?.category || "decor";
+          await uploadDecorAsset(cropped ? await crop.exportFile() : file, label, tags, category);
+        } else {
+          const result = await supabase.from("encounter_design_assets")
+            .update({ name: title, tags }).eq("id", asset.id).eq("owner_user_id", state.user.id);
+          if (result.error) throw result.error;
+        }
+        dialog.close();
+        await loadDecorAssets();
+      } catch (failure) {
+        error.textContent = failure.message || "No se pudo guardar el decorado. Volvé a intentar.";
+      } finally {
+        saving = form.inert = false;
+      }
+    };
   }
 
   async function ensureChronicleQuota(chronicleId, incomingBytes) {
@@ -878,75 +858,32 @@
     return { ok: true, reason: null, message: "" };
   }
 
-  async function uploadDecorAsset(file) {
-    if (!file || !state.user?.id) return;
-    if (!state.currentChronicleId) {
-      alert("Primero abre una crónica para asociar este decorado.");
-      return;
-    }
-
-    const rawName = prompt("Nombre del decorado", file.name.replace(/\.[a-z0-9]+$/i, ""));
-    if (rawName === null) return;
-    const name = rawName.trim() || "Decorado";
-
-    const rawTags = prompt("Tags (separados por coma)", "decoracion, mapa");
-    if (rawTags === null) return;
-    const tags = parseTagList(rawTags);
-
+  async function uploadDecorAsset(file, name, tags, category) {
     const cleanName = String(file.name || "asset")
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, "-")
       .replace(/-+/g, "-")
       .replace(/^-|-$/g, "");
     const quota = await ensureChronicleQuota(state.currentChronicleId, file.size);
-    if (!quota.ok) {
-      if (quota.reason === "limit_reached") {
-        await showStorageLimitReachedModal();
-        return;
-      }
-      alert(quota.message);
-      return;
+    if (!quota.ok) throw new Error(quota.message);
+    const path = `chronicle/${state.currentChronicleId}/encounter-assets/${crypto.randomUUID()}-${cleanName}`;
+    const storage = supabase.storage.from("encounter-assets");
+    const upload = await storage.upload(path, file, { upsert: false });
+    if (upload.error) throw upload.error;
+    const { error } = await supabase.from("encounter_design_assets").insert({
+      owner_user_id: state.user.id,
+      chronicle_id: state.currentChronicleId,
+      name,
+      image_path: path,
+      category,
+      tags,
+      is_shared: false,
+    });
+    if (error) {
+      // Limpiar únicamente el archivo nuevo si Postgres rechazó el alta.
+      if (error.code) await storage.remove([path]);
+      throw error;
     }
-    const filePath = `chronicle/${state.currentChronicleId}/encounter-assets/${Date.now()}-${cleanName}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("encounter-assets")
-      .upload(filePath, file, { upsert: false });
-
-    if (uploadError) {
-      alert("Error subiendo imagen: " + uploadError.message);
-      return;
-    }
-
-    const { error: insertError } = await supabase
-      .from("encounter_design_assets")
-      .insert({
-        owner_user_id: state.user.id,
-        chronicle_id: state.currentChronicleId,
-        name,
-        image_path: filePath,
-        tags,
-        is_shared: false,
-      });
-
-    if (insertError) {
-      alert("Error guardando decorado: " + insertError.message);
-      return;
-    }
-
-    await loadDecorAssets();
-  }
-
-  // --- Decor Edit ---
-  function openDecorEditModal(asset) {
-    const modal = document.getElementById("modal-decor");
-    if (!modal) return;
-    document.getElementById("decor-edit-id").value = asset.id;
-    document.getElementById("decor-edit-name").value = asset.name || "";
-    state.decorEditTags = Array.isArray(asset.tags) ? [...asset.tags] : [];
-    state.decorEditTagComposerOpen = false;
-    renderDecorEditTags();
-    modal.classList.remove("hidden");
   }
 
   function renderDecorEditTags() {
@@ -971,29 +908,6 @@
         renderDecorEditTags();
       },
     });
-  }
-
-  async function saveDecorEdit() {
-    const id = document.getElementById("decor-edit-id").value;
-    const name = document.getElementById("decor-edit-name").value.trim();
-    if (!id || !name) {
-      alert("El nombre es requerido");
-      return;
-    }
-
-    const { error } = await supabase
-      .from("encounter_design_assets")
-      .update({ name, tags: state.decorEditTags })
-      .eq("id", id)
-      .eq("owner_user_id", state.user.id);
-
-    if (error) {
-      alert("Error al guardar: " + error.message);
-      return;
-    }
-
-    document.getElementById("modal-decor")?.classList.add("hidden");
-    await loadDecorAssets();
   }
 
   async function deleteDecorAsset(asset) {
@@ -1054,5 +968,5 @@
     }
   }
 
-  window.initResourceManager = init;
+  window.ABNChronicleDetail.initResourceManager = init;
 })();
