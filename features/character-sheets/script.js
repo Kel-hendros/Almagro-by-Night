@@ -431,6 +431,7 @@ if (sheetLoaderModule) {
       currentAvatarThumbUrl = sheet?.data?.avatarThumbUrl || sheet?.avatar_url || null;
       currentAvatarUrl = currentAvatarThumbUrl || currentAvatarOriginalUrl;
       currentAvatarPosition = normalizeAvatarPosition(sheet?.data?.avatarPosition);
+      persistenceModule?.watchHealth(id, sheet.data);
       loadCharacterFromJSON(sheet.data);
       updateAll();
 

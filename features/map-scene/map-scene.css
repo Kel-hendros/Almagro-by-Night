@@ -1257,6 +1257,36 @@ button.turn-person:hover {
     white-space: nowrap;
     gap: 6px;
 }
+
+.turn-actions > .btn { flex: 1 0 45%; padding-inline: 6px; }
+.turn-actions > .btn[aria-expanded="true"] { border-color: var(--color-accent); }
+.turn-adjust {
+    order: 1;
+    width: 100%;
+    display: grid;
+    gap: 7px;
+    padding: 8px;
+    border-radius: 8px;
+    background: var(--color-bg-base);
+    color: var(--color-text-secondary);
+    font-size: 13px;
+}
+.turn-damage-type {
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-strong);
+    font: inherit;
+    padding: 7px;
+    border-radius: 6px;
+}
+.turn-quantity { display: flex; gap: 8px; align-items: center; }
+.turn-quantity output {
+    min-width: 2ch;
+    text-align: center;
+    color: var(--color-text-primary);
+    font-family: var(--app-font-mono);
+}
+.turn-quantity .btn--secondary { flex: 0 0 36px; font-size: 18px; padding: 0; }
 #map-scene-align:not(.hidden) ~ .map-scene__canvas :is(.turn-marker, .turn-spotlight) {
     display: none;
 }

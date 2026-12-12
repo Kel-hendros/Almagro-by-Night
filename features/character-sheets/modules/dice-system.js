@@ -350,6 +350,58 @@
     });
   }
 
+  function countDice(rolls, difficulty, specialty = false) {
+    let successes = 0;
+    let botches = 0;
+    for (let i = 0; i < rolls.length; i += 1) {
+      const roll = rolls[i];
+      if (specialty && roll === 10) {
+        successes += 2;
+      } else if (roll >= difficulty) {
+        successes += 1;
+      } else if (roll === 1) {
+        botches += 1;
+      }
+    }
+
+    return { successes, botches };
+  }
+
+  function resolveDice(successes, botches, autoSuccesses = 0) {
+    let color;
+    let resultText;
+    if (autoSuccesses === 0 && successes === 0 && botches === 0) {
+      color = "11247616";
+      resultText = "Fallo";
+    } else if (autoSuccesses === 0 && successes === 0 && botches > 0) {
+      resultText = "Fracaso";
+      color = "14225681";
+    } else if (autoSuccesses === 0 && successes <= botches) {
+      color = "11247616";
+      resultText = "Fallo";
+    } else if (autoSuccesses + successes - botches > 1) {
+      color = "58911";
+      successes = Math.max(0, successes - botches);
+      successes += autoSuccesses;
+      resultText = `${successes} Éxitos`;
+    } else {
+      color = "58911";
+      successes = Math.max(0, successes - botches);
+      successes += autoSuccesses;
+      resultText = `${successes} Éxito`;
+    }
+
+    return { successes, resultText, color };
+  }
+
+  // Tirada simple para el narrador. No usa la selección ni los modificadores de la hoja.
+  async function rollPool(count, difficulty) {
+    const rolls = await generateDiceValues(count);
+    const { successes, botches } = countDice(rolls, difficulty);
+    const { resultText } = resolveDice(successes, botches);
+    return { rolls, result: resultText, status: resultText === "Fracaso" ? "botch" : resultText === "Fallo" ? "fail" : "success" };
+  }
+
   async function rollTheDice() {
     const difficulty = Number(document.querySelector("#difficulty")?.value || 6);
     const willpower = !!document.querySelector("#willpower")?.checked;
@@ -381,23 +433,9 @@
     if (specialty) specialtyTrueFalse = "Si";
     if (damagePenaltyCheckbox) damagePenaltyTrueFalse = "Si";
 
-    let successes = 0;
-    let botches = 0;
-    let color = "";
-
     const finalPoolSize = getFinalPoolSize();
     const rolls = await generateDiceValues(finalPoolSize);
-
-    for (let i = 0; i < rolls.length; i += 1) {
-      const roll = rolls[i];
-      if (specialty && roll === 10) {
-        successes += 2;
-      } else if (roll >= difficulty) {
-        successes += 1;
-      } else if (roll === 1) {
-        botches += 1;
-      }
-    }
+    let { successes, botches } = countDice(rolls, difficulty, specialty);
 
     if (willpower) {
       willpowerSuccess += 1;
@@ -418,28 +456,10 @@
 
     const autoSuccesses = willpowerSuccess;
 
-    let resultText;
-    if (autoSuccesses === 0 && successes === 0 && botches === 0) {
-      color = "11247616";
-      resultText = "Fallo";
-    } else if (autoSuccesses === 0 && successes === 0 && botches > 0) {
-      resultText = "Fracaso";
-      color = "14225681";
-    } else if (autoSuccesses === 0 && successes <= botches) {
-      color = "11247616";
-      resultText = "Fallo";
-    } else if (autoSuccesses + successes - botches > 1) {
-      color = "58911";
-      successes = Math.max(0, successes - botches);
-      successes += autoSuccesses;
-      resultText = `${successes} Éxitos`;
-    } else {
-      color = "58911";
-      successes = Math.max(0, successes - botches);
-      successes += autoSuccesses;
-      resultText = `${successes} Éxito`;
-    }
-
+    const resolved = resolveDice(successes, botches, autoSuccesses);
+    successes = resolved.successes;
+    const color = resolved.color;
+    let resultText = resolved.resultText;
     resultText += willpowerNotice;
     rollsList.innerHTML = "";
 
@@ -848,6 +868,7 @@
     configure,
     init,
     rollTheDice,
+    rollPool,
     uncheckWillpowerAndSpecialty,
     diceHistoryFormatTime,
     renderDiceHistory,

@@ -162,6 +162,12 @@ El panel flotante muestra la salud del personaje propio y de los participantes q
 
 La flecha abre acciones del narrador en vez de repetir la ficha. Permite ocultar o mostrar el token y tirar por un PNJ pendiente. El turno se avanza únicamente con «Siguiente turno» al pie del panel. Las tiradas de los PJ siguen saliendo de sus hojas. Los datos de ficha se consultan por separado. La vista de jugador y la previsualización ocultan a los participantes ocultos y sus acciones adicionales. El narrador puede corregir resultados, tirar por los PNJ pendientes, iniciar combate, pasar de turno y reiniciar la iniciativa. Los participantes con iniciativa y en condiciones de actuar siguen el mismo orden, visibles u ocultos. Ocultar o revelar conserva la tirada, el turno y la ronda. Si actúa alguien oculto, el jugador ve la ronda sin una fila activa. Las acciones de Celeridad caducan al cambiar la ronda. Reiniciar conserva los tokens y sus fichas. La ejecución de efectos de poderes y los límites de movimiento quedan pendientes.
 
+### Resistencia y salud desde la iniciativa
+
+En la fila de un PNJ, **Resistir** usa Resistencia a dificultad 6. Si tiene Fortaleza, se elige entre sumar la disciplina o tirar sólo Fortaleza. Se usa el conteo de la hoja. Las tiradas de los personajes visibles en juego generan la notificación habitual. Las de ocultos y preparación sólo se muestran en la pantalla del narrador. Los PJ siguen tirando desde su hoja.
+
+El narrador puede **Aplicar daño** y **Curar** por tipo y cantidad, sin objetivo de ataque ni automatismos. El ajuste manual no gasta sangre. El PJ guarda los siete casilleros de su hoja, el PNJ de Mundo usa sus propiedades y cada copia de arquetipo conserva su propia salud. Para datos anteriores sin desglose, cada casillero perdido se cuenta como contundente. La revisión de salud evita que una hoja abierta sobrescriba un ajuste nuevo con el autoguardado.
+
 ### Exploración acordada, pendiente de implementar
 
 Fuera de combate se juega en **rondas simultáneas**. No hay un orden de iniciativa. Cada personaje puede actuar en cualquier momento de la ronda y recorrer, sumando todos sus desplazamientos, hasta **el doble de su velocidad**. Al agotar ese recorrido termina su turno. También puede terminar antes o pasar sin moverse. Quien termina espera al resto. La siguiente vuelta sólo empieza cuando todos los participantes de la ronda hayan terminado o pasado. El estado debe compartirse entre la mesa y la hoja y sobrevivir a recargas. Queda por definir cómo se resuelve una desconexión o una incorporación a mitad de ronda.
@@ -227,7 +233,7 @@ Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 | Falta | Cómo quedó listo |
 |---|---|
 | **Aplicar y probar en Supabase** `sql/map_grid_scale.sql` (metros por casilla), `sql/map_grid_opacity.sql` (visibilidad) y `sql/map_encounters.sql` después de `sql/map_scenes.sql` y `encounter_bridge.sql`, antes de publicar el cliente. | Mesa crea juntos un encuentro y una escena. El encuentro controla el acceso. Los enlaces de la ficha también resuelven la escena por `encounter_id`. Los encuentros sin escena quedan fuera de la aplicación y se conservan sus datos y archivos. Ver [pruebas y permisos](../tests/map-encounters/README.md). |
-| **Participantes e iniciativa.** | Antes del despliegue aplicar `sql/map_initiative.sql` después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`. La mesa local ya usa esta versión. |
+| **Participantes e iniciativa.** | Después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`, aplicar `sql/map_initiative.sql` y luego `sql/map_health.sql` antes de publicar el cliente. La mesa local ya usa esta versión. |
 | **Publicarlo.** | `map-engine/dist/` no se sube al repositorio y GitHub Pages no compila: hay que decidir cómo llega el compilado. |
 | **Crédito de Atlas VTT (AGPL).** | `map-engine/src/atlas/UPSTREAM.md` dice de qué versión de Atlas es cada archivo. Falta mostrarlo en la aplicación. |
 | **La regla "sin grilla en la lógica" de `CLAUDE.md`.** Los tokens se ajustan a la grilla al soltarlos, como en Atlas. | A revisar: o se cambia la regla para el mapa nuevo, o se apaga el ajuste. |

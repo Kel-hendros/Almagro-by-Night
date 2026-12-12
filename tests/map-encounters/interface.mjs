@@ -261,7 +261,9 @@ load(w, "features/active-encounter/active-encounter-turns.js");
 load(w, "features/active-encounter/encounter-powers.js");
 load(w, "features/character-sheets/modules/movement.js");
 load(w, "features/character-sheets/disciplineRepository.js");
+load(w, "features/character-sheets/modules/dice-system.js");
 load(w, "features/map-scene/participants.js");
+load(w, "features/map-scene/combat-actions.js");
 const details = w.ABNMapScene.participants.describe({}, {}, {
   "destreza-value": 3, tempDestreza: 1, "astucia-value": 2,
   "magullado-value": 1, "malherido-value": 2,
@@ -337,12 +339,16 @@ assert(map.get("#map-scene-canvas").classList.contains("hidden"));
 assert.equal(map.channels.size, 0);
 assert.equal(map.get("#map-turns").hidden, true);
 let tokens = {
-  h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype" }, hidden: true, color: 0x65c9f2 },
+  h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype", stats: { Resistencia: 3, Fortaleza: 2 }, health: 7 }, hidden: true, color: 0x65c9f2 },
   v: { id: "v", name: "Selene", imageUrl: "selene.png", color: 0x000000 },
 };
 let syncTokens;
 const roster = {
-  getState: () => ({ tokens }),
+  getState: () => ({ tokens, putToken(t) {
+    const prev = tokens;
+    tokens = { ...tokens, [t.id]: t };
+    syncTokens({ tokens }, { tokens: prev });
+  } }),
   subscribe: (callback) => { syncTokens = callback; },
 };
 const following = new Set(), centered = [], changes = [];
@@ -426,7 +432,43 @@ assert(!avatar("h").querySelector(".turn-hidden"));
 assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#00ccff");
 assert.equal(following.size, 0);
 row("h").querySelector(".turn-toggle").click();
-assert.deepEqual(Array.from(row("h").querySelectorAll(".turn-actions button"), b => b.textContent), ["Ocultar", "Tirar iniciativa"]);
+assert.deepEqual(Array.from(row("h").querySelectorAll(".turn-actions button"), b => b.textContent), ["Ocultar", "Resistir", "Aplicar daño", "Curar", "Tirar iniciativa"]);
+const actionsOf = (name) => [...row("h").querySelectorAll(".turn-actions button")].find(b => b.textContent === name);
+const resistanceRolls = [], resistanceNotices = [];
+w.ABNRollNotifications = { notify(roll) { resistanceRolls.push(roll); } };
+w.ABNNotifications = {controller:{pushNotification(n) { resistanceNotices.push(n); }}};
+w.ABNSheetDiceSystem.configure({getDiceValues: async n => Array(n).fill(8)});
+actionsOf("Resistir").click();
+actionsOf("Solo Fortaleza · 2d10").click();
+await tick();
+assert.equal(resistanceRolls[0].result,"2 Éxitos");
+assert.equal(resistanceNotices.length,1);
+actionsOf("Resistir").click();
+actionsOf("Resistencia + Fortaleza · 5d10").click();
+await tick();
+assert.equal(resistanceRolls[1].totalPool,5);
+assert.equal(tokens.h.resource.health,7);
+assert(actionsOf("Curar").disabled);
+const originalRpc = w.supabase.rpc;
+w.supabase.rpc = async (rpc, args) => {
+  assert.equal(rpc,"change_map_health");
+  assert.equal(args.p_token_id,"h");
+  assert.equal(args.p_type,2);
+  const data = [...args.p_expected];
+  data[1] += args.p_delta;
+  return { data };
+};
+actionsOf("Aplicar daño").click();
+actionsOf("Aplicar").click();
+await tick();
+assert.equal(tokens.h.resource.health,6);
+assert.equal(row("h").querySelectorAll(".turn-health .filled").length,6);
+actionsOf("Curar").click();
+row("h").querySelector(".turn-quantity .btn--primary").click();
+await tick();
+assert.equal(tokens.h.resource.health,7);
+w.supabase.rpc = originalRpc;
+console.log("OK: Fortaleza, resistencia, daño manual y curación independientes");
 row("h").querySelector(".turn-actions button").click();
 assert.deepEqual(changes.at(-1), ["h", true]);
 const combat = {
@@ -467,6 +509,13 @@ await tick();
 assert.equal(advanced, "h");
 assert.deepEqual([...following].map(m => m.id), ["h"]);
 w.supabase.rpc = prevRpc;
+const sentBefore = resistanceNotices.length;
+row("h").querySelector(".turn-toggle").click();
+actionsOf("Resistir").click();
+actionsOf("Solo Fortaleza · 2d10").click();
+await tick();
+assert.equal(resistanceRolls.length, 3);
+assert.equal(resistanceNotices.length, sentBefore);
 combat.instances.push({ id:"extra", isExtraAction:true, extraActionSourceInstanceId:"v", initiative:1 });
 combat.activeInstanceId = "extra";
 publishCombat();
@@ -670,3 +719,47 @@ stateFor(2,true);
 assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),0);
 tracker.w.close();
 console.log("OK: ficha, iniciativa cero, poderes, Celeridad y gasto de sangre por ronda");
+
+// Un autoguardado con salud anterior no puede borrar el daño de la mesa.
+{
+  const client = new JSDOM('<input class="inputHealth" id="magullado-value" value="0">', {
+    runScripts: "outside-only", url: "http://localhost/",
+  });
+  const win = client.window;
+  const field = win.document.querySelector("input");
+  const writes = [];
+  let listener, pending;
+  const db = {
+    channel() { return this; },
+    on(event, config, callback) { listener = callback; return this; },
+    subscribe() { return this; },
+    from() { pending = null; return this; },
+    update(patch) { pending = patch.data; return this; },
+    eq(key, value) { if (key !== "id") assert.equal(value, "updated"); return this; },
+    is(key, value) { assert.equal(key, "data->>mapHealthRevision"); assert.equal(value, null); return this; },
+    select() { return this; },
+    async maybeSingle() {
+      if (!pending) return { data: { h0: "updated", h1: "2" } };
+      writes.push(pending);
+      return { data: pending.mapHealthRevision ? { id: "pc" } : null };
+    },
+  };
+  load(win,"features/character-sheets/modules/persistence.js");
+  const persistence = win.ABNSheetPersistence;
+  let updates=0;
+  win.ABNSheetHealthBlood = { updateHealthSquares() { updates++; }, updateDamagePenalty: noop };
+  persistence.configure({
+    supabaseClient: db, getCurrentSheetId: () => "pc",
+    getCharacterData: () => JSON.stringify({nombre:"Selene", "magullado-value":field.value}),
+  });
+  persistence.watchHealth("pc", {});
+  await persistence.flushPendingSave();
+  assert.equal(field.value,"2");
+  await persistence.flushPendingSave();
+  assert.equal(writes[1].mapHealthRevision,"updated");
+  assert.equal(writes[1]["magullado-value"],"2");
+  listener({new:{data:writes[1]}});
+  assert.equal(updates,1);
+  win.close();
+  console.log("OK: el autoguardado desactualizado recupera la salud y no duplica cambios");
+}

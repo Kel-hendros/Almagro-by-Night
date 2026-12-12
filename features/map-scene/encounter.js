@@ -138,6 +138,17 @@
       }));
     }
 
+    const combat = ns.combatActions({
+      opening, element, notify, participants,
+      allowed: () => !disposed && gm() && !busy,
+      redraw(id) {
+        if (disposed || expanded !== id) return;
+        render();
+        const current = [...list.children].find((r) => r.dataset.id === id);
+        current?.scrollIntoView?.({ block: "nearest" });
+      },
+    });
+
     function actions(item) {
       const box = element("div", "turn-actions");
       function add(icon, text, run) {
@@ -148,11 +159,13 @@
           if (!disposed && gm() && !busy) run();
         };
         box.append(button);
+        return button;
       }
       const hidden = !!item.token.hidden;
       add(hidden ? "eye" : "eye-off", hidden ? "Mostrar" : "Ocultar", () => {
         void opening.scene.updateTokens([item.token.id], { hidden: !hidden });
       });
+      combat.append(item, box, add);
       if (pendingNpc(item)) add("list-ordered", "Tirar iniciativa", () => rollNpc(item));
       return box;
     }
@@ -292,6 +305,7 @@
         toggle.setAttribute("aria-label", "Acciones de " + item.name);
         toggle.append(ns.atlasControls.icon("chevron-down"));
         toggle.onclick = () => {
+          combat.reset();
           expanded = expanded === item.id ? null : item.id;
           render();
           const selected = [...list.children].find((r) => r.dataset.id === item.id);
@@ -389,6 +403,7 @@
     };
     opening.updateTurns = render;
     opening.turnsPreview = (enabled) => {
+      combat.reset();
       preview = enabled;
       expanded = null;
       render();

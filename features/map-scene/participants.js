@@ -18,10 +18,13 @@
     const worst = pcHealth?.findLastIndex((v) => v > 0) ?? -1;
     const max = pcHealth?.length || number(npc.maxHealth) || 7;
     const remaining = pcHealth ? max - pcHealth.filter((v) => v > 0).length : number(npc.health ?? max);
+    const wounds = pcHealth ? [1, 2, 3].map((kind) => pcHealth.filter((n) => n === kind).length)
+      : npc.wounds || [max - remaining, 0, 0];
     const speeds = sheet?.movement?.speeds ?? token?.speeds ?? global.ABNSheetMovement.speedsFor(dex, worst);
     const disciplines = global.AEEncounterPowers.disciplinesOf(npc, sheet);
     return {
-      dex, wits, pcHealth, max, remaining, condition: health[worst],
+      stamina: Math.max(0, stat("Resistencia")), fortitude: disciplines.find((d) => d.id === 11)?.level || 0,
+      dex, wits, pcHealth, max, remaining, wounds, condition: health[worst],
       speeds: Array.isArray(speeds) ? speeds : [],
       disciplines: disciplines.map((disc) => {
         const name = disc.name || global.DISCIPLINE_REPO.find((d) => d.id === disc.id)?.name_es;
@@ -87,6 +90,22 @@
     update();
     global.addEventListener("focus", refresh);
     return {
+      async changeHealth(item, type, delta) {
+        const { data, error } = await db.rpc("change_map_health", {
+          p_encounter_id: opening.encounterId, p_token_id: item.token.id,
+          p_type: type, p_delta: delta, p_expected: item.profile.wounds,
+        });
+        if (disposed) return;
+        const token = getTokens()[item.token.id];
+        if (token?.resource?.kind === "archetype") {
+          // También se recibe por Realtime, pero la próxima acción puede ser inmediata.
+          if (!error && token.resource === item.token.resource) {
+            const health = item.profile.remaining - delta;
+            view.store.getState().putToken({ ...token, resource: { ...token.resource, wounds: data, health } });
+          }
+        } else await refresh();
+        if (error) throw error;
+      },
       get(row, preview) {
         const token = getTokens()[row.mapTokenId || row.id];
         const canRead = !preview && (gm || (token && allowed(token)));

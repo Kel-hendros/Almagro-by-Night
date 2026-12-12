@@ -23,7 +23,9 @@ insert into auth.users values ('${n}'), ('${p}'), ('${x}');
 create function auth.uid() returns uuid language sql stable as $$select current_setting('app.actor')::uuid$$;
 create table public.chronicles(id uuid primary key);
 insert into public.chronicles values ('${c}');
-create table public.character_sheets(id uuid primary key);
+create table public.character_sheets(id uuid primary key, data jsonb default '{}', updated_at timestamptz);
+create table public.chronicle_characters(chronicle_id uuid,character_sheet_id uuid);
+create table public.chronicle_entities(id uuid primary key,chronicle_id uuid,kind text,props jsonb,archived_at timestamptz,updated_at timestamptz);
 create table public.encounters(id uuid primary key default gen_random_uuid(), user_id uuid, chronicle_id uuid, name text, status text, data jsonb,created_at timestamptz default now());
 insert into public.encounters(id,chronicle_id,name,status) values ('${legacy}','${c}','Viejo','in_game');
 alter table public.encounters enable row level security;
@@ -54,6 +56,9 @@ await run(migration);
 await run(migration);
 await run(initiative);
 await run(initiative);
+const healthSql = fs.readFileSync("sql/map_health.sql", "utf8");
+await run(healthSql);
+await run(healthSql);
 await run(
   `grant select,insert,delete,update on all tables in schema public to authenticated; set role authenticated; set app.actor='${n}';`,
 );
@@ -134,13 +139,46 @@ const add = (tid, sheet, resource = null) => q(`insert into map_tokens(id,scene_
  values ('${tid}','${first.scene_id}','Selene',0,0,${sheet ? "'" + sheet + "'" : "null"},${resource ? "'" + JSON.stringify(resource) + "'" : "null"})`);
 const change = async (action, target, value, previous = null) => (await db.query(
   "select change_map_initiative($1,$2,$3,$4,$5) d", [first.id, action, target, value, previous ? JSON.stringify(previous) : null])).rows[0].d;
+await q(`insert into chronicle_characters values ('${c}','${p}')`);
 await add(id(7),p);
 await add(id(8),null,{kind:"decor"});
 await add(id(9),null,{kind:"object"});
 await add(id(10),null,{kind:"archetype"});
-await add(id(11),null,{kind:"npc"});
+await q(`insert into chronicle_entities(id,chronicle_id,kind,props) values ('${id(19)}','${c}','npc','{"groups":[],"maxHealth":4}')`);
+await add(id(11),null,{kind:"npc",entityId:id(19)});
 await add(id(12),p);
 assert.equal((await active()).instances.length,3);
+const adjust = async (token, type, delta, expected = [0,0,0]) =>
+  (await db.query("select change_map_health($1,$2,$3,$4,$5) as wounds", [first.id, id(token), type, delta, expected])).rows[0].wounds;
+await as(p);
+await assert.rejects(adjust(7,1,1), {code:"42501"});
+await as(n);
+await assert.rejects(adjust(9,2,1), {code:"22023"});
+await add(id(14),x);
+await assert.rejects(adjust(14,2,1), {code:"42501"});
+await q(`delete from map_tokens where id='${id(14)}'`);
+await add(id(15),null,{kind:"archetype",maxHealth:7,health:7});
+assert.deepEqual(await adjust(10,2,1),[0,1,0]);
+await assert.rejects(adjust(10,3,2),{code:"40001"});
+await assert.rejects(adjust(10,3,-1,[0,1,0]),{code:"22023"});
+await assert.rejects(adjust(10,1,7,[0,1,0]),{code:"22023"});
+assert.equal((await q(`select resource from map_tokens where id='${id(15)}'`))[0].resource.health,7);
+assert.deepEqual(await adjust(10,2,-1,[0,1,0]),[0,0,0]);
+await q(`delete from map_tokens where id='${id(15)}'`);
+assert.deepEqual(await adjust(11,3,4),[0,0,4]);
+assert.deepEqual((await q(`select props from chronicle_entities where id='${id(19)}'`))[0].props,
+  {groups:[],health:0,maxHealth:4,wounds:[0,0,4]});
+await adjust(11,3,-4,[0,0,4]);
+await q(`update character_sheets set data='{"nombre":"Selene"}' where id='${p}'`);
+assert.deepEqual(await adjust(7,1,2),[2,0,0]);
+assert.deepEqual(await adjust(12,2,1,[2,0,0]),[2,1,0]);
+const wounded=(await q(`select data from character_sheets where id='${p}'`))[0].data;
+assert.equal(wounded.nombre,"Selene");
+assert(wounded.mapHealthRevision);
+assert.equal(wounded["magullado-value"],"2");
+assert.equal(wounded["lastimado-value"],"1");
+assert.deepEqual(await adjust(7,2,-1,[2,1,0]),[2,0,0]);
+console.log("OK: daño manual, curación, tipos, crónica, copias, ficha y escritura simultánea");
 await as(x);
 await assert.rejects(change("sheet",p,14), {code:"42501"});
 await as(p);
