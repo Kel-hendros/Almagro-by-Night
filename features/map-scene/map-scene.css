@@ -278,6 +278,17 @@ body {
     pointer-events: auto;
 }
 
+.map-scene__ctx .atlas-ctx-item[hidden] {
+    display: none;
+}
+
+.map-scene__ctx .atlas-ctx-item__trailing .map-scene__checkbox,
+.map-scene__ctx .atlas-ctx-item__trailing .map-scene__checkbox svg {
+    width: 18px;
+    height: 18px;
+    color: var(--text-normal);
+}
+
 .map-scene__menu-row {
     display: flex;
     align-items: center;
@@ -297,7 +308,18 @@ body {
     flex: 1;
 }
 
-button.map-scene__menu-row {
+button.map-scene__ctx .atlas-ctx-item[hidden] {
+    display: none;
+}
+
+.map-scene__ctx .atlas-ctx-item__trailing .map-scene__checkbox,
+.map-scene__ctx .atlas-ctx-item__trailing .map-scene__checkbox svg {
+    width: 18px;
+    height: 18px;
+    color: var(--text-normal);
+}
+
+.map-scene__menu-row {
     cursor: pointer;
 }
 

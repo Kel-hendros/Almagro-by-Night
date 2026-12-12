@@ -120,7 +120,10 @@
     }
   }
 
+  let refreshContextMenu = null;
+
   function closeContextMenu() {
+    refreshContextMenu = null;
     cancelContextHover();
     closeContextSubmenus(1);
     const menu = el("map-scene-context-menu");
@@ -176,7 +179,7 @@
     if (entry.stepper) row.tabIndex = 0;
     else row.type = "button";
     row.setAttribute("role", entry.checked === undefined ? "menuitem" : "menuitemcheckbox");
-    if (entry.checked !== undefined) row.setAttribute("aria-checked", String(entry.checked));
+    if (entry.checked !== undefined) row.setAttribute("aria-checked", entry.indeterminate ? "mixed" : String(entry.checked));
     if (entry.disabled) {
       row.dataset.disabled = "";
       row.setAttribute("aria-disabled", "true");
@@ -194,13 +197,18 @@
     leading.append(ui.element("span", "atlas-ctx-item__label", entry.label));
     row.append(leading);
     if (entry.detail !== undefined) row.append(ui.element("span", "atlas-ctx-item__detail", entry.detail));
-    const mark = entry.type === "submenu" ? "chevron-right" : entry.checked !== undefined ? "check" : null;
+    let mark = entry.type === "submenu" ? "chevron-right" : null;
+    if (entry.checked !== undefined) {
+      mark = "check";
+      if (entry.keepOpen) mark = entry.indeterminate ? "square-minus" : entry.checked ? "square-check" : "square";
+    }
     if (mark || entry.stepper) {
       const trailing = ui.element("span", "atlas-ctx-item__trailing");
       if (entry.stepper) trailing.append(contextMenuStepper(entry.stepper));
       if (mark) {
         const holder = ui.element("span", `atlas-ctx-icon${mark === "check" ? " atlas-ctx-item__check" : ""}`);
         if (mark === "check") holder.dataset.state = entry.checked ? "checked" : "unchecked";
+        if (mark.startsWith("square")) holder.classList.add("map-scene__checkbox");
         holder.append(ui.icon(mark));
         trailing.append(holder);
       }
@@ -247,7 +255,7 @@
   }
 
   /** Las filas a las que llegan las flechas: las que se pueden elegir. */
-  const MENU_ROWS = ".atlas-ctx-item:not([data-disabled])";
+  const MENU_ROWS = ".atlas-ctx-item:not([data-disabled]):not([hidden])";
 
   /** El submenú que abrió esa fila, si está abierto. */
   const contextSubmenuOf = (row) => contextSubmenus.find((sub) => sub.trigger === row);
@@ -302,7 +310,10 @@
     node.addEventListener("keydown", (event) => contextMenuKeys(event, node, depth));
     el("map-scene-context-menu").parentNode.append(node);
     draw();
-    const unfollow = typeof entry.children === "function" && entry.subscribe ? entry.subscribe(draw) : null;
+    const unfollow = typeof entry.children === "function" && entry.subscribe ? entry.subscribe(() => {
+      refreshContextMenu?.();
+      draw();
+    }) : null;
     trigger.setAttribute("aria-expanded", "true");
     trigger.dataset.state = "open";
     contextSubmenus.push({ node, trigger, unfollow });
@@ -343,13 +354,19 @@
     menu.onkeydown = (event) => contextMenuKeys(event, menu, 0);
     ns.atlasControls.drawIcons();
     menu.classList.remove("hidden");
-    // Donde se hizo clic, sin salirse de la ventana.
-    const x = Math.max(0, Math.min(position.x, global.innerWidth - menu.offsetWidth - 8));
-    const y = Math.max(0, Math.min(position.y, global.innerHeight - menu.offsetHeight - 8));
-    menu.style.setProperty("--map-scene-menu-x", `${x}px`);
-    menu.style.setProperty("--map-scene-menu-y", `${y}px`);
+    refreshContextMenu = () => {
+      entries.forEach((entry, index) => {
+        if (entry.visible) menu.children[index].hidden = !entry.visible();
+      });
+      // Donde se hizo clic, sin salirse de la ventana.
+      const x = Math.max(0, Math.min(position.x, global.innerWidth - menu.offsetWidth - 8));
+      const y = Math.max(0, Math.min(position.y, global.innerHeight - menu.offsetHeight - 8));
+      menu.style.setProperty("--map-scene-menu-x", `${x}px`);
+      menu.style.setProperty("--map-scene-menu-y", `${y}px`);
+    };
+    refreshContextMenu();
     contextMenuClosed = closed;
-    menu.querySelector(".atlas-ctx-item")?.focus({ preventScroll: true });
+    menu.querySelector(MENU_ROWS)?.focus({ preventScroll: true });
     return true;
   }
 

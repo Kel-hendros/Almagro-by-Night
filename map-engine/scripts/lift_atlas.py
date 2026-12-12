@@ -52,15 +52,32 @@ MAP_EDITS = {
         (r'^  // The window is a cut[^\n]+\n  const factor = [^\n]+\n  const origin = [^\n]+',
          '  const factor = rect.width / image.width;\n  const origin = rect;'),
     ],
+    # La propiedad de paso no afecta los cálculos de visión o luz.
+    'types/wallTypes.ts': [
+        (r"^  blocks\?: WallBlocks .*;$", r"\g<0>\n  passable?: boolean | undefined;"),
+    ],
+    'lighting/segments.ts': [
+        (r"'blocks' \| 'limited' \| 'floor'", r"'blocks' | 'passable' | 'limited' | 'floor'"),
+        (r"^    \.\.\.\(wall\.blocks !== undefined .*,$", r"\g<0>\n    ...(wall.passable && { passable: true }),"),
+    ],
+    'lighting/wallCarving.ts': [
+        (r"&& !wall\.blocks && !wall\.limited;", r"&& !wall.blocks && !wall.limited && !wall.passable;"),
+    ],
+    'online/movement/movementWalls.ts': [
+        (r"every wall but\n \* an open door", "every wall but\n * a passable wall or an open door"),
+        (r"    const stopping = sealedWalls\(walls, texel\)",
+         "    const solid = walls.some((wall) => wall.passable) ? walls.filter((wall) => !wall.passable) : walls;\n    const stopping = sealedWalls(solid, texel)"),
+    ],
     # Una ventana se coloca como una puerta, pero se guarda como muro que solo frena el movimiento.
     'pixi/lighting/wallEdits.ts': [
+        (r"^  const shared = keptByParts\(wall\);$", r"\g<0>\n  const { passable: _passable, ...frame } = shared;"),
         (r"doorType: 'door' \| 'secret-door'", r"\g<0> | 'window'"),
-        (r"^    (\{ type: doorType, .* \}),$",
-         "    doorType === 'window'\n      ? { type: 'solid', p1: from, p2: to, ...shared, blocks: 'movement' }\n      : " + r"\1,"),
+        (r"^    (\{ type: doorType, .* )\.\.\.shared \},$",
+         "    doorType === 'window'\n      ? { type: 'solid', p1: from, p2: to, ...frame, blocks: 'movement' }\n      : " + r"\1...frame },"),
     ],
     'pixi/vision/DoorPlacement.ts': [
         (r"^type DoorType = 'door' \| 'secret-door'", r"\g<0> | 'window'"),
-        (r"piece\.type === placing\.doorType", r"placing.doorType === 'window' ? piece.blocks === 'movement' : \g<0>"),
+        (r"piece\.type === placing\.doorType", r"placing.doorType === 'window' ? piece.blocks === 'movement' && !piece.passable : \g<0>"),
     ],
     'pixi/vision/WallPreview.ts': [
         (r"^    // Door segment preview line$", r'''    if (doorType === 'window') {
@@ -75,15 +92,29 @@ MAP_EDITS = {
         (r"other\.type !== 'solid' \|\| !collinear", r"other.type !== 'solid' || other.blocks === 'movement' || !collinear"),
     ],
     'pixi/lighting/lightingMenus.ts': [
-        (r"^  if \(segment\?\.type === 'solid'\) \{$", r'''  if (segment?.type === 'solid' && segment.blocks === 'movement') {
-    entries.push({ type: 'item', label: t('wall.removeWindow'), icon: 'brick-wall', onClick: () => {
+        (r"^import type \{ WallChannel \} from .*;\n", ""),
+        (r"^  // What the selected walls block[\s\S]*?^  // A hedge", "  entries.push(context.blockingMenu(selected));\n  // A hedge"),
+        (r"^  if \(segment\?\.type === 'solid'\) \{$", r'''  if (segment?.type === 'solid') {
+    const isWindow = () => {
+      const current = levelObjects(store.getState()).walls[segment.id];
+      return current?.blocks === 'movement' && !current.passable;
+    };
+    entries.push({ type: 'item', visible: isWindow, label: t('wall.removeWindow'), icon: 'brick-wall', onClick: () => {
       walls.selectSegment(segment.id);
       walls.updateSelected({ blocks: undefined });
     } });
-  } else if (segment?.type === 'solid') {'''),
-        (r"^      \{ type: 'item', label: t\('wall\.placeSecretDoor'\).*$",
-         r"\g<0>" + "\n      { type: 'item', label: t('wall.placeWindow'), icon: 'panels-top-left', onClick: () => context.doors.start(segment.id, 'window', at) },"),
-        (r'^  lightAt: .*;$', r'\g<0>\n  duplicateLight(lightId: string): void;'),
+    const canPlace = () => !isWindow();'''),
+        (r"label: t\('wall\.placeDoor'\)", r"visible: canPlace, \g<0>"),
+        (r"label: t\('wall\.placeSecretDoor'\)", r"visible: canPlace, \g<0>"),
+        (r"^      \{ type: 'item', visible: canPlace, label: t\('wall\.placeSecretDoor'\).*$",
+         r"\g<0>" + "\n      { type: 'item', visible: canPlace, label: t('wall.placeWindow'), icon: 'panels-top-left', onClick: () => context.doors.start(segment.id, 'window', at) },"),
+        # Al insertar un punto después de usar las casillas, partir el muro actualizado.
+        (r"onClick: \(\) => walls.apply\(\{ remove: \[hitSegment.id\], add: halves \}\)", """onClick: () => {
+    const current = levelObjects(store.getState()).walls[hitSegment.id];
+    const pieces = current?.type === 'solid' && splitWall(current, { x: worldX, y: worldY });
+    if (pieces) walls.apply({ remove: [hitSegment.id], add: pieces });
+  }"""),
+        (r'^  lightAt: .*;$', r'\g<0>\n  duplicateLight(lightId: string): void;\n  blockingMenu(ids: string[]): ContextMenuEntry;'),
         (r'^  const entries = lightMenuEntries\(context.store, lightId\);$',
          r"\g<0>" + "\n  if (entries.length) entries.splice(-1, 0, { type: 'item', label: t('common.duplicate'), icon: 'files', onClick: () => context.duplicateLight(lightId) });"),
     ],
@@ -112,7 +143,10 @@ MAP_EDITS = {
 }
 for language in ('en', 'es'):
     place, remove = ('Colocar ventana', 'Quitar ventana') if language == 'es' else ('Place window', 'Remove window')
+    passage, sight, light = ('Paso', 'Visión', 'Luz') if language == 'es' else ('Movement', 'Sight', 'Light')
     MAP_EDITS[f'i18n/locales/{language}/wall.ts'] = [
+        (r"^  'wall\.blocksBoth': .*\n  'wall\.blocksSight': .*\n  'wall\.blocksLight': .*$",
+         f"  'wall.blocksMovement': '{passage}',\n  'wall.blocksSight': '{sight}',\n  'wall.blocksLight': '{light}',"),
         (r"^  'wall\.placeSecretDoor': .*$", r"\g<0>" + f"\n  'wall.placeWindow': '{place}',\n  'wall.removeWindow': '{remove}',"),
     ]
     MAP_EDITS[f'i18n/locales/{language}/pin.ts'] = PIN_TEXT
@@ -348,7 +382,7 @@ def main():
         out.write('\n## Archivos compartidos\n\n'
                   'El mapa recibe el resultado de la ficha por las notificaciones de la app. '
                   'El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. '
-                  'También adapta los textos, el teclado, el cubo de salas, las ventanas y el menú de las luces para la web (`MAP_EDITS`):\n\n'
+                  'También adapta los textos, el teclado, el cubo de salas, los bloqueos, las ventanas y el menú de las luces para la web (`MAP_EDITS`):\n\n'
                   + ''.join(f'- `{name}`\n' for name in sorted(MAP_EDITS)))
         if used:
             out.write('\n## Reemplazos\n\n'

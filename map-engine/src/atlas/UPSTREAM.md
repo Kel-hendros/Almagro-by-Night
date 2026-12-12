@@ -15,7 +15,7 @@ Los archivos se traen desde `src/app/` de Atlas, con las mismas rutas. No se edi
 
 ## Archivos compartidos
 
-El mapa recibe el resultado de la ficha por las notificaciones de la app. El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. También adapta los textos, el teclado, el cubo de salas, las ventanas y el menú de las luces para la web (`MAP_EDITS`):
+El mapa recibe el resultado de la ficha por las notificaciones de la app. El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. También adapta los textos, el teclado, el cubo de salas, los bloqueos, las ventanas y el menú de las luces para la web (`MAP_EDITS`):
 
 - `i18n/index.ts`
 - `i18n/locales/en/pin.ts`
@@ -26,6 +26,9 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `i18n/locales/es/wall.ts`
 - `keyboard/textEntry.ts`
 - `lighting/lightSelection.ts`
+- `lighting/segments.ts`
+- `lighting/wallCarving.ts`
+- `online/movement/movementWalls.ts`
 - `packages/components/toolbar/tool-options-bar.scss`
 - `pixi/lighting/lightingMenus.ts`
 - `pixi/lighting/roomBucket.ts`
@@ -38,6 +41,7 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `styles/_main-rules.scss`
 - `styles/_tokens.scss`
 - `types.ts`
+- `types/wallTypes.ts`
 - `types/widgetIcons.ts`
 
 ## Reemplazos

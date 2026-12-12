@@ -18,9 +18,9 @@ export const wall: Translation = {
   'wall.addPoint': 'Añadir punto',
   'wall.removePoint': 'Quitar punto',
   'wall.blocks': 'Bloquea',
-  'wall.blocksBoth': 'Visión y luz',
-  'wall.blocksSight': 'Solo visión',
-  'wall.blocksLight': 'Solo luz',
+  'wall.blocksMovement': 'Paso',
+  'wall.blocksSight': 'Visión',
+  'wall.blocksLight': 'Luz',
   'wall.limited': 'Limitado (se ve más allá del primero)',
   'wall.deleteOne': 'Eliminar este muro',
 };

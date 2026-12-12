@@ -69,7 +69,7 @@ export class DoorPlacement {
       this.cancel();
       return;
     }
-    const door = placeDoor(wall, placing.at, this.width(), placing.doorType).find((piece) => placing.doorType === 'window' ? piece.blocks === 'movement' : piece.type === placing.doorType);
+    const door = placeDoor(wall, placing.at, this.width(), placing.doorType).find((piece) => placing.doorType === 'window' ? piece.blocks === 'movement' && !piece.passable : piece.type === placing.doorType);
     if (door) this.renderer.preview.showDoor(door.p1, door.p2, placing.doorType);
   }
 

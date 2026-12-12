@@ -24,6 +24,7 @@ export interface WallSegment extends OnLevels {
    * Unset, it stops both. A door keeps its kind.
    */
   blocks?: WallBlocks | undefined;
+  passable?: boolean | undefined;
   /**
    * A hedge, a low wall, a fence: sight and light pass the first limited wall on their way and
    * stop at the second, so what stands at it or right behind it is seen, and nothing through

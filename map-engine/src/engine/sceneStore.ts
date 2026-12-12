@@ -93,8 +93,10 @@ export interface MapWall {
   secret?: boolean;
   /** De qué lado deja pasar la luz, mirando del primer extremo al segundo. Sin dato, frena de los dos. */
   direction?: 'left' | 'right';
-  /** Lo único que frena: la vista (una cortina), la luz, o solo a un token (una ventana). Sin dato, vista y luz. */
+  /** Canales ópticos de Atlas. Sin dato frena ambos. 'movement' deja pasar ambos. */
   blocks?: 'sight' | 'light' | 'movement';
+  /** Permite cruzar el muro sin afectar sus propiedades ópticas. */
+  passable?: boolean;
   /** Un muro bajo o un seto: la vista y la luz pasan el primero y se frenan en el segundo. */
   limited?: boolean;
   /** Con qué otras paredes se dibujó de un tirón (`chainId` de Atlas): un clic las selecciona juntas. */

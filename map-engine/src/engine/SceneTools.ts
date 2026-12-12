@@ -6,6 +6,7 @@ import { DEFAULT_FOG_EDGE } from '../atlas/fog/fogEdge';
 import type { FogShape } from '../atlas/fog/fogToolChoices';
 import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { FogOfWarRenderer } from '../atlas/pixi/fog/FogOfWarRenderer';
+import { wallBlockingMenu } from './wallBlockingMenu';
 import { showDoorMenu, showLightMenu, showWallMenu, wallMenuAt, type LightingMenuContext } from '../atlas/pixi/lighting/lightingMenus';
 import { watchClick } from '../atlas/pixi/utils/clickRelease';
 import { isCtrlClick, isSecondaryPress } from '../atlas/pixi/utils/pointerButtons';
@@ -524,6 +525,7 @@ export class SceneTools {
       doors: this.editor.doors,
       wallRenderer: this.editor.renderer,
       lightAt: (x, y) => this.lightMarkers.hitTest(x, y),
+      blockingMenu: (ids) => wallBlockingMenu(this.deps.atlas.store, ids, this.editor.renderer),
       duplicateLight: (id) => {
         if (this.deps.playerView() || !this.deps.canEdit()) return;
         const targets = lightEditTargets(this.deps.atlas.store.getState(), id);

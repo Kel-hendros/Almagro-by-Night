@@ -1,7 +1,6 @@
 import { LIMITED_WALLS } from '../../featureFlags';
 import { readLight, readWall } from '../../lighting/lightingObjects';
 import type { ViewAtlasStore } from '../../storeFactory';
-import type { WallChannel } from '../../types/wallTypes';
 import { openContextMenuGlobal, type ContextMenuEntry } from '../../react/root/ContextMenuContext';
 import type { DoorPlacement } from '../vision/DoorPlacement';
 import type { WallInteraction } from '../vision/WallInteraction';
@@ -20,6 +19,7 @@ export interface LightingMenuContext {
   /** The light whose marker is at the world point. */
   lightAt: (worldX: number, worldY: number) => string | null;
   duplicateLight(lightId: string): void;
+  blockingMenu(ids: string[]): ContextMenuEntry;
 }
 
 /**
@@ -100,16 +100,20 @@ export function showWallMenu(context: LightingMenuContext, worldX: number, world
   const at = segmentId ? { x: worldX, y: worldY } : undefined;
   const entries: ContextMenuEntry[] = [];
 
-  if (segment?.type === 'solid' && segment.blocks === 'movement') {
-    entries.push({ type: 'item', label: t('wall.removeWindow'), icon: 'brick-wall', onClick: () => {
+  if (segment?.type === 'solid') {
+    const isWindow = () => {
+      const current = levelObjects(store.getState()).walls[segment.id];
+      return current?.blocks === 'movement' && !current.passable;
+    };
+    entries.push({ type: 'item', visible: isWindow, label: t('wall.removeWindow'), icon: 'brick-wall', onClick: () => {
       walls.selectSegment(segment.id);
       walls.updateSelected({ blocks: undefined });
     } });
-  } else if (segment?.type === 'solid') {
+    const canPlace = () => !isWindow();
     entries.push(
-      { type: 'item', label: t('wall.placeDoor'), icon: 'door-open', onClick: () => context.doors.start(segment.id, 'door', at) },
-      { type: 'item', label: t('wall.placeSecretDoor'), icon: 'lock', onClick: () => context.doors.start(segment.id, 'secret-door', at) },
-      { type: 'item', label: t('wall.placeWindow'), icon: 'panels-top-left', onClick: () => context.doors.start(segment.id, 'window', at) },
+      { type: 'item', visible: canPlace, label: t('wall.placeDoor'), icon: 'door-open', onClick: () => context.doors.start(segment.id, 'door', at) },
+      { type: 'item', visible: canPlace, label: t('wall.placeSecretDoor'), icon: 'lock', onClick: () => context.doors.start(segment.id, 'secret-door', at) },
+      { type: 'item', visible: canPlace, label: t('wall.placeWindow'), icon: 'panels-top-left', onClick: () => context.doors.start(segment.id, 'window', at) },
     );
   }
 
@@ -122,7 +126,11 @@ export function showWallMenu(context: LightingMenuContext, worldX: number, world
   // A wall clicked along its length takes a new point there, which can then be dragged; a door stays one piece.
   const hitSegment = segmentId ? allWalls[segmentId] : undefined;
   const halves = hitSegment && hitSegment.type !== 'door' && hitSegment.type !== 'secret-door' ? splitWall(hitSegment, { x: worldX, y: worldY }) : null;
-  if (hitSegment && halves) entries.push({ type: 'item', label: t('wall.addPoint'), icon: 'circle-plus', onClick: () => walls.apply({ remove: [hitSegment.id], add: halves }) });
+  if (hitSegment && halves) entries.push({ type: 'item', label: t('wall.addPoint'), icon: 'circle-plus', onClick: () => {
+    const current = levelObjects(store.getState()).walls[hitSegment.id];
+    const pieces = current?.type === 'solid' && splitWall(current, { x: worldX, y: worldY });
+    if (pieces) walls.apply({ remove: [hitSegment.id], add: pieces });
+  } });
 
   const jointRemoval = joint ? removeJoint(allWalls, joint) : null;
   if (jointRemoval) entries.push({ type: 'item', label: t('wall.removePoint'), icon: 'circle-minus', onClick: () => walls.apply(jointRemoval) });
@@ -140,20 +148,7 @@ export function showWallMenu(context: LightingMenuContext, worldX: number, world
     children: [direction(t('wall.blockBoth'), undefined), direction(t('wall.allowLeft'), 'left'), direction(t('wall.allowRight'), 'right')],
   });
 
-  // What the selected walls block, as they are read (a kind that is none reads as both).
-  const kinds = new Set(selected.map((id) => readWall(allWalls[id])?.blocks ?? 'both'));
-  const blocks = (label: string, value: WallChannel | undefined): ContextMenuEntry => ({
-    type: 'item',
-    label,
-    checked: kinds.size === 1 && kinds.has(value ?? 'both'),
-    onClick: () => walls.updateSelected({ blocks: value }),
-  });
-  entries.push({
-    type: 'submenu',
-    label: t('wall.blocks'),
-    icon: 'eye-off',
-    children: [blocks(t('wall.blocksBoth'), undefined), blocks(t('wall.blocksSight'), 'sight'), blocks(t('wall.blocksLight'), 'light')],
-  });
+  entries.push(context.blockingMenu(selected));
   // A hedge or a low wall: on while every selected wall is limited, and then takes it from all of them.
   if (LIMITED_WALLS) {
     const allLimited = selected.every((id) => readWall(allWalls[id])?.limited);

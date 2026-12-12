@@ -6,6 +6,20 @@ Revisión del 12 de diciembre de 2026 sobre ABN `b94335c` y [Atlas 0.23.0, códi
 
 El bloqueo se aplica en el cliente con la última geometría recibida, incluso con iluminación desactivada o grilla al 0 %. El servidor sigue comprobando el acceso y la propiedad del token. Por decisión de la mesa se conserva el envío actual de datos. La validación de recorridos en el servidor y el filtrado de datos en origen quedan fuera de esta entrega.
 
+## Bloqueos de un muro
+
+Con **Iluminación → Dibujar muros**, hacer clic derecho en la selección y entrar en **Bloquea**. Cada casilla cambia solo esa propiedad. Un guion indica valores distintos entre los tramos y el primer clic activa el bloqueo para todos. Se puede deshacer cada cambio.
+
+| Ejemplo | Paso | Visión | Luz |
+|---|---|---|---|
+| Pared común | Sí | Sí | Sí |
+| Barrotes o ventana | Sí | No | No |
+| Cortina opaca | No | Sí | Sí |
+
+Una puerta se cruza al abrirla. Cambiar el paso de un grupo de muros deja las puertas intactas. Un tramo con solo **Paso** comparte el ícono de ventana. Sin casillas sigue siendo editable.
+
+Antes de usar esta versión, aplicar [map_walls_lights_details.sql](../sql/map_walls_lights_details.sql) también en instalaciones existentes. El campo `passable` de `map_walls` permite cruzar el muro y vale `false` por defecto. El campo `blocks` conserva los valores ópticos de Atlas.
+
 ## Pedir que se abra una puerta
 
 Con el encuentro en juego, el jugador hace clic en el ícono de una puerta común cerrada que su personaje tiene a mano. Se usa la visión actual, la niebla y la distancia al tramo desde el borde del token (hasta 1,5 casillas). Si hay varios PJ propios se elige el más cercano. No se distingue desde el jugador si tiene llave. Las puertas secretas y las ventanas quedan fuera.

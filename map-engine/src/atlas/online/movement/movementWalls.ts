@@ -14,7 +14,7 @@ const built = new WeakMap<readonly WallSegment[], Map<number, MoveWalls>>();
 
 /**
  * The walls that stop a player's token, from a scene's walls as `wallList` reads them: every wall but
- * an open door (one that is shrunk to a point stops nothing either). A closed door stops it, locked
+ * a passable wall or an open door (one that is shrunk to a point stops nothing either). A closed door stops it, locked
  * or not, and so do walls that let sight or light through (a window lets both), one-way walls from both sides and limited
  * walls: a player never gets where the walls keep them out of. The bridges with which the lighting
  * seals small gaps (`sealedWalls`, at the map's texel) stop it too, so no gap the lighting closes can
@@ -27,7 +27,8 @@ export function movementWalls(walls: readonly WallSegment[], map: MapSize | null
   if (byTexel === undefined) built.set(walls, (byTexel = new Map<number, MoveWalls>()));
   let result = byTexel.get(texel);
   if (result === undefined) {
-    const stopping = sealedWalls(walls, texel).filter((wall) => !stopsNothing(wall)).map(segOf);
+    const solid = walls.some((wall) => wall.passable) ? walls.filter((wall) => !wall.passable) : walls;
+    const stopping = sealedWalls(solid, texel).filter((wall) => !stopsNothing(wall)).map(segOf);
     result = moveWallsOf(stopping, wallRadius(texel) + fieldMargin(texel));
     byTexel.set(texel, result);
   }

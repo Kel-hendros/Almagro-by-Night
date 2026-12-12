@@ -10,7 +10,9 @@ alter table public.map_walls
   add column if not exists secret boolean not null default false,
   -- De qué lado deja pasar la luz, mirando del primer extremo al segundo. Sin dato, frena de los dos.
   add column if not exists direction text check (direction in ('left', 'right')),
-  -- Lo único que frena: la vista, la luz, o solo a un token (una ventana). Sin dato, vista y luz.
+  -- Las paredes previas siguen frenando el paso. En una puerta manda is_open.
+  add column if not exists passable boolean not null default false,
+  -- Sin dato frena vista y luz. 'movement' permite ambas. El paso se controla aparte.
   add column if not exists blocks text check (blocks in ('sight', 'light', 'movement')),
   -- Un muro bajo: la vista y la luz pasan el primero y se frenan en el segundo.
   add column if not exists limited boolean not null default false,

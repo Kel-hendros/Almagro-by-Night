@@ -32,7 +32,7 @@ export interface CarvedWalls {
 }
 
 /** A wall that only stops things as any wall does: no door, no side it lets through, nothing it stops alone. */
-const plain = (wall: WallSegment): boolean => wall.type === 'solid' && !wall.direction && !wall.blocks && !wall.limited;
+const plain = (wall: WallSegment): boolean => wall.type === 'solid' && !wall.direction && !wall.blocks && !wall.limited && !wall.passable;
 
 /** Where along `segment` (as shares of its length) the lines of `others` cross it or end on it. */
 function cuts(segment: Segment, others: Iterable<Segment>): number[] {

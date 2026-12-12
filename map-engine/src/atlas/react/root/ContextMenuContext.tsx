@@ -18,6 +18,10 @@ export interface ContextMenuItem {
   destructive?: boolean;
   /** Es la opción que está en uso. */
   checked?: boolean;
+  /** Solo parte de la selección tiene esta opción. */
+  indeterminate?: boolean;
+  /** La acción puede cambiar mientras se usa un submenú. */
+  visible?: () => boolean;
   /** No se puede elegir ahora. */
   disabled?: boolean;
   /** Elegirla no cierra el menú. */

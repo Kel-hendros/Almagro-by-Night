@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
 const server = await createServer({
+  configLoader: 'runner',
   server: { middlewareMode: true, ws: false, hmr: false, watch: null },
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
@@ -16,6 +17,7 @@ try {
   const { drawWindowIcons } = await server.ssrLoadModule('/src/engine/windowIcons.ts');
   const { DoorPlacement } = await server.ssrLoadModule('/src/atlas/pixi/vision/DoorPlacement.ts');
   const { WallInteraction } = await server.ssrLoadModule('/src/atlas/pixi/vision/WallInteraction.ts');
+  const { wallBlockingMenu } = await server.ssrLoadModule('/src/engine/wallBlockingMenu.ts');
   const { showWallMenu } = await server.ssrLoadModule('/src/atlas/pixi/lighting/lightingMenus.ts');
   const { getHistoryStore } = await server.ssrLoadModule('/src/atlas/stores/history.ts');
   const scene = createSceneStore(squareGrid(50));
@@ -27,10 +29,10 @@ try {
   };
   const walls = new WallInteraction(store, renderer);
   const doors = new DoorPlacement(store, renderer, walls);
-  const menu = { store, walls, doors, wallRenderer: renderer, lightAt: () => null };
+  const menu = { store, walls, doors, wallRenderer: renderer, blockingMenu: (ids) => wallBlockingMenu(store, ids, renderer), lightAt: () => null };
   const click = (label) => {
     showWallMenu(menu, 150, 100, 0, 0);
-    const item = entries.find((e) => e.label === label);
+    const item = entries.find((e) => e.label === label && (!e.visible || e.visible()));
     assert(item, label);
     item.onClick();
   };

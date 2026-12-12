@@ -18,9 +18,9 @@ export const wall = {
   'wall.addPoint': 'Add point',
   'wall.removePoint': 'Remove point',
   'wall.blocks': 'Blocks',
-  'wall.blocksBoth': 'Sight and light',
-  'wall.blocksSight': 'Sight only',
-  'wall.blocksLight': 'Light only',
+  'wall.blocksMovement': 'Movement',
+  'wall.blocksSight': 'Sight',
+  'wall.blocksLight': 'Light',
   'wall.limited': 'Limited (see past the first)',
   'wall.deleteOne': 'Delete this wall',
 } as const satisfies Record<string, Message>;

@@ -13,7 +13,7 @@ export function drawWindowIcons(g: Graphics, state: DoorIconsState): void {
   const stroke = { width: r * 0.14, color: WINDOW_COLOR };
   const half = r * 0.48;
   for (const wall of wallList(levelObjects(state).walls)) {
-    if (wall.type !== 'solid' || wall.blocks !== 'movement') continue;
+    if (wall.type !== 'solid' || wall.blocks !== 'movement' || wall.passable) continue;
     const { x, y } = doorMiddle(wall);
     g.circle(x, y, r).fill({ color: 0x1b1b1f, alpha: 0.9 }).stroke(stroke);
     g.rect(x - half, y - half, half * 2, half * 2)

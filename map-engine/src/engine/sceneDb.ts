@@ -143,6 +143,7 @@ interface WallRow {
   secret: boolean;
   direction: MapWall['direction'] | null;
   blocks: MapWall['blocks'] | null;
+  passable: boolean;
   limited: boolean;
   chain_id: string | null;
   floor: MapWall['floor'] | null;
@@ -344,6 +345,7 @@ const wallFromRow = (row: WallRow): MapWall => ({
   ...(row.type === 'door' && row.secret && { secret: true }),
   ...(row.direction != null && { direction: row.direction }),
   ...(row.blocks != null && { blocks: row.blocks }),
+  ...(row.type === 'solid' && row.passable && { passable: true }),
   ...(row.limited && { limited: true }),
   ...(row.chain_id != null && { chainId: row.chain_id }),
   ...(row.floor != null && { floor: row.floor }),
@@ -362,6 +364,7 @@ const wallToRow = (wall: MapWall, sceneId: string): WallRow => ({
   secret: !!wall.secret,
   direction: wall.direction ?? null,
   blocks: wall.blocks ?? null,
+  passable: wall.type === 'solid' && !!wall.passable,
   limited: !!wall.limited,
   chain_id: wall.chainId ?? null,
   floor: wall.floor ?? null,
