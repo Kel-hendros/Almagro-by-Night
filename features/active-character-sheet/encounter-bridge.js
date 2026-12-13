@@ -50,6 +50,7 @@
       sheetId: state.sheetId,
       round: state.round,
       isMyTurn: isMyTurn(),
+      normalTurnId: state.myInstance?.normalTurnId || null,
       activeInstanceId: state.activeInstanceId,
     };
   }
@@ -95,7 +96,7 @@
         (i) =>
           i.characterSheetId === sheetId &&
           i.isPC &&
-          !i.isExtraAction,
+          !i.isExtraAction && !i.extraActionSourceInstanceId,
       ) || null
     );
   }
@@ -218,7 +219,7 @@
     state.channel = null;
   }
 
-  function disconnect() {
+  function disconnect(notifyFrame = true) {
     const wasConnected = state.connected;
     teardownRollBroadcastChannel();
     unsubscribe();
@@ -232,7 +233,7 @@
 
     if (wasConnected) {
       emit("abn-encounter-disconnected", {});
-      postToFrame({ type: "abn-encounter-state", connected: false, round: 0 });
+      if (notifyFrame) postToFrame({ type: "abn-encounter-state", connected: false, round: 0 });
     }
   }
 
@@ -412,7 +413,8 @@
     generation++;
     stopWatching?.();
     stopWatching = null;
-    disconnect();
+    // Cerrar la hoja no finaliza el encuentro ni borra el gasto guardado.
+    disconnect(false);
     unbindFrameLoad();
     if (state.listeningForFrameMessages) {
       global.removeEventListener("message", handleFrameMessage);

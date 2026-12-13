@@ -115,7 +115,7 @@ Cuando un jugador abre su hoja de personaje (`#active-character-sheet`) y hay un
 
 ### 10.2 Comunicación parent ↔ iframe
 La hoja de personaje corre en un iframe. La comunicación es via `postMessage`:
-- **Parent → iframe**: `abn-encounter-state` (estado del encuentro: ronda, turno, conexión).
+- **Parent → iframe**: `abn-encounter-state` (ronda, turno activo, último turno normal del PJ y conexión).
 - **Iframe → parent**: `abn-celeridad-activate` (activación de Celeridad con count).
 
 El bridge en el parent (`encounter-bridge.js`) se conecta a Supabase Realtime para recibir cambios del encuentro y los retransmite al iframe.
@@ -131,7 +131,8 @@ El bridge en el parent (`encounter-bridge.js`) se conecta a Supabase Realtime pa
 - Límite calculado por generación: Gen 10+=1, 9=2, 8=3, 7=4, 6=6, 5=8, 4=10, ≤3=99.
 - Hooks `beforeConsume` / `afterConsume` en `health-blood.js` permiten al tracker bloquear el gasto.
 - Indicador visual en la blood card: “Sangre este turno: X / Y”.
-- Se resetea al cambiar de ronda.
+- El cupo se renueva al iniciar el próximo turno normal del PJ. Mantiene el gasto al cambiar la ronda, durante el turno de un seguidor y en las acciones extra de Celeridad.
+- La iniciativa asigna un `normalTurnId` al participante original. La ficha compara esa marca con la que guardó al gastar, incluso si se cerró durante el combate.
 
 ### 10.5 Celeridad → acciones extra
 - VtM permite que el gasto de sangre para Celeridad exceda el límite por turno.

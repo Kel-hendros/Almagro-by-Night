@@ -59,7 +59,9 @@ Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo co
 
 `database.mjs` aplica dos veces `sql/map_initiative.sql` y comprueba la sincronización de participantes, los permisos de tirada, la preservación de resultados, los cambios de turno y el rechazo de una versión desactualizada. `interface.mjs` cubre el mensaje de la ficha, la iniciativa cero, los datos de salud, las disciplinas, la visibilidad, Celeridad y el gasto por ronda.
 
-Para probar con dos sesiones locales, abrir el encuentro **En juego** como narrador y la hoja de un PJ que tenga un token. Con el mapa plegado, tirar iniciativa en la ficha. El resultado debe aparecer en el panel sin recargar. Verificar que los PNJ ocultos sólo figuren para el narrador. Tirar por los PNJ, mostrar uno e iniciar combate. Pasar de turno y comprobar el aviso de la hoja. Cada vez que el ciclo vuelve al primer personaje aumenta la ronda. La flecha circular restablece la iniciativa tras confirmar. Todavía se puede mover fuera de turno.
+Para probar con dos sesiones locales, abrir el encuentro **En juego** como narrador y la hoja de un PJ que tenga un token. Con el mapa plegado, tirar iniciativa en la ficha. El resultado debe aparecer en el panel sin recargar. Verificar que los PNJ ocultos sólo figuren para el narrador. Tirar por los PNJ, mostrar uno e iniciar combate. Pasar de turno y comprobar el aviso de la hoja. Cada vez que el ciclo vuelve al primer personaje aumenta la ronda. La flecha circular restablece la iniciativa tras confirmar. En combate el jugador solo puede mover el token al que le toca actuar.
+
+Para comprobar el gasto de sangre, aplicar `sql/map_initiative.sql` y usar un PJ de generación 12 con Celeridad 2 que actúe segundo. Gastar un punto normal y activar dos puntos de Celeridad. La reserva baja tres puntos y el indicador sigue en **Máximo alcanzado**. Intentar un gasto común en las dos acciones extra y al empezar la ronda siguiente con el otro PJ. Debe seguir bloqueado, incluso al recargar. Cuando empieza el turno normal del PJ, el indicador vuelve a **0 / 1** y se puede gastar otro punto.
 
 ## Estados y poderes en la mesa local
 

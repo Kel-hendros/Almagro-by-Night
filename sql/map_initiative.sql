@@ -288,9 +288,17 @@ begin
         or not exists (select from jsonb_array_elements(roster) i where i->>'id'=p_target
             and map_combat.turn_leader(roster,p_target)->>'initiative' is not null
             and coalesce((i->>'extraActionRound')::integer,p_value)>=p_value) then raise invalid_parameter_value; end if;
+      -- La ficha conserva el gasto incluso entre rondas. La marca perdura si
+      -- estaba cerrada y solo cambia al comenzar un turno normal de ese PJ.
+      select jsonb_agg(case
+        when i->>'id'=p_target and i->>'isPC'='true'
+          and i->>'isExtraAction' is distinct from 'true' and i->>'extraActionSourceInstanceId' is null
+          and (p_value<>turn_round or d->>'activeInstanceId' is distinct from p_target)
+        then i || jsonb_build_object('normalTurnId',gen_random_uuid())
+        else i end order by pos) into roster
+        from jsonb_array_elements(roster) with ordinality a(i,pos)
+        where i->>'isExtraAction' is distinct from 'true' or (i->>'extraActionRound')::integer>=p_value;
       turn_round := p_value;
-      select jsonb_agg(i order by pos) into roster from jsonb_array_elements(roster) with ordinality a(i,pos)
-        where i->>'isExtraAction' is distinct from 'true' or (i->>'extraActionRound')::integer>=turn_round;
     end if;
     d := (d - 'dismissedTurn') || jsonb_build_object('activeInstanceId',p_target,'round',turn_round);
   else raise invalid_parameter_value;

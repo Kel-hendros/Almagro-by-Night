@@ -4,10 +4,12 @@
   let sheetId = null;
   let encounterConnected = false;
   let isMyTurn = false;
-  let bloodSpentThisRound = 0;
+  let bloodSpent = 0;
   let celeridadBypass = false;
   let indicatorEl = null;
-  let hasResetThisRound = false;
+  let normalTurnId = null;
+  let waitingForSheet = false;
+  let pendingState = null;
 
   function getBloodPerTurn() {
     return global.ABNSheetHealthBlood?.getBloodPerTurn?.() || 1;
@@ -32,8 +34,8 @@
     el.value = JSON.stringify({
       encounterId: encounterId,
       round: encounterRound,
-      spent: bloodSpentThisRound,
-      hasResetThisRound,
+      spent: bloodSpent,
+      normalTurnId,
       activatedDisciplines: activatedDiscs ? Array.from(activatedDiscs) : [],
       celeridadPoints: celeridadPoints,
     });
@@ -43,36 +45,12 @@
     }
   }
 
-  function restoreIfMatch() {
-    var saved = loadSaved();
-    if (!saved) return;
-    if (saved.encounterId === encounterId && saved.round === encounterRound) {
-      bloodSpentThisRound = saved.spent || 0;
-      hasResetThisRound = saved.hasResetThisRound ?? isMyTurn;
-
-      var disciplines = global.ABNSheetDisciplines;
-      if (disciplines?.restoreTurnState) {
-        disciplines.restoreTurnState({
-          activatedDisciplines: saved.activatedDisciplines || [],
-          celeridadPoints: saved.celeridadPoints || 0,
-        });
-      }
-    }
-  }
-
-  function resetAllForNewRound() {
-    bloodSpentThisRound = 0;
-
-    var disciplines = global.ABNSheetDisciplines;
-    if (disciplines?.restoreTurnState) {
-      disciplines.restoreTurnState({
-        activatedDisciplines: [],
-        celeridadPoints: 0,
-      });
-    }
-
-    updateIndicator();
-    persistState();
+  function applyTurnState(saved) {
+    bloodSpent = saved?.spent || 0;
+    global.ABNSheetDisciplines?.restoreTurnState?.({
+      activatedDisciplines: saved?.activatedDisciplines || [],
+      celeridadPoints: saved?.celeridadPoints || 0,
+    });
   }
 
   function deactivatePotencia() {
@@ -94,7 +72,7 @@
     if (!encounterConnected) return true;
     if (celeridadBypass) return true;
     var limit = getBloodPerTurn();
-    if (bloodSpentThisRound + points > limit) {
+    if (bloodSpent + points > limit) {
       updateIndicator();
       showLimitWarning();
       return false;
@@ -105,7 +83,7 @@
   function afterConsume(points) {
     if (!encounterConnected) return;
     if (!celeridadBypass) {
-      bloodSpentThisRound += points;
+      bloodSpent += points;
       updateIndicator();
     }
     persistState();
@@ -149,14 +127,14 @@
 
     el.style.display = "block";
     var limit = getBloodPerTurn();
-    var atLimit = bloodSpentThisRound >= limit;
+    var atLimit = bloodSpent >= limit;
     var textEl = el.querySelector(".ebt-text");
     if (textEl) {
       textEl.textContent = atLimit
         ? "Máximo alcanzado"
-        : bloodSpentThisRound + " / " + limit;
+        : bloodSpent + " / " + limit;
     }
-    el.classList.toggle("near-limit", bloodSpentThisRound >= limit - 1 && !atLimit);
+    el.classList.toggle("near-limit", bloodSpent >= limit - 1 && !atLimit);
     el.classList.toggle("at-limit", atLimit);
   }
 
@@ -166,63 +144,46 @@
     var data = event.data;
     if (!data || data.type !== "abn-encounter-state") return;
 
-    var prevRound = encounterRound;
-    var prevEncounterId = encounterId;
-    var prevIsMyTurn = isMyTurn;
+    if (waitingForSheet) {
+      pendingState = data;
+      return;
+    }
+    applyEncounterState(data);
+  }
 
+  function sheetLoaded() {
+    // El mensaje del mapa puede llegar antes de que se carguen los datos de la ficha.
+    waitingForSheet = false;
+    if (pendingState) applyEncounterState(pendingState);
+    pendingState = null;
+  }
+
+  function applyEncounterState(data) {
+    const newEncounter = encounterId !== data.encounterId || sheetId !== data.sheetId;
+    const turnEnded = isMyTurn && !data.isMyTurn;
+    const previousTurn = normalTurnId;
     encounterConnected = !!data.connected;
     encounterRound = data.round || 0;
     encounterId = data.encounterId || null;
     sheetId = data.sheetId || null;
     isMyTurn = !!data.isMyTurn;
+    normalTurnId = data.normalTurnId || null;
 
+    // isMyTurn también incluye Celeridad. Solo la marca del participante
+    // original renueva el cupo, aunque el turno haya pasado con la ficha cerrada.
     if (!encounterConnected) {
-      bloodSpentThisRound = 0;
-      hasResetThisRound = false;
-      var disciplines = global.ABNSheetDisciplines;
-      if (disciplines?.restoreTurnState) {
-        disciplines.restoreTurnState({
-          activatedDisciplines: [],
-          celeridadPoints: 0,
-        });
-      }
-      updateIndicator();
+      applyTurnState(null);
       persistState();
-      return;
-    }
-
-    var isNewEncounter = encounterId !== prevEncounterId;
-    var isNewRound = encounterRound !== prevRound;
-    var turnEnded = prevIsMyTurn && !isMyTurn;
-    var turnStarted = !prevIsMyTurn && isMyTurn;
-
-    // El último de una ronda puede ser el primero de la siguiente, o el único
-    // participante. Una acción de Celeridad en la misma ronda conserva el gasto.
-    if (isNewRound) hasResetThisRound = false;
-    if (isNewEncounter) {
-      // Different encounter → full reset, then try to restore
-      bloodSpentThisRound = 0;
-      hasResetThisRound = false;
-      restoreIfMatch();
-    } else if (turnEnded && !isNewRound) {
-      // My turn just ended → deactivate Potencia, keep Celeridad and blood spent
+    } else if (newEncounter) {
+      const saved = loadSaved();
+      const sameTurn = saved?.encounterId === encounterId &&
+        (saved.normalTurnId || null) === normalTurnId;
+      applyTurnState(sameTurn ? saved : null);
+    } else if (normalTurnId && normalTurnId !== previousTurn) {
+      applyTurnState(null);
+      persistState();
+    } else if (turnEnded) {
       deactivatePotencia();
-    } else if (isNewRound && isMyTurn) {
-      // New round and it's my turn → reset everything
-      hasResetThisRound = true;
-      resetAllForNewRound();
-    } else if (isNewRound) {
-      // La ronda cambió mientras terminaba mi turno.
-      bloodSpentThisRound = 0;
-      if (turnEnded) deactivatePotencia();
-      restoreIfMatch();
-    } else if (turnStarted && !hasResetThisRound) {
-      // Same round, just became my turn → reset everything
-      hasResetThisRound = true;
-      resetAllForNewRound();
-    } else if (!prevEncounterId) {
-      // First connection (e.g. page load) → restore
-      restoreIfMatch();
     }
 
     updateIndicator();
@@ -300,7 +261,8 @@
     document.head.appendChild(style);
   }
 
-  function init() {
+  function init({ waitForSheet = false } = {}) {
+    waitingForSheet = waitForSheet;
     global.addEventListener("message", handleMessage);
     global.addEventListener("abn-turn-state-changed", onTurnStateChanged);
 
@@ -312,9 +274,10 @@
 
   global.ABNEncounterBloodTracker = {
     init,
-    getSpentThisRound: function () { return bloodSpentThisRound; },
+    sheetLoaded,
+    getSpentThisRound: function () { return bloodSpent; },
     resetSpent: function () {
-      bloodSpentThisRound = 0;
+      bloodSpent = 0;
       updateIndicator();
       persistState();
     },

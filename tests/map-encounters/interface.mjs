@@ -229,6 +229,78 @@ assert(!bridge.isMyTurn());
 assert.equal(followerTurn({ ...ghoul, visible: false }).followerTurn, null);
 assert.equal(followerTurn({ ...ghoul, followsId: "arm" }).followerTurn, null);
 
+// La ficha recibe el mensaje real del puente. Celeridad da control pero no renueva sangre.
+{
+  const frame = sheet.get("#acs-frame").contentWindow;
+  const post = frame.postMessage;
+  const start = (saved = "") => {
+    const tracker = world('<input id="turn-tracker-state"><div class="blood-card"></div>');
+    const input = tracker.get("#turn-tracker-state");
+    let hooks;
+    tracker.w.ABNSheetHealthBlood = { getBloodPerTurn: () => 1, setConsumeHooks: h => { hooks = h; } };
+    load(tracker.w, "features/character-sheets/modules/encounter-blood-tracker.js");
+    const api = tracker.w.ABNEncounterBloodTracker;
+    api.init({ waitForSheet: true });
+    frame.postMessage = data => tracker.w.dispatchEvent(new tracker.w.MessageEvent("message", { data }));
+    return {
+      ready() { input.value = saved; api.sheetLoaded(); },
+      spend() {
+        if (!hooks.beforeConsume(1)) return false;
+        hooks.afterConsume(1);
+        return true;
+      },
+      api,
+      close() { const value = input.value; tracker.w.close(); return value; },
+    };
+  };
+  function advance(round, activeInstanceId, normalTurnId) {
+    const instances = [{ ...own, normalTurnId }, ghoul, extra, { ...extra, id: "bonus2" }, { id: "other" }];
+    sheet.channels.get("sheet-encounter-bridge-e").notify({ new: {
+      id: "e", status: "in_game", data: { round, activeInstanceId, instances },
+    }});
+  }
+  let tracker = start();
+  tracker.ready();
+  advance(1, "pc", "first");
+  assert(tracker.spend());
+  advance(1, "pc", "first");
+  assert(!tracker.spend(), "Un aviso repetido no otorga otro gasto");
+  tracker.api.setCeleridadBypass(true);
+  assert(tracker.spend());
+  tracker.api.setCeleridadBypass(false);
+  assert.equal(tracker.api.getSpentThisRound(), 1);
+  for (const actor of ["ghoul", "bonus", "bonus2"]) {
+    advance(1, actor, "first");
+    assert(!tracker.spend());
+  }
+  advance(2, "other", "first");
+  assert(!tracker.spend(), "Cambiar de ronda no renueva el cupo");
+  tracker = start(tracker.close());
+  advance(2, "other", "first");
+  tracker.ready();
+  assert(!tracker.spend(), "Al recargar antes de actuar se conserva el gasto de la ronda anterior");
+  advance(2, "bonus", "first");
+  assert(!tracker.spend(), "Ni siquiera la primera acción propia si es adicional");
+  advance(2, "pc", "second");
+  assert(tracker.spend());
+  advance(2, "bonus", "second");
+  advance(3, "pc", "third");
+  assert(tracker.spend(), "Del último extra al primer turno normal");
+  advance(4, "pc", "fourth");
+  assert(tracker.spend(), "Turnos normales consecutivos");
+  tracker = start(tracker.close());
+  tracker.ready();
+  advance(4, "pc", "fourth");
+  assert(!tracker.spend(), "Recargar durante el mismo turno conserva el gasto");
+  tracker = start(tracker.close());
+  advance(5, "bonus", "fifth");
+  tracker.ready();
+  assert(tracker.spend(), "El turno normal comenzó con la ficha cerrada");
+  tracker.close();
+  frame.postMessage = post;
+  console.log("OK: gasto hasta el turno normal, recargas, seguidores y acciones extra de Celeridad");
+}
+
 const map = world(read("fragments/map-scene.html"), "#map-scene?id=s");
 const { w } = map;
 w.localStorage.setItem("currentChronicleId", "c");
@@ -1070,26 +1142,6 @@ assert(!changed);
 crop.clear();
 assert(picture.parentElement.hidden);
 console.log("OK: secciones del narrador, ajuste de transparencia, edición y restablecimiento del recorte");
-
-// Un PJ solo renueva el gasto cada ronda, también si repite el turno al cambiar de ronda.
-const tracker = world('<input id="turn-tracker-state">');
-let hooks;
-tracker.w.ABNSheetHealthBlood = { setConsumeHooks: (h) => { hooks = h; } };
-load(tracker.w, "features/character-sheets/modules/encounter-blood-tracker.js");
-tracker.w.ABNEncounterBloodTracker.init();
-const stateFor = (round,isMyTurn) => tracker.w.dispatchEvent(new tracker.w.MessageEvent("message", {data:{
-  type:"abn-encounter-state", encounterId:"e", connected:true, round,isMyTurn,
-}}));
-stateFor(1,false);
-stateFor(1,true);
-hooks.afterConsume(1);
-stateFor(1,false);
-stateFor(1,true);
-assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),1);
-stateFor(2,true);
-assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),0);
-tracker.w.close();
-console.log("OK: ficha, iniciativa cero, poderes, Celeridad y gasto de sangre por ronda");
 
 // Un autoguardado con salud anterior no puede borrar el daño de la mesa.
 {
