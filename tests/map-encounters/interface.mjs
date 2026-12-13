@@ -347,7 +347,7 @@ let tokens = {
 };
 let syncTokens;
 const roster = {
-  getState: () => ({ tokens, putToken(t) {
+  getState: () => ({ tokens, grid: { size: 60, metersPerCell: 1 }, putToken(t) {
     const prev = tokens;
     tokens = { ...tokens, [t.id]: t };
     syncTokens({ tokens }, { tokens: prev });
@@ -453,6 +453,26 @@ selectTokens("copy");
 assert.deepEqual(selectedRows(), ["v"]);
 selectTokens();
 assert.deepEqual(selectedRows(), []);
+const originalRoster = tokens;
+const guardCopy = { ...tokens.h, name: "Guardia 1" };
+const copies = w.ABNMapScene.numberCopies([guardCopy, guardCopy, tokens.v], {
+  ...tokens, h: guardCopy, g: { ...guardCopy, name: "Guardia 2", hidden: true },
+});
+assert.equal(copies.map(t => t.name).join(","), "Guardia 3,Guardia 4,Selene");
+tokens = { ...tokens, h: { ...guardCopy, name: "Guardia 12" } };
+syncTokens({ tokens }, { tokens: originalRoster });
+assert.equal(avatar("h").querySelector(".token-serial").textContent, "12");
+assert.equal(avatar("x").querySelector(".token-serial").textContent, "12");
+assert(!avatar("v").querySelector(".token-serial"));
+assert.equal(map.get(".map-traits .token-serial").textContent, "12");
+assert.equal(w.document.querySelectorAll(".map-traits .token-serial").length,1);
+opening.turnsPreview(true);
+assert(!map.get(".map-traits .token-serial"));
+opening.turnsPreview(false);
+const numberedRoster = tokens;
+tokens = originalRoster;
+syncTokens({ tokens }, { tokens: numberedRoster });
+assert(!map.get(".map-traits .token-serial"));
 const before = tokens;
 tokens = { ...tokens, h: { ...tokens.h, color: 0x00ccff } };
 syncTokens({ tokens }, { tokens: before });

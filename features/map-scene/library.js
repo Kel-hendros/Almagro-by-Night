@@ -119,6 +119,23 @@
     return tokens.map((token, i) => ({ ...token, ...spots[i] }));
   }
 
+  // Al duplicar o pegar, reservar también los nombres de los ocultos y del resto del lote.
+  ns.numberCopies = (copies, current) => {
+    const names = new Set(Object.values(current).map((t) => t.name));
+    return copies.map((copy) => {
+      if (!["archetype", "npc"].includes(copy.resource?.kind)) return copy;
+      let name = copy.name;
+      if (names.has(name)) {
+        const base = name.replace(/\s+[1-9]\d{0,2}$/, "");
+        let n = names.has(base) ? 2 : 1;
+        while (names.has(base + " " + n)) n++;
+        name = base + " " + n;
+      }
+      names.add(name);
+      return { ...copy, name };
+    });
+  };
+
   ns.openLibrary = function openLibrary(open, notify) {
     const dialog = document.getElementById("map-library");
     if (open.scene.role !== "narrator" || dialog.open) return;

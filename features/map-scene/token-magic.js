@@ -12,7 +12,7 @@
     night_shroud: "eclipse", silence_sphere: "volume-x", summonTentacles: "waves",
   };
 
-  function bind({ opening, panel, notify, gm, participants, preview, roster, activeId }) {
+  function bind({ opening, panel, notify, gm, participants, numberBadge, preview, roster, activeId }) {
     const { view, scene } = opening;
     const marks = new Map(), listeners = new Set(), pending = new Set();
     let stopped = false;
@@ -111,7 +111,7 @@
       const silent = !!row.effects?.silence_sphere;
       const veil = !!row.effects?.obfuscateActive;
       const id = row.token.id;
-      const key = JSON.stringify([flags, shroud, silent, veil, grid.size, grid.metersPerCell]);
+      const key = JSON.stringify([row.serial, row.token.color, flags, shroud, silent, veil, grid.size, grid.metersPerCell]);
       if (marks.get(id)?.key === key) return;
       marks.get(id)?.remove();
       const anchor = document.createElement("div");
@@ -135,6 +135,7 @@
       }
       if (silent) area("is-silent", global.AEEncounterPowers.getPowerById("power_quietus_silence_sphere").mapAction.radiusMeters * 2);
       if (shroud) area("is-dark", shroud);
+      if (row.serial) anchor.append(numberBadge(row.token, row.serial));
       panel.before(anchor);
       const unfollow = view.followToken(id, (x, y, radius, scale) => {
         anchor.hidden = !radius;
@@ -149,7 +150,7 @@
       const keep = new Set();
       for (const row of rows) {
         if (!row.token || row.isExtraAction) continue;
-        if (!states.some(([k]) => row.conditions?.[k]) && !row.effects?.night_shroud && !row.effects?.silence_sphere) continue;
+        if (!row.serial && !states.some(([k]) => row.conditions?.[k]) && !row.effects?.night_shroud && !row.effects?.silence_sphere) continue;
         keep.add(row.token.id);
         marker(row, view.store.getState().grid);
       }

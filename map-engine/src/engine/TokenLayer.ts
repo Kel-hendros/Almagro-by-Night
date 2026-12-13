@@ -364,6 +364,7 @@ export class TokenLayer {
       return;
     }
     const entity: TokenEntity = {
+      showRing: !(token.resource?.kind === 'archetype' && token.resource.summonType === 'tentacle'),
       kind: 'token', id: token.id, x: 0, y: 0, size: token.size, imagePath: token.imageUrl ?? '', ringColor: hexColor(token.color),
     };
     const art = this.artOf(token);
@@ -444,10 +445,12 @@ export class TokenLayer {
       if (!this.portraitLoads.has(url)) this.loadPortrait(url);
       if (isDecor(token)) return Texture.EMPTY;
     }
-    const key = `${token.color}|${initials(token.name)}`;
+    // El número del arquetipo tiene su propia insignia en la mesa.
+    const name = token.resource?.kind === 'archetype' ? token.name.replace(/\s+[1-9]\d{0,2}$/, '') : token.name;
+    const key = token.color + '|' + initials(name);
     let art = this.initialsArts.get(key);
     if (!art) {
-      art = initialsArt(token.name, token.color);
+      art = initialsArt(name, token.color);
       this.initialsArts.set(key, art);
     }
     return art;

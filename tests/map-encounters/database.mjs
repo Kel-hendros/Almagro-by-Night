@@ -180,7 +180,17 @@ await assert.rejects(trait("power_obtenebration_tentacles",13),{code:"22023"});
 await trait("power_obtenebration_tentacles",2);
 assert.equal((await active()).instances.length,5);
 assert.equal((await q("select count(*)::int n from map_tokens where image_url='images/map-powers/brazo-del-abismo.webp'"))[0].n,2);
+// Otro invocador no reutiliza los números, ni se renumera al retirar la primera tanda.
+const armNames = async () => (await q("select name from map_tokens where resource->>'summonType'='tentacle' order by name")).map(r=>r.name);
+await as(n);
+await trait("power_obtenebration_tentacles",1,10);
+assert.deepEqual(await armNames(),["Tentáculo 1","Tentáculo 2","Tentáculo 3"]);
+await as(p);
 await trait("power_obtenebration_tentacles",0);
+assert.deepEqual(await armNames(),["Tentáculo 3"]);
+await as(n);
+await trait("power_obtenebration_tentacles",0,10);
+await as(p);
 assert.equal((await active()).instances.length,3);
 await as(n);
 const magicTurn = await change("score",id(10),10);

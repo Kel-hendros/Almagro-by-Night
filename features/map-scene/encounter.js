@@ -68,6 +68,29 @@
     };
   }
 
+  function serialOf(token) {
+    if (!["archetype", "npc"].includes(token?.resource?.kind)) return "";
+    return token.name.match(/\s+([1-9]\d{0,2})$/)?.[1] || "";
+  }
+
+  function numberBadge(token, serial) {
+    const badge = document.createElement("span");
+    badge.className = "token-serial";
+    badge.setAttribute("aria-hidden", "true");
+    badge.textContent = serial;
+    const rgb = token.color;
+    if (Number.isInteger(rgb)) {
+      badge.style.setProperty("--token-color", "#" + rgb.toString(16).padStart(6, "0"));
+      const [r, g, b] = [16, 8, 0].map((shift) => {
+        const channel = ((rgb >> shift) & 255) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      badge.classList.toggle("on-light-token", r * .2126 + g * .7152 + b * .0722 > .179);
+    }
+    if (serial.length > 2) badge.classList.add("long-serial");
+    return badge;
+  }
+
   function bindTurns(opening, narrator, notify) {
     const panel = el("map-turns");
     const list = el("map-turns-list");
@@ -272,7 +295,8 @@
       const token = item.token;
       const body = element(token ? "button" : "div", "turn-person");
       const avatar = element("span", "turn-avatar");
-      const label = token?.name || item.name;
+      const label = item.serial ? token.name.slice(0, -item.serial.length).trimEnd() : token?.name || item.name;
+      if (token?.resource?.summonType === "tentacle") avatar.classList.add("turn-tentacle");
       avatar.dataset.initial = label.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
       if (Number.isInteger(token?.color)) {
         avatar.style.setProperty("--token-color", "#" + token.color.toString(16).padStart(6, "0"));
@@ -284,6 +308,7 @@
         img.src = token.imageUrl;
         avatar.append(img);
       }
+      if (item.serial) avatar.append(numberBadge(token, item.serial));
       if (item.concealed) {
         const badge = element("span", "turn-hidden");
         badge.setAttribute("role", "img");
@@ -357,7 +382,7 @@
     const eligible = (r) => !!r.profile && !r.profile.down;
     const pendingNpc = (r) => !r.isPC && !!r.profile && !r.profile.down && r.initiative == null;
 
-    const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants,
+    const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants, numberBadge,
       preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
     opening.tokenActions = magic.entries;
     function render() {
@@ -370,7 +395,7 @@
         const ref = participants.get(owner, preview);
         const concealed = item.visible === false || owner.visible === false || ref.token?.hidden;
         if (concealed && !gm()) continue;
-        rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, concealed: !!concealed });
+        rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, serial: serialOf(ref.token), concealed: !!concealed });
       }
       rows.sort((a, b) =>
         Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity));

@@ -18,6 +18,7 @@ declare
   enabled boolean := p_value > 0;
   step_size float8;
   summoned int := 0;
+  arm_number int := 0;
   v record;
   strength int;
   dex int;
@@ -130,8 +131,14 @@ begin
       order by dx*dx+dy*dy,dy,dx limit p_value::int
     loop
       summoned := summoned + 1;
+      -- Una numeración por escena, incluso con más de un invocador.
+      loop
+        arm_number := arm_number + 1;
+        exit when not exists (select from public.map_tokens m where m.scene_id=t.scene_id
+          and m.name='Tentáculo '||arm_number);
+      end loop;
       insert into public.map_tokens(scene_id,x,y,name,image_url,color,hidden,resource)
-      values(t.scene_id,v.px,v.py,'Tentáculo '||summoned,'images/map-powers/brazo-del-abismo.webp',t.color,t.hidden,
+      values(t.scene_id,v.px,v.py,'Tentáculo '||arm_number,'images/map-powers/brazo-del-abismo.webp',t.color,t.hidden,
         jsonb_build_object('kind','archetype','summonType','tentacle','summonedBy',actor->>'id',
           'health',4,'maxHealth',4,'stats',jsonb_build_object('Fuerza',strength,'Destreza',dex)));
     end loop;

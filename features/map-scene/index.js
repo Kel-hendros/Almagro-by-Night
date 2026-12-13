@@ -1288,7 +1288,8 @@
       },
       onTokensAdd: async (tokens) => {
         if (opening.scene?.role !== "narrator") return [];
-        return (await opening.scene.addTokens(tokens)).map((token) => token.id);
+        const copies = ns.numberCopies(tokens, opening.view.store.getState().tokens);
+        return (await opening.scene.addTokens(copies)).map((token) => token.id);
       },
       onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
       onLightingSettings: (settings) => ns.lightingSettings.show(settings),
