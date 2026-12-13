@@ -206,7 +206,7 @@ export class AuraOnMapMemo {
   get(placed: PlacedAura, map: AreaMap, stopsAtWalls = true): AreaOnMap {
     const { last } = this;
     if (last && last.shaped === placed.shaped && last.stops === stopsAtWalls && sameAreaMap(last.map, map)) return last.value;
-    const value = shapeOnMap(placed.shaped, map, stopsAtWalls);
+    const value = shapeOnMap(placed.shaped, { ...map, cells: false }, stopsAtWalls);
     this.last = { shaped: placed.shaped, map, stops: stopsAtWalls, value };
     return value;
   }

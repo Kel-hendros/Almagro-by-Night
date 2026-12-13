@@ -23,7 +23,7 @@ export class AuraPlaces {
   place(measure: KeptMeasure, look: MeasureLook): PlacedAura | null {
     if (!isAura(measure)) return null;
     const token = look.tokens()[measure.follows];
-    const placed = token ? placeAura(measure, token, { ...look.grid, snapToGrid: look.map.cells }, look.settings, this.placed.get(measure.id) ?? null) : null;
+    const placed = token ? placeAura(measure, token, { ...look.grid, snapToGrid: false }, look.settings, this.placed.get(measure.id) ?? null) : null;
     if (placed) this.placed.set(measure.id, placed);
     else this.placed.delete(measure.id);
     return placed;
@@ -44,9 +44,9 @@ export class AuraPlaces {
   }
 
   /** What the far handle of the aura `measure` is dragged by; null while it has no place. */
-  dragSetting(measure: KeptMeasure, { grid, map, settings }: MeasureLook): AuraDragSetting | null {
+  dragSetting(measure: KeptMeasure, { grid, settings }: MeasureLook): AuraDragSetting | null {
     const placed = this.placed.get(measure.id);
-    return placed ? { placed, grid: { ...grid, snapToGrid: map.cells }, unitDistance: settings.unitDistance } : null;
+    return placed ? { placed, grid: { ...grid, snapToGrid: false }, unitDistance: settings.unitDistance } : null;
   }
 
   /** Forgets the auras that are not among `ids`. */
