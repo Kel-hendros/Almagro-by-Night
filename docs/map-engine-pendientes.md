@@ -160,7 +160,7 @@ suprimir, deshacer y volver a abrir la escena.
 
 El panel flotante muestra la salud del personaje propio y de los participantes que controla el narrador. El puntero sobre una fila atenúa el mapa y destaca el token, y el clic en la identidad centra la cámara local sin cambiar el zoom. El aro y la flecha del turno comparten el color de la fila activa. Para Celeridad se sigue al personaje de origen. No se marca ni se centra un token fuera de la visión del jugador.
 
-La flecha abre acciones del narrador en vez de repetir la ficha. Permite ocultar o mostrar el token y tirar por un PNJ pendiente. El turno se avanza únicamente con «Siguiente turno» al pie del panel. Las tiradas de los PJ siguen saliendo de sus hojas. Los datos de ficha se consultan por separado. La vista de jugador y la previsualización ocultan a los participantes ocultos y sus acciones adicionales. El narrador puede corregir resultados, tirar por los PNJ pendientes, iniciar combate, pasar de turno y reiniciar la iniciativa. Los participantes con iniciativa y en condiciones de actuar siguen el mismo orden, visibles u ocultos. Ocultar o revelar conserva la tirada, el turno y la ronda. Si actúa alguien oculto, el jugador ve la ronda sin una fila activa. Las acciones de Celeridad caducan al cambiar la ronda. Reiniciar conserva los tokens y sus fichas.
+La flecha abre acciones del narrador en vez de repetir la ficha. Permite ocultar o mostrar el token y tirar por un PNJ pendiente. La flecha a la derecha de la ronda inicia el combate y avanza el turno incluso con la lista plegada. El dado permite tirar por los PNJ pendientes. Las tiradas de los PJ siguen saliendo de sus hojas. Los datos de ficha se consultan por separado. La vista de jugador y la previsualización ocultan a los participantes ocultos y sus acciones adicionales. El narrador puede corregir resultados, tirar por los PNJ pendientes, iniciar combate, pasar de turno y reiniciar la iniciativa. Los participantes con iniciativa y en condiciones de actuar siguen el mismo orden, visibles u ocultos. Ocultar o revelar conserva la tirada, el turno y la ronda. Si actúa alguien oculto, el jugador ve la ronda sin una fila activa. Las acciones de Celeridad caducan al cambiar la ronda. Reiniciar conserva los tokens y sus fichas.
 
 ### Movimiento en combate
 
@@ -176,9 +176,15 @@ En la fila de un PNJ, **Resistir** usa Resistencia a dificultad 6. Si tiene Fort
 
 El narrador puede **Aplicar daño** y **Curar** por tipo y cantidad, sin objetivo de ataque ni automatismos. El ajuste manual no gasta sangre. El PJ guarda los siete casilleros de su hoja, el PNJ de Mundo usa sus propiedades y cada copia de arquetipo conserva su propia salud. Para datos anteriores sin desglose, cada casillero perdido se cuenta como contundente. La revisión de salud evita que una hoja abierta sobrescriba un ajuste nuevo con el autoguardado.
 
-### Exploración acordada, pendiente de implementar
+### Exploración y combate
 
-Fuera de combate se juega en **rondas simultáneas**. No hay un orden de iniciativa. Cada personaje puede actuar en cualquier momento de la ronda y recorrer, sumando todos sus desplazamientos, hasta **el doble de su velocidad**. Al agotar ese recorrido termina su turno. También puede terminar antes o pasar sin moverse. Quien termina espera al resto. La siguiente vuelta sólo empieza cuando todos los participantes de la ronda hayan terminado o pasado. El estado debe compartirse entre la mesa y la hoja y sobrevivir a recargas. Queda por definir cómo se resuelve una desconexión o una incorporación a mitad de ronda.
+Al poner una escena en juego se explora por **rondas simultáneas**. El narrador cambia de modo desde la cabecera. En **Combate**, el movimiento espera a que se inicie la iniciativa con la flecha. Volver a **Exploración** pide confirmación, limpia los resultados de iniciativa y las acciones extra y abre la primera ronda simultánea. Se conservan posiciones, salud y efectos.
+
+En exploración hay **un check por PJ principal**, con todos sus seguidores debajo. Cada token tiene su propio recorrido. Si Selene agota sus metros, todavía puede mover a su ghoul. **Terminar turno**, incluso con el ghoul seleccionado, cierra todo el grupo. El cierre también es automático cuando todos sus integrantes agotan sus recorridos. Los PNJ independientes se mueven a criterio del narrador y no cuentan para avanzar la ronda.
+
+El área verde indica hasta dónde se mantiene la acción. En naranja se puede seguir moviendo, pero ese token ya no puede pedir abrir una puerta. Pedir la apertura no gasta la acción. Al llegar al límite se frena al jugador. El narrador puede reubicar tokens libremente. Celeridad permite pasar al recorrido extra del mismo personaje sin renovar el gasto de sangre. El cupo se renueva al comenzar la ronda simultánea siguiente.
+
+La última marca abre la ronda siguiente para todos. Si alguien se desconecta, el narrador puede marcar su turno y también reabrirlo mientras la ronda siga en curso. Los PJ visibles incorporados durante una ronda participan desde ese momento. Los metros y el cierre se guardan en el encuentro y se recuperan al recargar.
 
 ## Biblioteca de recursos
 

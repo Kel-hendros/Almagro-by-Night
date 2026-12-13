@@ -1270,19 +1270,24 @@
     const opening = { view: null, scene: null };
     opening.view = await engine.MapView.create({
       container: canvas,
-      canMove: (token) => !!opening.scene && opening.scene.canMove(token),
+      canMove: token => !!opening.scene && opening.scene.canMove(token) && (opening.exploration?.canMove(token) ?? true),
+      canAskDoor: token => !!opening.scene?.controlsToken(token) && (opening.exploration?.canAct(token.id) ?? true),
+      limitDrag: (id, point) => opening.exploration?.limit(id, point),
       controlsToken: (token) => !!opening.scene && opening.scene.controlsToken(token),
-      onDoorRequest: (doorId, tokenId) => opening.scene?.requestDoor(doorId, tokenId),
+      onDoorRequest: (doorId, tokenId) => {
+        if (opening.exploration?.canAct(tokenId) !== false) opening.scene?.requestDoor(doorId, tokenId);
+      },
       onTokenDrag: (id, x, y) => {
         opening.movement?.drag(id, x, y);
         opening.scene?.sendDrag(id, x, y);
       },
-      onPlayerPick: (id) => opening.movement?.pick(id),
+      onPlayerPick: id => { opening.exploration?.pick(id); opening.movement?.pick(id); },
       onTokenDragCancel: (id) => opening.movement?.cancel(id),
       turnRuler: (id) => opening.movement?.ruler(id),
       onLaser: (state) => opening.scene?.sendLaser(state),
       fogPictureUrl,
       onTokenDrop: (id, x, y) => {
+        if (opening.exploration?.drop(id, x, y)) return;
         if (!opening.movement?.drop(id, x, y)) opening.scene?.dropToken(id, x, y);
       },
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,

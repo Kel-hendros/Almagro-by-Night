@@ -21,7 +21,7 @@ try {
   const { toSegment } = await server.ssrLoadModule('/src/engine/wallSegments.ts');
   const { computeVisibility, pointInPolygon } = await server.ssrLoadModule('/src/atlas/vision/visibility.ts');
 
-  const { movementLimits, dragPosition, dropPosition, travelLeg } = await server.ssrLoadModule('/src/engine/tokenMovement.ts');
+  const { movementLimits, dragPosition, dropPosition, travelLeg, explorationLeg } = await server.ssrLoadModule('/src/engine/tokenMovement.ts');
   const { snapTokenCenter } = await server.ssrLoadModule('/src/atlas/grid/gridPlacement.ts');
   const { squareCellCentre } = await server.ssrLoadModule('/src/atlas/grid/squareLattice.ts');
   const grid = {
@@ -74,6 +74,15 @@ try {
   assert.equal(14 + step(210).meters, 30);
   assert.equal(step(50).meters, 0);
   assert.equal(second.length, 2);
+  const exploring = [start];
+  const far = explorationLeg(open, exploring, pointer, pointer, 0.1, 15);
+  assert.equal(far.meters,15);
+  assert.deepEqual(far.at, { x: 200, y: 150 });
+  assert.deepEqual(far.drop,far.at);
+  assert.equal(explorationLeg(open, exploring, start, start, 0.1, 15).meters, 0);
+  const near = explorationLeg(open, exploring, {x:198,y:150}, pointer, 0.1, 15);
+  assert.equal(near.at.x,198);
+  assert.equal(near.drop.x,200);
   const above = { x: 170, y: 112 };
   const snapped = dropPosition(open, above, 1, grid);
   const estimate = travelLeg(open, second, above, snapped, 0.02);

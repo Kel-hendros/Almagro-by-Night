@@ -568,6 +568,59 @@ load(w, "features/map-scene/shrouds.js");
 }
 load(w, "features/map-scene/token-magic.js");
 load(w, "features/map-scene/turn-movement.js");
+load(w, "features/map-scene/exploration.js");
+{
+  const originalRpc = w.supabase.rpc;
+  const calls = [];
+  const scene = { role: "narrator" };
+  const view = { selectedTokens: [], refreshPermissions: noop };
+  const actor = (id, leader, canRead = true) => ({
+    id, name: id, canRead, token: { id: "t-" + id }, profile: { combatRange: { max: 20, free: 10 } },
+    explore: { key: "r1", round: 1, step: 0, meters: 0, leader, done: false },
+  });
+  const hero = actor("Selene", "Selene"), follower = actor("Ghoul", "Selene"), peer = actor("Bruno", "Bruno", false);
+  const rows = [hero, follower, peer];
+  const snapshot = { exploreId: "r1", instances: rows };
+  const ex = w.ABNMapScene.exploration.bind({
+    opening: { view, scene }, panel: map.get("#map-turns"), gm: () => scene.role === "narrator",
+    preview: () => false, movement: { render: noop }, notify: noop, apply: noop,
+  });
+  w.supabase.rpc = async (name, args) => { calls.push([name, args]); return {}; };
+  ex.render(snapshot, rows);
+  assert(map.get(".explore-footer").hidden);
+  assert.equal(ex.check(follower), null);
+  scene.role = "player";
+  ex.render(snapshot, rows);
+  assert(ex.canMove(hero.token) && ex.canMove(follower.token));
+  assert(!ex.canMove(peer.token));
+  assert(ex.canAct(hero.token.id));
+  hero.explore.used = true;
+  assert(!ex.canAct(hero.token.id) && ex.canMove(hero.token));
+  hero.explore.exhausted = true;
+  assert(!ex.canMove(hero.token) && ex.canMove(follower.token));
+  ex.pick(follower.token.id);
+  map.get(".explore-footer .btn--primary").click();
+  await tick();
+  assert.equal(calls[0][0], "map_explore");
+  assert.equal(calls[0][1].p_op, "finish");
+  assert.equal(calls[0][1].p_token_id, hero.token.id);
+  hero.explore.done = true;
+  ex.render(snapshot, rows);
+  assert(!ex.canAct(follower.token.id) && !ex.canMove(follower.token));
+  assert(map.get(".explore-footer .btn--primary").disabled);
+  scene.role = "narrator";
+  assert(ex.canMove(follower.token));
+  ex.check(hero).click();
+  await tick();
+  assert.equal(calls[1][1].p_op, "reopen");
+  scene.role = "player";
+  ex.render({ combatReady: true }, []);
+  assert(!ex.canMove(hero.token));
+  assert(map.get(".explore-footer").hidden);
+  ex.stop();
+  w.supabase.rpc = originalRpc;
+  console.log("OK: exploración, selección del seguidor, puertas, cierre de grupo y reapertura del narrador");
+}
 {
   const { status } = w.ABNMapScene.turnMovement;
   const range = w.ABNSheetMovement.combatRange;
@@ -1017,7 +1070,7 @@ w.supabase.rpc = async (rpc, args) => {
 row("v").querySelector(".turn-toggle").click();
 assert.deepEqual(tokenActions("v").map(b => b.getAttribute("aria-label")), ["Ocultar"]);
 const nextTurnButton = map.get("#map-turns-controls #map-turns-next");
-assert.equal(nextTurnButton.textContent, "Siguiente turno");
+assert.equal(nextTurnButton.getAttribute("aria-label"), "Siguiente turno");
 nextTurnButton.click();
 await tick();
 assert.equal(advanced, "h");

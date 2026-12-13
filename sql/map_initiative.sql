@@ -160,7 +160,7 @@ begin
     follower := jsonb_set(follower,'{followsId}',to_jsonb(p_leader));
   end if;
   d := jsonb_set(d,array['instances',idx::text],follower);
-  update public.encounters set data=d where id=p_encounter_id;
+  update public.encounters set data=d where id=p_encounter_id returning data into d;
   return d;
 end;
 $$;
@@ -216,6 +216,10 @@ begin
     select e.data into encounter_data from public.map_scenes s
       join public.encounters e on e.id=s.encounter_id
       where s.id=t.scene_id and e.status='in_game' for share of e;
+    -- Un PJ o seguidor que explora guarda posición y metros en la misma operación.
+    if encounter_data ? 'exploreId' or
+       (encounter_data->>'combatReady'='true' and encounter_data->>'activeInstanceId' is null)
+    then raise insufficient_privilege; end if;
     if encounter_data->>'activeInstanceId' is not null and not exists (
       select from jsonb_array_elements(encounter_data->'instances') a
         join jsonb_array_elements(encounter_data->'instances') i
@@ -276,6 +280,13 @@ begin
     ) then raise invalid_parameter_value; end if;
     select jsonb_agg(case when i->>'id'=p_target then i || jsonb_build_object('initiative',p_value) else i end order by pos)
       into roster from jsonb_array_elements(roster) with ordinality a(i,pos);
+  elsif p_action='prepare' then
+    if playing is not true or d is distinct from p_previous or d->>'activeInstanceId' is not null then
+      raise serialization_failure;
+    end if;
+    select coalesce(jsonb_agg(i order by pos),'[]') into roster
+      from jsonb_array_elements(roster) with ordinality a(i,pos) where i->>'isExtraAction' is distinct from 'true';
+    d := d || jsonb_build_object('combatReady',true,'round',1);
   elsif p_action in ('advance','reset') then
     if d is distinct from p_previous then raise serialization_failure; end if;
     if p_action='reset' then
@@ -302,7 +313,7 @@ begin
     end if;
     -- También las acciones extra tienen su propio recorrido, independiente del cupo de sangre.
     if p_target is null then
-      d := d - 'moveTurnId';
+      d := d - 'moveTurnId' - 'combatReady';
     elsif d->>'activeInstanceId' is distinct from p_target or coalesce((d->>'round')::int,1)<>turn_round then
       d := d || jsonb_build_object('moveTurnId',gen_random_uuid());
     end if;
@@ -310,7 +321,9 @@ begin
   else raise invalid_parameter_value;
   end if;
   d := d || jsonb_build_object('instances',roster);
-  update public.encounters set data=d where id=p_encounter_id and data is distinct from d;
+  if exists (select from public.encounters where id=p_encounter_id and data is distinct from d) then
+    update public.encounters set data=d where id=p_encounter_id returning data into d;
+  end if;
   return d;
 end;
 $$;

@@ -100,7 +100,8 @@ export interface OpenScene {
   /** Avisar a los demás que el token `id` se arrastra por `x`, `y`. */
   sendDrag(id: string, x: number, y: number): void;
   /** Guardar que el token `id` quedó en `x`, `y`. */
-  dropToken(id: string, x: number, y: number, travel?: { p_turn: string; p_meters: number; p_notice: string | null }): Promise<unknown>;
+  dropToken(id: string, x: number, y: number, travel?: { p_turn: string; p_meters: number; p_notice: string | null } |
+    { p_turn: string; p_meters: number; p_step: number; p_spent: number }): Promise<unknown>;
   addToken(token: NewToken): Promise<MapToken>;
   /** Suma varios tokens de una vez (las copias de un pegado o un duplicado), en el orden dado. */
   addTokens(tokens: NewToken[]): Promise<MapToken[]>;
@@ -1118,7 +1119,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       drags.clear();
       const args = { p_token_id: id, p_x: x, p_y: y };
       const { data, error } = travel
-        ? await client.rpc('map_turn_travel', { ...args, ...travel, p_op: 'move' })
+        ? await client.rpc('p_step' in travel ? 'map_explore' : 'map_turn_travel', { ...args, ...travel, p_op: 'move' })
         : await client.rpc('move_map_token', args);
       if (!error) {
         saved.set(id, { x, y });

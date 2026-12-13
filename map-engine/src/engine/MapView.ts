@@ -24,7 +24,7 @@ import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
 import { MeasurePanelHost } from './MeasurePanel';
 import { LightingSettingsHost, type LightingSettings } from './LightingSettings';
-import { dropPosition, movementLimits, travelLeg } from './tokenMovement';
+import { dropPosition, explorationLeg, movementLimits, travelLeg } from './tokenMovement';
 import type { Point } from '../atlas/online/movement/wallCollision';
 import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
@@ -67,6 +67,8 @@ export interface MapViewOptions {
   /** El campo visual, los pedidos de puerta y el menú no cambian con el turno. */
   controlsToken?(token: MapToken): boolean;
   onDoorRequest?(doorId: string, tokenId: string): void;
+  limitDrag?(id: string, point: Point): { at: Point; drop: Point } | undefined;
+  canAskDoor?(token: MapToken): boolean;
   onTokenDrag?(id: string, x: number, y: number): void;
   onPlayerPick?(id: string | undefined): void;
   onTokenDragCancel?(id: string): void;
@@ -231,6 +233,7 @@ export class MapView {
       canMove: (token) => isDecor(token)
         ? (options.canEdit?.() ?? true) && !options.playerView?.() && !token.resource.locked
         : (options.canMove?.(token) ?? true),
+      limitDrag: (id, point) => options.limitDrag?.(id, point),
       onDrag: (id, x, y) => {
         lighting.hold(id, { x, y });
         measuring.current?.hold(id, { x, y });
@@ -360,6 +363,7 @@ export class MapView {
     const tools = new SceneTools({
       tokenActions: (id) => options.tokenActions?.(id) ?? [],
       canMove: controlsToken,
+      canAskDoor: options.canAskDoor ?? controlsToken,
       askDoor: (doorId, tokenId) => options.onDoorRequest?.(doorId, tokenId),
       mapImage: () => map.imageSize ? map : null,
       app,
@@ -957,11 +961,12 @@ export class MapView {
   }
 
   /** Durante el arrastre medir hasta la misma casilla que se confirmaría al soltar. */
-  travelLeg(path: Point[], point: Point, previewSize?: number) {
+  travelLeg(path: Point[], point: Point, previewSize?: number, remaining?: number) {
     const state = this.store.getState();
     const { size, metersPerCell } = state.grid;
     const limits = movementLimits(this.canEdit(), blockingWalls(state), this.map.worldRect);
     const end = previewSize === undefined ? point : dropPosition(limits, point, previewSize, this.grid);
+    if (remaining !== undefined) return explorationLeg(limits, path, point, end, metersPerCell / size, remaining);
     return travelLeg(limits, path, point, end, metersPerCell / size);
   }
 

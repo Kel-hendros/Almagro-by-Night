@@ -56,6 +56,24 @@ export function travelLeg(limits: PlayerLimits | null, path: Point[], point: Poi
   return { origin, before, meters: before + Math.hypot(end.x - origin.x, end.y - origin.y) * scale };
 }
 
+/** La visión, la posición remota y el guardado usan el mismo tope. Si el centro
+ * de la siguiente casilla queda afuera, terminar exactamente en el límite. */
+export function explorationLeg(limits: PlayerLimits | null, path: Point[], point: Point,
+  end: Point, scale: number, remaining: number) {
+  const raw = travelLeg(limits, path, point, point, scale);
+  const clamp = (to: Point, leg: typeof raw) => {
+    if (leg.meters <= remaining) return to;
+    const { origin, before } = leg;
+    const factor = Math.max(0, remaining - before) / (leg.meters - before || 1);
+    return { x: origin.x + (to.x - origin.x) * factor, y: origin.y + (to.y - origin.y) * factor };
+  };
+  const at = clamp(point, raw);
+  path[path.length - 1] = at;
+  const leg = at !== point ? raw : travelLeg(limits, path, point, end, scale);
+  const drop = at !== point ? at : clamp(end, leg);
+  return { ...leg, meters: Math.min(remaining, leg.meters), at, drop };
+}
+
 // Como dropPlace de Atlas, probar también centros vecinos si una pared corta la casilla.
 const DIRECTIONS = 12;
 

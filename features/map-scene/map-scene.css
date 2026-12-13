@@ -1062,10 +1062,10 @@ button.map-scene__menu-row:disabled {
     height: 16px;
     color: var(--color-text-secondary);
 }
-#map-turns summary .lucide:last-child {
+#map-turns summary > .lucide:last-child {
     width: 14px;
 }
-#map-turns[open] summary .lucide:last-child {
+#map-turns[open] summary > .lucide:last-child {
     transform: rotate(180deg);
 }
 #map-turns-round {
@@ -1324,13 +1324,47 @@ button.turn-person:hover {
 #map-scene-align:not(.hidden) ~ .map-scene__canvas :is(.turn-marker, .turn-spotlight) {
     display: none;
 }
-#map-turns-controls {
-    padding: 10px;
-    border-top: 1px solid var(--color-border-subtle);
-    gap: 6px;
-    flex-wrap: wrap;
+#map-turns-controls:not([hidden]) { gap: 4px; }
+#map-turns-select {
+    appearance: auto;
+    border: 0;
+    font: inherit;
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    cursor: pointer;
+    max-width: 125px;
+    min-width: 0;
 }
-#map-turns-controls .btn { flex: 1; white-space: nowrap; padding-inline: 8px; }
+#map-turns-select:hover { color: var(--color-accent); }
+#map-turns-next { color: var(--color-accent); }
+#map-turns .explore-check { flex: 0 0 32px; }
+#map-turns .explore-check svg { width: 18px; height: 18px; }
+#map-turns .explore-check[aria-pressed="true"] { color: var(--color-success); opacity: 1; }
+#map-turns .explore-npc { background: none; }
+.explore-footer:not([hidden]) {
+    position: absolute;
+    z-index: 4;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: max-content;
+    max-width: calc(100% - 16px);
+    box-sizing: border-box;
+    padding: 6px 7px 6px 14px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 13px;
+    box-shadow: 0 4px 16px #0005;
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    font: 600 14px/1.2 var(--app-font-body);
+}
+.explore-footer span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.explore-footer button { flex: none; }
+.explore-footer button[hidden], .travel-undo[hidden], #map-turns-controls[hidden] { display: none; }
+.travel-bar.exploring { padding-right: 14px; }
 #map-turns[open] summary { border-bottom: 1px solid var(--color-border-subtle); margin-bottom: 5px; }
 #map-turns-round { font-weight: 400; }
 #map-turns-controls [hidden] { display: none; }

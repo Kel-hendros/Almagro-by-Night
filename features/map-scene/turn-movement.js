@@ -49,7 +49,7 @@
       if (current === c && result && result.revision >= c.saved.revision) c.saved = result;
     }
     async function refresh(c) {
-      if (!c || !c.visible) return;
+      if (!c || !c.visible || c.exploring) return;
       const { data, error } = await rpc(c, "read");
       if (current !== c || error) return;
       accept(c, data);
@@ -66,12 +66,14 @@
       const leg = moving && !c.forced ? drag.leg : null;
       const distance = spent(c) + (leg?.meters ?? 0);
       const level = show ? status(distance, c.range) : c.saved.notice;
-      badge.hidden = !onScreen || !level || level === "free";
+      badge.hidden = c.exploring || !onScreen || !level || level === "free";
       if (!badge.hidden) {
         badge.dataset.level = level;
         badge.textContent = labels[level];
       }
-      bar.hidden = !show || !(distance > 0 || moving && !c.forced);
+      bar.classList.toggle("exploring", !!c.exploring && !gm());
+      undo.hidden = !!c.exploring;
+      bar.hidden = !show || c.closed || !(distance > 0 || moving && !c.forced || c.exploring && isSelected(c.id));
       if (!bar.hidden) {
         const max = c.range.max;
         bar.dataset.level = level;
@@ -84,7 +86,7 @@
 
       const token = tokenOf(c.id);
       const used = spent(c) + (leg?.before ?? 0);
-      area.hidden = !show || !token || !(moving || isSelected(c.id)) || used >= c.range.max;
+      area.hidden = !show || c.closed || !token || !(moving || isSelected(c.id)) || used >= c.range.max;
       if (area.hidden) return;
       const center = leg?.origin ?? (moving ? drag.path[0] : token);
       position.x = center.x;
@@ -98,16 +100,17 @@
       inner.dataset.distance = meters(free);
     }
 
-    function render(data, row, actor) {
+    function render(data, row, actor, bounds) {
       const id = row?.token?.id;
-      const turn = scene.scene.status === "in_game" && (data?.moveTurnId || data?.activeInstanceId);
+      const trip = row?.explore;
+      const turn = scene.scene.status === "in_game" && (trip?.key || data?.moveTurnId || data?.activeInstanceId);
       const pc = !!actor?.isPC;
       const own = !preview() && row?.canRead && (pc || actor?.isSummon);
       const detail = !!(gm() || own);
       // El jugador puede mover un PNJ delegado. Solo el Narrador lee su recorrido.
       const visible = pc || detail;
       const track = id && turn && (visible || row.canRead) && (gm() || !row.concealed);
-      const key = track ? JSON.stringify([turn, id, visible, detail, gm()]) : null;
+      const key = track ? JSON.stringify([turn, id, visible, detail, gm(), trip?.step]) : null;
       if ((current?.key ?? null) !== key) {
         stopArea?.();
         stopArea = null;
@@ -115,7 +118,7 @@
         current = null;
         if (track) {
           const c = current = {
-            key, turn, id, visible, detail, forced: gm() && pc,
+            key, turn, id, visible, detail, exploring: !!trip, forced: gm() && (pc || !!trip),
             saved: { meters: 0, revision: 0 }, pending: 0, busy: 0, queue: Promise.resolve(),
           };
           if (detail) stopArea = view.followArea(position, (x, y, diameter) => {
@@ -128,25 +131,31 @@
       }
       if (current) {
         current.name = actor.name;
-        current.range = detail ? row.profile?.combatRange : null;
+        current.range = trip ? bounds : detail ? row.profile?.combatRange : null;
+        if (trip) {
+          current.saved = trip;
+          current.closed = data.instances.find(i => i.id === trip.leader)?.explore?.done || trip.exhausted;
+        }
       }
       paint();
     }
 
-    function move(id, x, y) {
+    function move(id, x, y, limit = false) {
       const c = current;
-      if (!c || c.id !== id) return;
+      if (!c || c.id !== id || (c.exploring && !limit)) return;
       if (!drag) {
         const token = tokenOf(id);
         drag = { action: c, size: token.size, path: [{ x: token.x, y: token.y }] };
       }
-      drag.leg = view.travelLeg(drag.path, { x, y }, drag.size);
+      drag.leg = view.travelLeg(drag.path, { x, y }, drag.size,
+        limit ? Math.max(0, c.range.max - spent(c)) : undefined);
       paint();
+      return drag.leg;
     }
 
     function drop(id, x, y) {
       const c = current;
-      if (c?.id !== id || drag?.action !== c) return false;
+      if (c?.id !== id || c.exploring || drag?.action !== c) return false;
       const distance = c.forced ? 0 : view.travelLeg(drag.path, { x, y }).meters;
       drag = null;
       c.pending += distance;
@@ -195,6 +204,14 @@
 
     return {
       render, drag: move, drop, selection: paint,
+      limit: (id, point) => move(id, point.x, point.y, true),
+      release(id) {
+        if (!drag || drag.action.id !== id) return null;
+        const distance = drag.leg.meters;
+        drag = null;
+        paint();
+        return distance;
+      },
       place(x, y, radius) {
         onScreen = !!radius;
         badge.style.left = x + "px";

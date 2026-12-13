@@ -108,17 +108,20 @@
     <div id="map-scene-canvas" class="map-scene__canvas">
         <details id="map-turns" hidden>
             <summary>
-                <i data-lucide="list-ordered"></i>Iniciativa
+                <span id="map-turns-mode"></span>
+                <select id="map-turns-select" aria-label="Modo de juego" hidden>
+                    <option value="explore">Exploración</option>
+                    <option value="combat">Combate</option>
+                </select>
                 <span id="map-turns-round"></span>
+                <span id="map-turns-controls" hidden>
+                    <button type="button" class="btn-icon" id="map-turns-npcs" aria-label="Tirar iniciativa de PNJ"><i data-lucide="dices"></i></button>
+                    <button type="button" class="btn-icon" id="map-turns-next" aria-label="Siguiente turno"><i data-lucide="arrow-right"></i></button>
+                </span>
                 <i data-lucide="chevron-down"></i>
             </summary>
             <p id="map-turns-empty">Cargando iniciativa…</p>
             <ol id="map-turns-list" aria-live="polite"></ol>
-            <div id="map-turns-controls" hidden>
-                <button type="button" class="btn btn--secondary btn--sm" id="map-turns-npcs">Tirar PNJ</button>
-                <button type="button" class="btn btn--primary btn--sm" id="map-turns-next">Iniciar combate</button>
-                <button type="button" class="btn-icon" id="map-turns-reset" title="Reiniciar iniciativa" aria-label="Reiniciar iniciativa"><i data-lucide="rotate-ccw"></i></button>
-            </div>
         </details>
         <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
              la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
@@ -213,6 +216,7 @@
 <script src="features/map-scene/shrouds.js"></script>
 <script src="features/map-scene/token-magic.js"></script>
 <script src="features/map-scene/turn-movement.js"></script>
+<script src="features/map-scene/exploration.js"></script>
 <script src="features/map-scene/encounter.js"></script>
 <script src="features/map-scene/index.js"></script>
 <script>
