@@ -1802,10 +1802,41 @@ button.turn-person:hover {
     border: 2px dashed var(--color-accent);
     background: color-mix(in srgb, var(--color-accent) 9%, transparent);
 }
-.map-traits__area.is-dark {
-    border: 2px solid var(--color-border-subtle);
-    background: radial-gradient(circle, rgb(0 0 0 / 18%), rgb(0 0 0 / 80%));
+/* El borde muestra el alcance al invocador incluso cuando puede ver a través del Manto. */
+.map-shroud {
+    position: absolute;
+    left: 0;
+    top: 0;
+    aspect-ratio: 1;
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 2;
+    border-radius: 50%;
+    border: 2px dashed var(--color-accent);
+    box-shadow: 0 0 0 1px #0009, inset 0 0 0 1px #0009;
 }
+.map-shroud .map-shroud__grip {
+    position: absolute;
+    /* La luna queda fuera del centro para poder agarrar un token debajo. */
+    left: calc(50% + min(35.35%, 52px));
+    top: calc(50% + min(35.35%, 52px));
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+    border: 1px solid var(--color-accent);
+    border-radius: 50%;
+    background: var(--color-bg-surface);
+    color: var(--color-accent);
+    box-shadow: 0 2px 6px #0008;
+}
+.map-shroud .map-shroud__grip[aria-disabled="true"] {
+    cursor: not-allowed;
+    color: var(--color-text-secondary);
+    border-color: var(--color-border-strong);
+}
+.map-shroud .map-shroud__grip.is-dragging { cursor: grabbing; }
+.map-shroud .map-shroud__grip svg { width: 16px; height: 16px; }
 
 /* La misma identificación en el mapa y en la fila de iniciativa. */
 .turn-avatar.turn-tentacle,

@@ -18,7 +18,7 @@ import { TokenClipboard } from './TokenClipboard';
 import { TokenDialogHost, type TokenDialog } from './TokenDialog';
 import { BADGE_SHARE } from '../atlas/pixi/lighting/DoorIcons';
 import { TokenLayer } from './TokenLayer';
-import { Lighting } from './Lighting';
+import { Lighting, type ShroudLight } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
 import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
@@ -917,6 +917,37 @@ export class MapView {
       lastY = y;
       lastRadius = r;
       place(x, y, r, this.viewport.scale.x, lift);
+    };
+    update();
+    this.app.ticker.add(update);
+    return () => { this.app.ticker.remove(update); };
+  }
+
+  setShrouds(lights: readonly ShroudLight[]): void {
+    this.lighting.setShrouds(lights);
+  }
+
+  /** Centro de una fuente libre en coordenadas del mapa, limitado a la imagen. */
+  lightPosition(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.app.canvas.getBoundingClientRect();
+    const point = this.viewport.toWorld((clientX - rect.left) * this.app.screen.width / rect.width,
+      (clientY - rect.top) * this.app.screen.height / rect.height);
+    const bounds = this.map.worldRect;
+    return { x: Math.max(0, Math.min(point.x, bounds?.width ?? Infinity)),
+      y: Math.max(0, Math.min(point.y, bounds?.height ?? Infinity)) };
+  }
+
+  followLight(light: ShroudLight, place: (x: number, y: number, diameter: number) => void): () => void {
+    let lastX = NaN, lastY = NaN, lastSize = NaN;
+    const update = () => {
+      const { x, y } = this.viewport.toScreen(light.x, light.y);
+      const grid = this.store.getState().grid;
+      const size = light.diameter * grid.size / grid.metersPerCell * this.viewport.scale.x;
+      if (lastX === x && lastY === y && lastSize === size) return;
+      lastX = x;
+      lastY = y;
+      lastSize = size;
+      place(x, y, size);
     };
     update();
     this.app.ticker.add(update);

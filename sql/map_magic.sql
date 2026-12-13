@@ -101,6 +101,7 @@ declare
   minimum int := 1;
   enabled boolean := p_value > 0;
   step_size float8;
+  center_point jsonb;
   summoned int := 0;
   arm_number int := 0;
   v record;
@@ -164,6 +165,20 @@ begin
       minimum := 2;
       if enabled and p_value < 0.5 then raise invalid_parameter_value; end if;
       effects := jsonb_set(effects,'{night_shroud}',to_jsonb(p_value));
+      if not enabled then
+        effects := effects - 'shroud_light';
+      elsif not (effects ? 'shroud_light') then
+        -- Nace en la casilla libre más cercana. El origen no sigue al token.
+        select jsonb_build_object('x',t.x+dx*step_size,'y',t.y+dy*step_size) into center_point
+          from generate_series(-3,3) dx, generate_series(-3,3) dy
+          where t.x+dx*step_size>=step_size/2 and t.y+dy*step_size>=step_size/2
+            and not exists (select from public.map_tokens m where m.scene_id=t.scene_id
+              and abs(m.x-t.x-dx*step_size)<step_size*greatest(m.size,1)-0.01
+              and abs(m.y-t.y-dy*step_size)<step_size*greatest(m.size,1)-0.01)
+          order by dx*dx+dy*dy,dy,dx limit 1;
+        effects := effects || jsonb_build_object('shroud_light',jsonb_build_object('id',gen_random_uuid())
+          || coalesce(center_point,jsonb_build_object('x',t.x,'y',t.y)));
+      end if;
     when 'power_obtenebration_tentacles' then
       needed := 27;
       minimum := 3;
@@ -230,6 +245,64 @@ revoke all on function map_combat.change_map_trait(uuid,uuid,text,numeric),
   public.change_map_trait(uuid,uuid,text,numeric) from public,anon;
 grant execute on function map_combat.change_map_trait(uuid,uuid,text,numeric),
   public.change_map_trait(uuid,uuid,text,numeric) to authenticated;
+-- Los Mantos ya activos conservan su diámetro y el último centro sobre el mapa.
+with converted as (
+  select e.id, jsonb_agg(case when t.id is not null and not (i->'effects' ? 'shroud_light')
+      and jsonb_typeof(i#>'{effects,night_shroud}')='number' and i#>'{effects,night_shroud}'>'0'::jsonb
+    then jsonb_set(i,'{effects,shroud_light}',jsonb_build_object('id',gen_random_uuid(),'x',t.x,'y',t.y))
+    else i end order by pos) as roster
+  from public.encounters e join public.map_scenes s on s.encounter_id=e.id
+    cross join lateral jsonb_array_elements(e.data->'instances') with ordinality a(i,pos)
+    left join public.map_tokens t on t.scene_id=s.id and i->>'mapTokenId'=t.id::text
+  group by e.id
+)
+update public.encounters e set data=jsonb_set(e.data,'{instances}',c.roster) from converted c
+  where e.id=c.id and c.roster is distinct from e.data->'instances';
+
+-- El Manto es una fuente de oscuridad de la partida. Moverla no requiere
+-- permisos sobre las luces del escenario ni crea un participante en la ronda.
+create or replace function map_combat.move_map_shroud(
+  p_encounter_id uuid, p_light_id uuid, p_x double precision, p_y double precision
+) returns void language plpgsql security definer set search_path = '' as $$
+declare
+  d jsonb;
+  scene uuid;
+  actor jsonb;
+  idx int;
+  role_name text;
+begin
+  if auth.uid() is null then raise insufficient_privilege; end if;
+  if p_x is null or p_y is null or p_x not between 0 and 1e7 or p_y not between 0 and 1e7
+    then raise invalid_parameter_value; end if;
+  select e.data,s.id into d,scene from public.encounters e join public.map_scenes s on s.encounter_id=e.id
+    where e.id=p_encounter_id for update of e;
+  role_name := public.map_scene_role(scene);
+  if role_name is null then raise insufficient_privilege; end if;
+  select i,ord-1 into actor,idx from jsonb_array_elements(d->'instances') with ordinality a(i,ord)
+    where i#>>'{effects,shroud_light,id}'=p_light_id::text and i->>'isExtraAction' is distinct from 'true';
+  if actor is null then raise insufficient_privilege; end if;
+  if role_name <> 'narrator' then
+    if not map_combat.controls_actor(d->'instances',actor->>'id') or not exists (
+      select from public.map_tokens where scene_id=scene and id::text=actor->>'mapTokenId' and not hidden
+    ) then raise insufficient_privilege; end if;
+    if d->>'activeInstanceId' is not null and not exists (
+      select from jsonb_array_elements(d->'instances') i where i->>'id'=d->>'activeInstanceId'
+        and coalesce(i->>'extraActionSourceInstanceId',i->>'id')=actor->>'id'
+    ) then raise insufficient_privilege; end if;
+  end if;
+  update public.encounters set data=jsonb_set(d,array['instances',idx::text,'effects','shroud_light'],
+    jsonb_build_object('id',p_light_id,'x',p_x,'y',p_y)) where id=p_encounter_id;
+end;
+$$;
+create or replace function public.move_map_shroud(
+  p_encounter_id uuid, p_light_id uuid, p_x double precision, p_y double precision
+) returns void language sql security invoker set search_path = '' as $$
+  select map_combat.move_map_shroud(p_encounter_id,p_light_id,p_x,p_y);
+$$;
+revoke all on function map_combat.move_map_shroud(uuid,uuid,double precision,double precision),
+  public.move_map_shroud(uuid,uuid,double precision,double precision) from public,anon;
+grant execute on function map_combat.move_map_shroud(uuid,uuid,double precision,double precision),
+  public.move_map_shroud(uuid,uuid,double precision,double precision) to authenticated;
 -- Conservar retratos personalizados. Solo sustituir el icono original de la invocación.
 update public.map_tokens set image_url='images/map-powers/brazo-del-abismo.webp'
   where resource->>'summonType'='tentacle'

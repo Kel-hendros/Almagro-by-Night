@@ -14,6 +14,7 @@
 
   function bind({ opening, panel, notify, gm, participants, numberBadge, preview, roster, activeId }) {
     const { view, scene } = opening;
+    const shrouds = ns.bindShrouds({ opening, panel, notify, gm, preview, roster, activeId });
     const marks = new Map(), listeners = new Set(), pending = new Set();
     let stopped = false;
     const tokens = () => view.store.getState().tokens;
@@ -67,7 +68,7 @@
         const item = participant(id);
         if (!item) return [];
         const active = roster().find((r) => r.id === activeId());
-        const wait = !gm() && active && active.id !== item.id && active.extraActionSourceInstanceId !== item.id;
+        const wait = !gm() && activeId() && (active?.extraActionSourceInstanceId || activeId()) !== item.id;
         const effects = item.effects || {};
         const rows = [];
         const known = new Set(item.profile?.availablePowers || item.delegatedPowers || []);
@@ -113,11 +114,10 @@
 
     function marker(row, grid) {
       const flags = states.filter(([key]) => row.conditions?.[key]);
-      const shroud = Number(row.effects?.night_shroud) || 0;
       const silent = !!row.effects?.silence_sphere;
       const veil = !!row.effects?.obfuscateActive;
       const id = row.token.id;
-      const key = JSON.stringify([row.serial, row.token.color, flags, shroud, silent, veil, grid.size, grid.metersPerCell]);
+      const key = JSON.stringify([row.serial, row.token.color, flags, silent, veil, grid.size, grid.metersPerCell]);
       if (marks.get(id)?.key === key) return;
       marks.get(id)?.remove();
       const anchor = document.createElement("div");
@@ -140,14 +140,13 @@
         anchor.append(ring);
       }
       if (silent) area("is-silent", global.AEEncounterPowers.getPowerById("power_quietus_silence_sphere").mapAction.radiusMeters * 2);
-      if (shroud) area("is-dark", shroud);
       if (row.serial) anchor.append(numberBadge(row.token, row.serial));
       panel.before(anchor);
       const unfollow = view.followToken(id, (x, y, radius, scale, lift = 0) => {
         anchor.hidden = !radius;
         if (!radius) return;
         anchor.style.transform = "translate(" + x + "px," + y + "px)";
-        if (silent || shroud) anchor.style.setProperty("--flight-lift", lift + "px");
+        if (silent) anchor.style.setProperty("--flight-lift", lift + "px");
         anchor.style.setProperty("--scale", String(scale));
         anchor.style.setProperty("--radius", radius + "px");
       });
@@ -158,16 +157,18 @@
       for (const row of rows) {
         if (!row.token || row.isExtraAction) continue;
         if (row.conditions?.flying) flying.add(row.token.id);
-        if (!row.serial && !states.some(([k]) => row.conditions?.[k]) && !row.effects?.night_shroud && !row.effects?.silence_sphere) continue;
+        if (!row.serial && !states.some(([k]) => row.conditions?.[k]) && !row.effects?.silence_sphere) continue;
         keep.add(row.token.id);
         marker(row, view.store.getState().grid);
       }
+      shrouds.render();
       view.setFlyingTokens?.(flying);
       for (const [id, mark] of marks) if (!keep.has(id)) { mark.remove(); marks.delete(id); }
       refresh();
     }
     return { entries, render, stop() {
       stopped = true;
+      shrouds.stop();
       view.setFlyingTokens?.(new Set());
       listeners.clear();
       for (const mark of marks.values()) mark.remove();

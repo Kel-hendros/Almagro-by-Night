@@ -361,6 +361,50 @@ for (const id of ["2","10","ghoul","other","extra","pc"]) {
   assert.equal(group.activeInstanceId,id);
 }
 assert.equal(group.round,4);
+load(w, "features/map-scene/shrouds.js");
+{
+  const spell = id => ({ night_shroud: 3, shroud_light: { id, x: 120, y: 180 } });
+  const caster = { ...own, name: "Selene", mapTokenId: "hero", effects: spell("mine") };
+  const other = { id: "npc", name: "Otro", mapTokenId: "npc", effects: spell("other") };
+  const tokens = { hero: { id: "hero", x: 12, y: 89 }, npc: { id: "npc" } };
+  let lights, active = caster.id;
+  const view = { store: { getState: () => ({ tokens }) },
+    setShrouds: shown => { lights = shown; }, followLight: () => noop,
+    lightPosition: (x, y) => ({ x, y }) };
+  const scene = { role: "player", controlsToken: t => t.id === "hero" };
+  const shrouds = w.ABNMapScene.bindShrouds({
+    opening: { view, scene, encounterId: "e" }, panel: map.get("#map-turns"), notify: noop,
+    gm: () => false, preview: () => false, roster: () => [caster, other, extra, ghoul], activeId: () => active,
+  });
+  shrouds.render();
+  const grip = map.get(".map-shroud__grip");
+  assert.equal(w.document.querySelectorAll(".map-shroud__grip").length, 1);
+  assert.equal(lights.length, 2);
+  assert(lights[0].exempt && !lights[1].exempt);
+  assert.equal(grip.getAttribute("aria-disabled"), "false");
+  grip.hasPointerCapture = () => false;
+  grip.setPointerCapture = noop;
+  const start = { button: 0, pointerId: 10, preventDefault: noop, clientX: 0, clientY: 0 };
+  grip.onpointerdown(start);
+  grip.onpointermove({ ...start, clientX: 80, clientY: 180 });
+  assert.equal(lights[0].x, 80);
+  active = ghoul.id;
+  shrouds.render();
+  assert.equal(grip.getAttribute("aria-disabled"), "true");
+  assert.equal(lights[0].x, 120);
+  active = extra.id;
+  tokens.hero.x += 500;
+  shrouds.render();
+  assert.equal(grip.getAttribute("aria-disabled"), "false");
+  assert.equal(lights[0].x, 120);
+  caster.effects = {};
+  shrouds.render();
+  assert.equal(lights.length, 1);
+  assert(!map.get(".map-shroud"));
+  shrouds.stop();
+  assert.equal(lights.length, 0);
+  console.log("OK: Mantos superpuestos, movimiento independiente, Celeridad y cambio de turno durante el arrastre");
+}
 load(w, "features/map-scene/token-magic.js");
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
@@ -429,6 +473,7 @@ const opening = {
   encounterId: "e",
   view: {
     store: roster,
+    setShrouds: noop,
     setFlyingTokens(ids) { flyingTokens = [...ids]; },
     selectedTokens: [],
     onSelectionChange(fn) {
