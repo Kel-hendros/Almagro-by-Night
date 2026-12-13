@@ -229,10 +229,14 @@
       controls.inert = true;
       list.inert = true;
       try {
-        const result = await global.supabase.rpc("change_map_initiative", {
-          p_encounter_id: opening.encounterId, p_action: action, p_target: target, p_value: value,
-          p_previous: action === "score" ? null : before,
-        });
+        const result = action === "follow"
+          ? await global.supabase.rpc("set_map_follower", {
+            p_encounter_id: opening.encounterId, p_target: target, p_leader: value,
+          })
+          : await global.supabase.rpc("change_map_initiative", {
+            p_encounter_id: opening.encounterId, p_action: action, p_target: target, p_value: value,
+            p_previous: action === "score" ? null : before,
+          });
         if (result.error) throw result.error;
         if (!disposed && data === before) data = result.data;
         return true;
@@ -248,7 +252,47 @@
       }
     }
 
+    function followerMenu(tokenId) {
+      if (!gm()) return null;
+      const token = opening.view.store.getState().tokens[tokenId];
+      const member = rows.find(r => !r.isExtraAction && (r.token?.id === tokenId ||
+        (token?.characterSheetId && r.characterSheetId === token.characterSheetId)));
+      if (!member || member.isSummon || !member.mapTokenId) return null;
+      const byId = new Map(rows.map(r => [r.id, r]));
+      const candidates = rows.filter(r => {
+        if (!r.mapTokenId || r.isExtraAction || r.isSummon) return false;
+        // No ofrecerse a uno mismo ni a los propios seguidores.
+        for (let ancestor = r; ancestor; ancestor = byId.get(ancestor.followsId)) {
+          if (ancestor.id === member.id) return false;
+        }
+        return true;
+      });
+      if (!candidates.length && !member.followsId) return null;
+      const option = leader => ({
+        type: "item", label: leader?.name || "Iniciativa propia",
+        icon: leader ? leader.concealed ? "eye-off" : "user" : "list-ordered",
+        checked: (member.followsId ?? null) === (leader?.id ?? null),
+        onClick: () => save("follow", member.id, leader?.id ?? null),
+      });
+      return { type: "submenu", label: "Seguir en iniciativa", icon: "corner-down-right",
+        children: [option(null), ...candidates.map(option)] };
+    }
+
     function score(item) {
+      if (item.followsId && !item.isExtraAction) {
+        const link = element("span", "turn-branch");
+        const leader = rows.find(r => r.id === item.followsId);
+        const hint = leader ? "Sigue a " + leader.name : "Seguidor";
+        link.title = hint;
+        link.setAttribute("role", "img");
+        link.setAttribute("aria-label", hint);
+        if (!leader) {
+          // No conectar visualmente al seguidor con otro PJ cuando el líder está oculto.
+          link.classList.add("turn-branch-loose");
+          link.append(ns.atlasControls.icon("corner-down-right"));
+        }
+        return link;
+      }
       const editable = gm() && !item.isExtraAction;
       const field = element(editable ? "input" : "span", "turn-score");
       const value = item.isExtraAction ? "⚡" : item.initiative;
@@ -289,6 +333,7 @@
     function entry(item) {
       const li = element("li", "turn-entry");
       li.dataset.id = item.id;
+      if (item.branchContinues) li.classList.add("turn-branch-continues");
       if (item.concealed) li.classList.add("turn-concealed");
       if (item.id === data.activeInstanceId) li.setAttribute("aria-current", "step");
       const line = element("div", "turn-line");
@@ -380,16 +425,21 @@
     }
 
     const eligible = (r) => !!r.profile && !r.profile.down;
-    const pendingNpc = (r) => !r.isPC && !!r.profile && !r.profile.down && r.initiative == null;
+    const pendingNpc = (r) => !r.isPC && !r.followsId && !r.isExtraAction && !!r.profile && !r.profile.down && r.initiative == null;
 
     const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants, numberBadge,
       preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
-    opening.tokenActions = magic.entries;
+    opening.tokenActions = (id) => {
+      const entries = magic.entries(id);
+      const menu = entries.length && followerMenu(id);
+      if (menu) entries.push(menu);
+      return entries;
+    };
     function render() {
       const all = Array.isArray(data?.instances) ? data.instances : [];
       const source = new Map(all.map((i) => [i.id, i]));
       rows = [];
-      for (const item of all) {
+      for (const item of turns.turnOrder(all)) {
         const owner = item.isExtraAction || item.extraActionSourceInstanceId ? source.get(item.extraActionSourceInstanceId) : item;
         if (!owner) continue;
         const ref = participants.get(owner, preview);
@@ -397,13 +447,19 @@
         if (concealed && !gm()) continue;
         rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, serial: serialOf(ref.token), concealed: !!concealed });
       }
-      rows.sort((a, b) =>
-        Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity));
+      // Dibujar el árbol después de filtrar ocultos. Los números, retratos y
+      // botones conservan sus columnas aunque haya varios niveles de seguidores.
+      const visible = new Set(rows.map(r => r.id));
+      for (let i = 0; i < rows.length - 1; i++) {
+        const current = rows[i], after = rows[i + 1];
+        current.branchContinues = !current.isExtraAction && current.followsId && visible.has(current.followsId)
+          && !after.isExtraAction && after.followsId && visible.has(after.followsId);
+      }
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
       magic.render(rows);
       activeRing.follow(activeRow?.token?.id);
       next.hidden = opening.scene.scene.status !== "in_game";
-      next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.initiative != null);
+      next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.turnInitiative != null);
       const focus = document.activeElement;
       const editing = list.contains(focus) && focus.matches("input") && focus.dataset.dirty && gm() &&
         rows.find((r) => r.id === focus.closest("li").dataset.id);
@@ -456,7 +512,7 @@
     function advanceTurn() {
       const state = {
         round: data.round || 1, activeInstanceId: data.activeInstanceId,
-        instances: rows.filter((r) => r.initiative != null).map((r) => ({
+        instances: rows.filter((r) => r.turnInitiative != null).map((r) => ({
           ...r, canAct: eligible(r), health: r.profile?.remaining ?? 0,
         })),
       };

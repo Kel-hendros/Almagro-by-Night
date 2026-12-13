@@ -88,6 +88,36 @@
     return true;
   }
 
+  // El panel y el avance recorren el mismo orden. Cada seguidor tiene turno
+  // propio y conserva su tirada anterior si vuelve a actuar por su cuenta.
+  function turnOrder(instances) {
+    const base = instances.filter(i => !i.isExtraAction && !i.extraActionSourceInstanceId);
+    const leaders = new Set(base.map(i => i.id));
+    const followers = new Map();
+    const roots = [], extra = [];
+    for (const i of instances) {
+      if (i.isExtraAction || i.extraActionSourceInstanceId) extra.push(i);
+      else if (leaders.has(i.followsId)) {
+        if (!followers.has(i.followsId)) followers.set(i.followsId, []);
+        followers.get(i.followsId).push(i);
+      } else roots.push(i);
+    }
+    const byScore = (a, b) => (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity);
+    const ordered = [];
+    function visit(item, score) {
+      ordered.push({ ...item, turnInitiative: score });
+      const group = followers.get(item.id);
+      if (!group) return;
+      // Tentáculo 2 antes del 10, incluso si Realtime los entregó desordenados.
+      group.sort((a, b) => Number(!!b.isSummon) - Number(!!a.isSummon) ||
+        (a.isSummon ? a.name.localeCompare(b.name, "es", { numeric: true }) : 0));
+      for (const child of group) visit(child, score);
+    }
+    for (const root of roots.sort(byScore)) visit(root, root.initiative);
+    for (const item of extra.sort(byScore)) ordered.push({ ...item, turnInitiative: item.initiative });
+    return ordered;
+  }
+
   function nextTurn(encounterData) {
     const d = encounterData;
     if (!d || !Array.isArray(d.instances) || d.instances.length === 0) {
@@ -101,9 +131,7 @@
     }
 
     // Una tirada posterior no desplaza las acciones de Celeridad del final de la ronda.
-    const allSorted = [...d.instances].sort(
-      (a, b) => Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative || 0) - (a.initiative || 0),
-    );
+    const allSorted = turnOrder(d.instances);
 
     const currId = d.activeInstanceId;
     const currIdx = currId
@@ -144,6 +172,7 @@
     shouldSkipTurn,
     ensureActiveInstance,
     rerollAllInitiatives,
+    turnOrder,
     nextTurn,
   };
 })(window);

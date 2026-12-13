@@ -180,6 +180,38 @@ await assert.rejects(trait("power_obtenebration_tentacles",13),{code:"22023"});
 await trait("power_obtenebration_tentacles",2);
 assert.equal((await active()).instances.length,5);
 assert.equal((await q("select count(*)::int n from map_tokens where image_url='images/map-powers/brazo-del-abismo.webp'"))[0].n,2);
+const follow = async (follower, leader) => (await db.query(
+  "select set_map_follower($1,$2,$3) d",[first.id,follower,leader])).rows[0].d;
+const arms = (await active()).instances.filter(row => row.isSummon);
+assert.equal(arms.length,2);
+assert(arms.every(i=>i.followsId===id(7) && i.initiative==null));
+await assert.rejects(follow(id(10),id(7)), {code:"42501"});
+await as(n);
+await assert.rejects(follow(arms[0].id,id(10)), {code:"22023"});
+await assert.rejects(follow(id(7),id(7)), {code:"22023"});
+await assert.rejects(follow(id(7),id(43)), {code:"22023"});
+const withScore=await change("score",id(7),0);
+let turn=await change("advance",id(7),1,withScore);
+for (const arm of arms) {
+  turn=await change("advance",arm.id,1,turn);
+  assert.equal(turn.activeInstanceId,arm.id);
+}
+await assert.rejects(change("score",arms[0].id,99),{code:"22023"});
+await change("reset",null,null,turn);
+await change("score",id(10),20);
+const paired=await follow(id(10),id(7));
+await assert.rejects(follow(id(7),id(10)),{code:"22023"});
+await assert.rejects(change("advance",id(10),1,paired),{code:"22023"});
+const restored=await follow(id(10),null);
+assert.equal(restored.instances.find(i=>i.id===id(10)).initiative,20);
+const nested=await follow(id(7),id(10));
+await change("advance",arms[0].id,1,nested);
+await as(p);
+assert.equal(await change("sheet",p,27),null);
+await as(n);
+const detached=await follow(id(7),null);
+await change("reset",null,null,detached);
+console.log("OK: seguidores, límites de permisos, turnos sin tirada, cadenas, ciclos e iniciativa propia");
 // Otro invocador no reutiliza los números, ni se renumera al retirar la primera tanda.
 const armNames = async () => (await q("select name from map_tokens where resource->>'summonType'='tentacle' order by name")).map(r=>r.name);
 await as(n);

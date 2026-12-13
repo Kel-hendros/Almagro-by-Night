@@ -247,7 +247,7 @@
     if (data.type === "abn-dice-roll-result") {
       // La tirada pertenece a esta ficha aun con la persiana cerrada. No depender
       // de que haya una pestaña del narrador escuchando notificaciones.
-      if (data.rollType === "initiative" && state.connected && state.sheetId &&
+      if (data.rollType === "initiative" && state.connected && state.sheetId && !state.myInstance?.followsId &&
           event.source === document.getElementById("acs-frame")?.contentWindow &&
           Number.isInteger(data.total) && data.total >= 0) {
         void recordInitiative(state.encounterId, state.sheetId, data.total);

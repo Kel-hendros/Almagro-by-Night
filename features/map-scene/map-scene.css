@@ -1838,3 +1838,40 @@ button.turn-person:hover {
     top: calc(var(--radius) * .65);
     transform: translate(-50%, -50%);
 }
+
+/* La rama ocupa los mismos 37 px que la iniciativa. El tronco atraviesa
+   también los controles abiertos de la fila hasta la próxima bifurcación. */
+#map-turns-list .turn-branch {
+    position: relative;
+    flex: 0 0 37px;
+    align-self: stretch;
+    color: var(--color-text-secondary);
+}
+#map-turns-list .turn-branch:not(.turn-branch-loose)::before {
+    content: "";
+    position: absolute;
+    left: 17px;
+    top: -3px;
+    bottom: 50%;
+    width: 18px;
+    border-left: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    border-bottom-left-radius: 7px;
+}
+#map-turns-list .turn-branch-continues { position: relative; }
+#map-turns-list .turn-branch-continues::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 23px;
+    width: 2px;
+    background: var(--color-text-secondary);
+    pointer-events: none;
+}
+#map-turns-list .turn-branch-loose {
+    display: grid;
+    place-items: center;
+}
+.turn-branch-loose svg { width: 16px; height: 16px; }
+#map-turns-list [aria-current] .turn-branch { color: var(--turn-active); }

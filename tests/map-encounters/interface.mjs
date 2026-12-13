@@ -292,6 +292,20 @@ assert(w.AEEncounterTurns.nextTurn(order));
 assert.equal(order.activeInstanceId,"pc");
 assert.equal(order.round,2);
 assert.equal(order.instances.length,2);
+const group = { round: 3, activeInstanceId:"pc", instances:[
+  {id:"other",initiative:0,health:5},
+  {id:"pc",initiative:9,health:7},
+  {id:"10",name:"Tentáculo 10",followsId:"pc",isSummon:true,health:4},
+  {id:"1",name:"Tentáculo 1",followsId:"pc",isSummon:true,health:0},
+  {id:"2",name:"Tentáculo 2",followsId:"pc",isSummon:true,health:4},
+  {id:"ghoul",followsId:"pc",initiative:30,health:4},
+  {id:"extra",isExtraAction:true,extraActionSourceInstanceId:"pc",extraActionRound:3,initiative:50,health:7},
+]};
+for (const id of ["2","10","ghoul","other","extra","pc"]) {
+  assert(w.AEEncounterTurns.nextTurn(group));
+  assert.equal(group.activeInstanceId,id);
+}
+assert.equal(group.round,4);
 load(w, "features/map-scene/token-magic.js");
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
@@ -535,6 +549,17 @@ const combat = {
 const publishCombat = () => map.channels.get("map-turns:e").notify({ new: { data: combat } });
 publishCombat();
 assert.deepEqual(turnOrder(), ["v", "h"]);
+combat.instances[0].mapTokenId="v";
+combat.instances[1].mapTokenId="h";
+combat.instances[1].initiative=24;
+combat.instances[1].followsId="v";
+publishCombat();
+assert.deepEqual(turnOrder(),["v","h"]);
+assert(!row("h").querySelector(".turn-score"));
+assert.equal(row("h").querySelector(".turn-branch").title,"Sigue a Selene");
+const followerMenu=opening.tokenActions("h").find(item=>item.label==="Seguir en iniciativa");
+assert.equal(followerMenu.children.find(c=>c.label==="Selene").checked,true);
+assert(!opening.tokenActions("v").some(item=>item.label==="Seguir en iniciativa"));
 combat.instances[0].visible = false;
 publishCombat();
 assert.deepEqual(turnOrder(), ["v", "h"]);
@@ -542,6 +567,7 @@ assert.equal(row("v").getAttribute("aria-current"), "step");
 opening.turnsPreview(true);
 assert.equal(opening.tokenActions("h").length, 0);
 assert.deepEqual(turnOrder(), ["h"]);
+assert.equal(row("h").querySelector(".turn-branch-loose").title,"Seguidor");
 assert.equal(map.get("#map-turns-round").textContent, "Ronda 1");
 assert(!map.get("#map-turns-list [aria-current]"));
 assert(map.get(".turn-marker").hidden);
@@ -565,6 +591,8 @@ assert.equal(nextTurnButton.textContent, "Siguiente turno");
 nextTurnButton.click();
 await tick();
 assert.equal(advanced, "h");
+delete combat.instances[1].followsId;
+combat.instances[1].initiative=5;
 assert.deepEqual([...following].map(m => m.id), ["h"]);
 w.supabase.rpc = prevRpc;
 const sentBefore = resistanceNotices.length;
