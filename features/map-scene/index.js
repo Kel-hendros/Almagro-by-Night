@@ -733,6 +733,25 @@
     else if (id === "lighting.weatherDensity") changeWeather({ density: value / 100 });
   }
 
+  async function forgetAll() {
+    const open = current;
+    if (open?.scene?.role !== "narrator" || playerPreview || open.forgetting || !lighting()?.enabled) return;
+    open.forgetting = true;
+    try {
+      const ok = await global.ABNShared.modal.confirm(
+        "¿Olvidar todo lo explorado en este mapa? Cada jugador conservará solo lo que ve ahora. También se borrarán las zonas que revelaste a mano. No se puede deshacer.",
+        { confirmLabel: "Olvidar todo", danger: true },
+      );
+      if (!ok || open !== current || playerPreview) return;
+      await open.scene.forgetAllExplored();
+      if (open === current) setMessage("Se borró la memoria del mapa.");
+    } catch {
+      if (open === current) setMessage("No se pudo borrar la memoria del mapa. Volvé a intentar.", true);
+    } finally {
+      open.forgetting = false;
+    }
+  }
+
   function menuAction(id) {
     if (id === "help") return openPanel("help");
     if (id.startsWith("draw.")) pickDraw(id);
@@ -751,6 +770,7 @@
     else if (id === "fog.deleteAll") current?.view.clearFog();
     else if (id === "fog.hideRooms") hideRooms();
     else if (id === "lighting.revealAll") current?.view.revealAllExplored();
+    else if (id === "lighting.forgetAll") void forgetAll();
     else if (id === "lighting.settings") current?.view.openLightingSettings();
     else if (id === "undo") current?.view.undo();
     else if (id === "redo") current?.view.redo();
@@ -769,7 +789,7 @@
     if (id === "rooms.bucketRadius" || id === "rooms.bucketSensitivity") return picked.roomShape === "bucket" && picked.roomAction !== "door";
     if (id === "fog.tileSize") return fogLook().kind === "picture";
     if (id === "fog.hideRooms") return !!current?.view.hasRoomWalls;
-    if (id === "lighting.revealAll") return !!lighting()?.enabled;
+    if (id === "lighting.revealAll" || id === "lighting.forgetAll") return !!lighting()?.enabled;
     // Como en Atlas, sin clima sus deslizadores quedan en su lugar, apagados.
     if (WEATHER_ROWS.includes(id)) return !!current?.view.store.getState().weather;
     return true;
@@ -1025,7 +1045,7 @@
   }
 
   function onKey(event) {
-    if (!current || !el("map-scene-toolbar") || el("map-library")?.open) return;
+    if (!current || current.forgetting || !el("map-scene-toolbar") || el("map-library")?.open) return;
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
     if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen() || ns.pinNote.isOpen()) return;
     if (playerPreview) {
@@ -1328,6 +1348,7 @@
         return (await opening.scene.addTokens(copies)).map((token) => token.id);
       },
       onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
+      onForgetExplored: forgetAll,
       onLightingSettings: (settings) => ns.lightingSettings.show(settings),
       // Los enlaces de la nota se buscan en la crónica de la escena.
       onPinNote: (note) => ns.pinNote.show(note, opening.scene?.scene?.chronicleId ?? localStorage.getItem("currentChronicleId")),

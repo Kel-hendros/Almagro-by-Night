@@ -88,6 +88,7 @@ export interface OpenSceneOptions {
 export interface OpenScene {
   readonly role: SceneRole;
   readonly scene: SceneInfo;
+  forgetAllExplored(): Promise<void>;
   ownsSheet(id: string): boolean;
   /** null permite movimiento libre, undefined bloquea hasta conocer el turno. */
   setControl(followers: string[], turnToken: string | null | undefined): boolean;
@@ -114,6 +115,7 @@ export interface OpenScene {
 }
 
 interface SceneRow {
+  memory_epoch: number;
   encounter_id: string | null;
   id: string;
   chronicle_id: string;
@@ -198,6 +200,7 @@ interface LightZoneRow {
 }
 
 interface ExploredRow {
+  memory_epoch: number;
   revision?: number;
   /** La imagen de lo explorado, hecha una dirección `data:`; null cuando no hay nada. */
   mask: string | null;
@@ -624,8 +627,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client.from('map_walls').select('*').eq('scene_id', sceneId),
     client.from('map_lights').select('*').eq('scene_id', sceneId),
     client.from('map_fog').select('*').eq('scene_id', sceneId),
-    client.from('map_player_explored').select('mask,revision').eq('scene_id', sceneId).maybeSingle(),
-    client.from('map_revealed').select('mask').eq('scene_id', sceneId).maybeSingle(),
+    client.from('map_player_explored').select('mask,revision,memory_epoch').eq('scene_id', sceneId).maybeSingle(),
+    client.from('map_revealed').select('mask,memory_epoch').eq('scene_id', sceneId).maybeSingle(),
     client.from('map_light_zones').select('*').eq('scene_id', sceneId).order('created_at'),
     client.from('map_measures').select('*').eq('scene_id', sceneId).order('created_at'),
     client.from('map_annotations').select('*').eq('scene_id', sceneId),
@@ -730,8 +733,12 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     remove: (id) => runUntracked(store, () => store.getState().removeText(id)),
   });
   // La sesión determina la única fila personal accesible. Nunca cargar la máscara histórica común.
-  const manual = (manualResult.data as ExploredRow | null)?.mask ?? null;
-  const personal = personalResult.data as ExploredRow | null;
+  const shared = manualResult.data as ExploredRow | null;
+  const own = personalResult.data as ExploredRow | null;
+  // Las tres lecturas pueden haber ocurrido a ambos lados de un reinicio.
+  let epoch = Math.max(sceneRow.memory_epoch ?? 0, shared?.memory_epoch ?? 0, own?.memory_epoch ?? 0);
+  const manual = (shared?.memory_epoch ?? 0) === epoch ? shared?.mask ?? null : null;
+  const personal = (own?.memory_epoch ?? 0) === epoch ? own : null;
   let revision = personal?.revision ?? 0;
   let savedExplored = role === 'narrator' ? manual : personal?.mask ?? null;
   let manualFetch = 0;
@@ -784,7 +791,23 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     remoteDragTimers.delete(id);
     view.endRemoteDrag(id);
   };
+  function applyEpoch(next: number): void {
+    if (closed || !(next > epoch)) return;
+    epoch = next;
+    manualFetch++;
+    revision = 0;
+    savedExplored = null;
+    view.resetExplored();
+    if (role === 'narrator') options.onPlayerMemory?.();
+    void readManual();
+    if (role === 'player') void mergePersonal();
+  }
+  async function checkEpoch(): Promise<void> {
+    const { data } = await client.from('map_scenes').select('memory_epoch').eq('id', sceneId).maybeSingle();
+    if (data) applyEpoch(data.memory_epoch);
+  }
   const applySceneRow = (row: SceneRow, echo = false): void => {
+    applyEpoch(row.memory_epoch);
     const previous = scene;
     scene = sceneFromRow(row);
     const grid = gridFromRow(row);
@@ -837,9 +860,11 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
 
   async function readManual(): Promise<void> {
     const fetch = ++manualFetch;
-    const { data, error } = await client.from('map_revealed').select('mask').eq('scene_id', sceneId).maybeSingle();
+    const { data, error } = await client.from('map_revealed').select('mask,memory_epoch').eq('scene_id', sceneId).maybeSingle();
     if (closed || error || fetch !== manualFetch) return;
-    const mask = (data as ExploredRow | null)?.mask ?? null;
+    const row = data as ExploredRow | null;
+    if (row && (row.memory_epoch ?? 0) !== epoch) return applyEpoch(row.memory_epoch);
+    const mask = row?.mask ?? null;
     if (role === 'player') view.setSceneMemory(false, mask);
     else if (mask !== savedExplored) {
       savedExplored = mask;
@@ -850,10 +875,11 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   // Si dos pestañas de la misma cuenta exploran a la vez, sumar la otra huella
   // antes de volver a guardar. No se transmiten imágenes por el canal de la mesa.
   async function mergePersonal(): Promise<unknown> {
-    const { data, error } = await client.from('map_player_explored').select('mask,revision')
+    const { data, error } = await client.from('map_player_explored').select('mask,revision,memory_epoch')
       .eq('scene_id', sceneId).maybeSingle();
     if (closed || error) return error;
     const row = data as ExploredRow | null;
+    if (row && (row.memory_epoch ?? 0) !== epoch) return applyEpoch(row.memory_epoch);
     if (row?.revision && row.revision > revision) {
       revision = row.revision;
       savedExplored = row.mask;
@@ -903,8 +929,11 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const saveExplored = async (): Promise<unknown> => {
     const mask = store.getState().exploredMask;
     if (mask === savedExplored) return null;
+    const memory_epoch = epoch;
     if (role === 'narrator') {
-      const { error } = await client.from('map_revealed').upsert({ scene_id: sceneId, mask });
+      const { error } = await client.from('map_revealed').upsert({ scene_id: sceneId, mask, memory_epoch });
+      if (epoch !== memory_epoch) return null;
+      if (error?.code === '23503') return checkEpoch();
       if (error) return error;
       savedExplored = mask;
       send('manual-reveal', {});
@@ -914,8 +943,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     const next = revision + 1;
     const table = client.from('map_player_explored');
     const { data, error } = revision
-      ? await table.update({ mask, revision: next }).eq('scene_id', sceneId).eq('revision', revision).select('revision')
-      : await table.insert({ scene_id: sceneId, mask }).select('revision');
+      ? await table.update({ mask, memory_epoch, revision: next }).eq('scene_id', sceneId).eq('revision', revision).select('revision')
+      : await table.insert({ scene_id: sceneId, mask, memory_epoch }).select('revision');
+    if (epoch !== memory_epoch) return null;
+    if (error?.code === '23503') return checkEpoch();
     if (error && error.code !== '23505') return error;
     if (!data?.length) return mergePersonal();
     if (next >= revision) {
@@ -1122,12 +1153,19 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       if (status !== 'SUBSCRIBED') return;
       // Lo que cambió mientras no había conexión no llega solo.
       if (subscribedBefore) void reload();
+      else void checkEpoch();
       subscribedBefore = true;
     });
 
   return {
     role,
     get scene() { return scene; },
+    async forgetAllExplored() {
+      if (closed || role !== 'narrator') throw new Error('Solo el narrador puede borrar la memoria del mapa.');
+      const { data, error } = await client.rpc('forget_map_explored', { p_scene_id: sceneId });
+      if (error || typeof data !== 'number') throw error || new Error('No se pudo reiniciar la memoria.');
+      applyEpoch(data);
+    },
     ownsSheet: (id) => mySheets.has(id),
     setControl(ids, active) {
       if (role !== 'player') return false;

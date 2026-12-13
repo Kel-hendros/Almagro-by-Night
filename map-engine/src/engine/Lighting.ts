@@ -238,7 +238,12 @@ export class Lighting {
 
   /** Olvida todo lo explorado. */
   resetExplored(): void {
-    if (this.deps.store.getState().lighting.enabled) this.memory.reset();
+    // Un reinicio de la mesa invalida también las pinceladas pendientes y su historial.
+    this.memory.cancelSaves();
+    this.memory.beforeMapUnload();
+    this.memory.take(null, true);
+    void this.revealed.setOverlay(null);
+    this.refresh();
   }
 
   /** Toma una memoria guardada en otra pantalla: la reemplaza (`replace`) o se suma a lo visto acá. */

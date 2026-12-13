@@ -44,7 +44,8 @@ try {
       ctx.drawImage(image,0,0,960,640);
       return ids.filter((_, i) => ctx.getImageData(120+i*240,320,1,1).data[3] > 128);
     };
-    const opened = async (actor, followers = [], manual = null, paint = false, preview = false) => {
+    const opened = async (actor, followers = [], manual = null, paint = false, preview = false, reset = false) => {
+      let sceneUpdate;
       const gm = actor === "GM";
       const client = {
         realtime: { async setAuth() {} },
@@ -68,7 +69,10 @@ try {
             },
           };
         },
-        channel() { return { on() { return this; }, subscribe() {}, send(m) { messages.push([actor,m.event]); } }; },
+        channel() { return { on(type,filter,handler) {
+          if (type === "postgres_changes" && filter.table === "map_scenes" && filter.event === "UPDATE") sceneUpdate = handler;
+          return this;
+        }, subscribe() {}, send(m) { messages.push([actor,m.event]); } }; },
         async removeChannel() {},
       };
       let scene;
@@ -88,6 +92,13 @@ try {
         view.setPreviewMemory(privateRows.Bruno.mask);
         await frame();
       }
+      if (reset) {
+        delete privateRows[actor];
+        manual = null;
+        sceneUpdate({ new: { ...tables.map_scenes, memory_epoch: 1 } });
+        await frame();
+        await frame();
+      }
       if (paint) view.revealAllExplored();
       await frame();
       await scene.close();
@@ -101,13 +112,16 @@ try {
     // Selene ya no controla al ghoul y el narrador revela todo. Su memoria
     // conserva la segunda sala y no incorpora las dos de la derecha.
     const reload = await opened("Selene", [], revealed);
-    return { selene, bruno, narrator, reload, manual: await rooms(revealed), messages };
+    const afterReset = await opened("Selene", [], revealed, false, false, true);
+    return { selene, bruno, narrator, reload, afterReset, epoch:privateRows.Selene.memory_epoch, manual: await rooms(revealed), messages };
   });
   assert.deepEqual(result.selene, ["Selene","Ghoul"]);
   assert.deepEqual(result.bruno, ["Bruno"]);
   assert.equal(result.narrator, null);
   assert.deepEqual(result.manual, ["Selene","Ghoul","Bruno","Oculto"]);
   assert.deepEqual(result.reload, result.selene);
+  assert.deepEqual(result.afterReset, ["Selene"]);
+  assert.equal(result.epoch, 1);
   assert.deepEqual(result.messages.filter(([, event]) => event !== "player-memory"), [["GM","manual-reveal"]]);
   assert(result.messages.some(([who, event]) => who === "Selene" && event === "player-memory"));
   assert.deepEqual(errors, []);

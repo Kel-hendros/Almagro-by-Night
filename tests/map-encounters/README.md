@@ -40,6 +40,10 @@ La prueba `player-memory.mjs` compara las imágenes guardadas en una escena de c
 
 Para probar **Ver como**, seleccionar un PJ y activar el ojo de la barra. Comparar con la ficha del jugador en otra ventana, cambiar de PJ sin salir de la vista y comprobar la visión de sus seguidores. Probar Esc y D. El modo de previsualización no debe mover fichas ni publicar la memoria privada como una revelación manual.
 
+### Olvidar todo
+
+Actualizar `sql/map_explored.sql` antes de servir el motor nuevo. En Iluminación, usar **Marcar todo como explorado** y luego **Olvidar todo**. Cancelar debe conservar el mapa. Al confirmar, verificar en dos sesiones que cada jugador conserve solo la visión actual. Recargar y comprobar que no vuelvan las áreas anteriores. Repetir desde Ajustes de iluminación. Las dos acciones requieren confirmación y afectan solo a la escena abierta. La niebla manual, los disparadores y los turnos permanecen intactos.
+
 ### Pausa y descubrimientos
 
 Con dos jugadores en exploración, pausar desde la iniciativa plegada. Comprobar que ambos vean «Exploración pausada», que los seguidores no puedan moverse y que al continuar se conserven metros y marcas de grupo. Configurar un PNJ con **Avisar y pausar** y una chincheta privada con **Avisar al Narrador**. Desde **Ver como** comprobar que no se activen. Hacer que un jugador vea el punto, verificar que la nota siga privada y descartar el aviso. Al descubrir el PNJ debe haber una sola pausa compartida. Recargar como narrador, centrar, pasar a combate y volver a exploración. Comprobar que el disparador siga consumido hasta elegir **Volver a activar**.

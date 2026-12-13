@@ -396,6 +396,7 @@
           {
             rows: [
               { item: "lighting.revealAll", icon: "eye", label: "Marcar todo como explorado", ready: true },
+              { item: "lighting.forgetAll", icon: "eye-off", label: "Olvidar todo", ready: true },
               { item: "lighting.settings", icon: "sliders-horizontal", label: "Ajustes de iluminación…", ready: true },
             ],
           },

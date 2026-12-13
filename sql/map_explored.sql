@@ -82,5 +82,41 @@ grant usage on schema map_combat to authenticated;
 revoke all on function map_combat.preview_map_player(uuid,uuid), public.preview_map_player(uuid,uuid) from public, anon;
 grant execute on function map_combat.preview_map_player(uuid,uuid), public.preview_map_player(uuid,uuid) to authenticated;
 
+-- Un guardado pendiente de otra pestaña no puede restaurar una imagen anterior
+-- al reinicio, aunque todavía no haya recibido el cambio de escena por Realtime.
+alter table public.map_scenes add column if not exists memory_epoch integer not null default 0;
+create unique index if not exists map_scenes_memory_epoch on public.map_scenes(id,memory_epoch);
+alter table public.map_player_explored add column if not exists memory_epoch integer not null default 0;
+alter table public.map_revealed add column if not exists memory_epoch integer not null default 0;
+alter table public.map_player_explored drop constraint if exists map_player_memory_epoch;
+alter table public.map_player_explored add constraint map_player_memory_epoch
+  foreign key(scene_id,memory_epoch) references public.map_scenes(id,memory_epoch) on delete cascade;
+alter table public.map_revealed drop constraint if exists map_revealed_memory_epoch;
+alter table public.map_revealed add constraint map_revealed_memory_epoch
+  foreign key(scene_id,memory_epoch) references public.map_scenes(id,memory_epoch) on delete cascade;
+
+create or replace function map_combat.forget_map_explored(p_scene_id uuid)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  next_epoch integer;
+begin
+  if auth.uid() is null or public.map_scene_role(p_scene_id) is distinct from 'narrator' then
+    raise insufficient_privilege;
+  end if;
+  perform 1 from public.map_scenes where id=p_scene_id for update;
+  delete from public.map_player_explored where scene_id=p_scene_id;
+  delete from public.map_revealed where scene_id=p_scene_id;
+  update public.map_scenes set memory_epoch=memory_epoch+1 where id=p_scene_id
+    returning memory_epoch into strict next_epoch;
+  return next_epoch;
+end;
+$$;
+create or replace function public.forget_map_explored(p_scene_id uuid)
+returns integer language sql security invoker set search_path = '' as $$
+  select map_combat.forget_map_explored(p_scene_id);
+$$;
+revoke all on function map_combat.forget_map_explored(uuid), public.forget_map_explored(uuid) from public, anon;
+grant execute on function map_combat.forget_map_explored(uuid), public.forget_map_explored(uuid) to authenticated;
+
 notify pgrst, 'reload schema';
 commit;

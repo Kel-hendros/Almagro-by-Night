@@ -97,6 +97,7 @@ export interface MapViewOptions {
   onLightPanel?(panel: LightPanel | null): void;
   /** La pantalla "Ajustes de iluminación" a mostrar, o que ya no hay. */
   onLightingSettings?(settings: LightingSettings | null): void;
+  onForgetExplored?(): void;
   /** La pantalla de una chincheta (su nota para leer, o la chincheta para editarla), o que ya no hay. */
   onPinNote?(note: PinNote | null): void;
   /** Hay que sacar estos tokens de la escena (se borraron los elegidos): lo hace quien la guarda. */
@@ -457,7 +458,7 @@ export class MapView {
     view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('light', panel) });
     view.zonePanel = new LightZonePanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('zone', panel) });
     const measures = measuring.current;
-    view.lightingSettings = new LightingSettingsHost({ store, forgetExplored: () => view.resetExplored(), show: (settings) => options.onLightingSettings?.(settings) });
+    view.lightingSettings = new LightingSettingsHost({ store, forgetExplored: () => options.onForgetExplored?.(), show: (settings) => options.onLightingSettings?.(settings) });
     view.dragDistance = dragDistance;
     // Una medición que sigue a un token se acomoda cuando el token se mueve o gira (`followTokensWithMeasures`
     // de Atlas). La escribe quien puede editar la escena, también cuando el token lo movió un jugador.
