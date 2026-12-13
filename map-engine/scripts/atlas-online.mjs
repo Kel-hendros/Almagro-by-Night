@@ -21,7 +21,7 @@ try {
   const { toSegment } = await server.ssrLoadModule('/src/engine/wallSegments.ts');
   const { computeVisibility, pointInPolygon } = await server.ssrLoadModule('/src/atlas/vision/visibility.ts');
 
-  const { movementLimits, dragPosition, dropPosition } = await server.ssrLoadModule('/src/engine/tokenMovement.ts');
+  const { movementLimits, dragPosition, dropPosition, travelLeg } = await server.ssrLoadModule('/src/engine/tokenMovement.ts');
   const { snapTokenCenter } = await server.ssrLoadModule('/src/atlas/grid/gridPlacement.ts');
   const { squareCellCentre } = await server.ssrLoadModule('/src/atlas/grid/squareLattice.ts');
   const grid = {
@@ -63,12 +63,33 @@ try {
 
   // Es válido doblar en una esquina aunque la recta entre inicio y destino cruce la pared.
   const walls = movementWalls([segment({ y2: 200 })], bounds);
+  // Selene ya recorrió 14 de 29 m. Al corregir sin soltar, la zona de 15 m
+  // se mide desde el origen del segundo arrastre, sin cobrar el retroceso.
+  const open = movementLimits(false, {}, bounds);
+  const second = [start];
+  const step = x => travelLeg(open, second, { x, y: 150 }, { x, y: 150 }, 0.1);
+  assert.equal(step(190).meters, 14);
+  assert.equal(14 + step(170).meters, 26);
+  assert.equal(14 + step(200).meters, 29);
+  assert.equal(14 + step(210).meters, 30);
+  assert.equal(step(50).meters, 0);
+  assert.equal(second.length, 2);
+  const above = { x: 170, y: 112 };
+  const snapped = dropPosition(open, above, 1, grid);
+  const estimate = travelLeg(open, second, above, snapped, 0.02);
+  assert.equal(estimate.meters, travelLeg(open, second, snapped, snapped, 0.02).meters);
   const diagonal = movePath(walls, start, { x: 250, y: 190 }).at(-1);
   assert(diagonal.x < 150 && diagonal.y > start.y, 'Debe deslizarse por la pared');
   const around = [start, { x: 50, y: 250 }, { x: 250, y: 250 }, pointer];
   assert(!reaches(walls, start, pointer));
   assert(around.slice(1).every((p, i) => reaches(walls, around[i], p)));
   const corner = movementLimits(false, { w: wallAt(150, { y2: 200 }) }, bounds);
+  const route = [start];
+  const legs = around.slice(1).map(to => travelLeg(corner, route, to, to, 0.02));
+  assert(legs[2].meters > 4);
+  assert(legs[2].before > 0);
+  assert(reaches(walls, legs[2].origin, pointer));
+  assert.equal(travelLeg(corner, route, start, start, 0.02).meters, 0);
   assert.deepEqual(around.slice(1).reduce((from, to) => dragPosition(corner, from, to), start), pointer);
 
   // El centro de la casilla más cercana queda detrás de la puerta.

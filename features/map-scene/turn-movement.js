@@ -1,4 +1,4 @@
-// Un recorrido por acción. Los radios se quedan en el origen de cada arrastre.
+// Un recorrido por acción. Al doblar una esquina, los radios parten del último giro necesario.
 // La barra es privada. Otros jugadores solo reciben el aviso público de un PJ.
 (function initTurnMovement(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
@@ -63,7 +63,8 @@
       }
       const moving = drag?.action === c;
       const show = c.detail && !!c.range;
-      const distance = spent(c) + (moving && !c.forced ? drag.meters : 0);
+      const leg = moving && !c.forced ? drag.leg : null;
+      const distance = spent(c) + (leg?.meters ?? 0);
       const level = show ? status(distance, c.range) : c.saved.notice;
       badge.hidden = !onScreen || !level || level === "free";
       if (!badge.hidden) {
@@ -82,13 +83,14 @@
       }
 
       const token = tokenOf(c.id);
-      area.hidden = !show || !token || !(moving || isSelected(c.id)) || spent(c) >= c.range.max;
+      const used = spent(c) + (leg?.before ?? 0);
+      area.hidden = !show || !token || !(moving || isSelected(c.id)) || used >= c.range.max;
       if (area.hidden) return;
-      const center = moving ? drag.path[0] : token;
+      const center = leg?.origin ?? (moving ? drag.path[0] : token);
       position.x = center.x;
       position.y = center.y;
-      const outer = c.range.max - spent(c);
-      const free = Math.max(0, c.range.free - spent(c));
+      const outer = c.range.max - used;
+      const free = Math.max(0, c.range.free - used);
       position.diameter = outer * 2;
       inner.hidden = free === 0;
       area.style.setProperty("--travel-free", (free / outer * 100) + "%");
@@ -136,18 +138,16 @@
       if (!c || c.id !== id) return;
       if (!drag) {
         const token = tokenOf(id);
-        drag = { action: c, path: [{ x: token.x, y: token.y }] };
+        drag = { action: c, size: token.size, path: [{ x: token.x, y: token.y }] };
       }
-      const point = { x, y };
-      drag.path.push(point);
-      drag.meters = view.travelMeters(drag.path, point);
+      drag.leg = view.travelLeg(drag.path, { x, y }, drag.size);
       paint();
     }
 
     function drop(id, x, y) {
       const c = current;
       if (c?.id !== id || drag?.action !== c) return false;
-      const distance = c.forced ? 0 : view.travelMeters(drag.path, { x, y });
+      const distance = c.forced ? 0 : view.travelLeg(drag.path, { x, y }).meters;
       drag = null;
       c.pending += distance;
       c.busy++;
@@ -207,8 +207,8 @@
       ruler(id) {
         const c = current;
         if (c?.id !== id || !drag) return null;
-        if (!c.range || c.forced) return { label: meters(drag.meters), color: "#dddddd" };
-        const total = spent(c) + drag.meters;
+        if (!c.range || c.forced) return { label: meters(drag.leg.meters), color: "#dddddd" };
+        const total = spent(c) + drag.leg.meters;
         const level = status(total, c.range);
         return { label: meters(total), color: { free: "#65c897", used: "#f39b4a", over: "beyond" }[level] };
       },

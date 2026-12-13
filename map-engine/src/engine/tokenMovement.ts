@@ -34,6 +34,28 @@ export function dragPosition(limits: PlayerLimits | null, from: Point, to: Point
   return path.at(-1)!;
 }
 
+// Los puntos del puntero son propuestas de destino. Solo conservar un giro si
+// el camino directo al nuevo destino atravesaría un obstáculo.
+export function travelLeg(limits: PlayerLimits | null, path: Point[], point: Point, end: Point, scale: number) {
+  function originIndex(to: Point): number {
+    if (!limits) return 0;
+    const first = path.findIndex(from => reaches(limits.walls, from, to));
+    return first < 0 ? path.length - 1 : first;
+  }
+  // Conservar el recorrido real para el siguiente evento, sin sumar los
+  // saltos entre centros de casillas que solo se previsualizan.
+  path.length = originIndex(point) + 1;
+  path.push(point);
+  const last = originIndex(end);
+  const origin = path[last]!;
+  let before = 0;
+  for (let i = 1; i <= last; i++) {
+    const from = path[i - 1]!, to = path[i]!;
+    before += Math.hypot(to.x - from.x, to.y - from.y) * scale;
+  }
+  return { origin, before, meters: before + Math.hypot(end.x - origin.x, end.y - origin.y) * scale };
+}
+
 // Como dropPlace de Atlas, probar también centros vecinos si una pared corta la casilla.
 const DIRECTIONS = 12;
 

@@ -164,7 +164,7 @@ La flecha abre acciones del narrador en vez de repetir la ficha. Permite ocultar
 
 ### Movimiento en combate
 
-Al seleccionar al participante activo se ven dos radios con los metros que le quedan. El verde llega hasta la mitad del máximo de carrera y el naranja hasta el máximo. Desde Herido desaparece el verde y se usan 7, 3, 1 y 0 m según el nivel. El arrastre suma los tramos recorridos según la escala del mapa. Tanto **Acción utilizada** como **Velocidad superada** son avisos informativos. Se mantienen las reglas de paredes y de turno.
+Al seleccionar al participante activo se ven dos radios con los metros que le quedan. El verde llega hasta la mitad del máximo de carrera y el naranja hasta el máximo. Desde Herido desaparece el verde y se usan 7, 3, 1 y 0 m según el nivel. Cada vez que se suelta el token se suma un tramo hasta la casilla de destino. Corregir el puntero antes de soltarlo es gratis. Si una pared obliga a doblar, se descuenta el recorrido hasta el giro y los radios restantes se centran ahí. Tanto **Acción utilizada** como **Velocidad superada** son avisos informativos. Se mantienen las reglas de paredes y de turno.
 
 El jugador y el narrador tienen la barra del PJ con la distancia y la opción de deshacer. Los demás jugadores solo ven el aviso si ven al PJ. El recorrido, los radios y los avisos de un PNJ quedan reservados al narrador, incluso si delega el control. Las invocaciones tienen su propia acción y comparten la ayuda con su controlador.
 

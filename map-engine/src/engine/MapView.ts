@@ -13,7 +13,7 @@ import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
 import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
 import { createSceneStore, squareGrid, type MapToken, type SceneStore, type TokenChanges, type TokenCopy } from './sceneStore';
-import { isDecor } from './decor';
+import { blockingWalls, isDecor } from './decor';
 import { TokenClipboard } from './TokenClipboard';
 import { TokenDialogHost, type TokenDialog } from './TokenDialog';
 import { BADGE_SHARE } from '../atlas/pixi/lighting/DoorIcons';
@@ -24,7 +24,8 @@ import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
 import { MeasurePanelHost } from './MeasurePanel';
 import { LightingSettingsHost, type LightingSettings } from './LightingSettings';
-import { simplifyStroke } from '../atlas/pixi/lighting/wallEdits';
+import { dropPosition, movementLimits, travelLeg } from './tokenMovement';
+import type { Point } from '../atlas/online/movement/wallCollision';
 import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
@@ -955,18 +956,13 @@ export class MapView {
       y: Math.max(0, Math.min(point.y, bounds?.height ?? Infinity)) };
   }
 
-  /** Ignorar el temblor del puntero sin perder rodeos ni tramos de vuelta.
-   * Ajustar solo el extremo al soltar, sin cobrar el salto al centro de la celda. */
-  travelMeters(path: readonly { x: number; y: number }[], end: { x: number; y: number }): number {
-    const { size, metersPerCell } = this.store.getState().grid;
-    const points = simplifyStroke(path, size * 0.12);
-    points[points.length - 1] = end;
-    let distance = 0;
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1]!, b = points[i]!;
-      distance += Math.hypot(b.x - a.x, b.y - a.y);
-    }
-    return distance * metersPerCell / size;
+  /** Durante el arrastre medir hasta la misma casilla que se confirmaría al soltar. */
+  travelLeg(path: Point[], point: Point, previewSize?: number) {
+    const state = this.store.getState();
+    const { size, metersPerCell } = state.grid;
+    const limits = movementLimits(this.canEdit(), blockingWalls(state), this.map.worldRect);
+    const end = previewSize === undefined ? point : dropPosition(limits, point, previewSize, this.grid);
+    return travelLeg(limits, path, point, end, metersPerCell / size);
   }
 
   followLight(light: ShroudLight, place: (x: number, y: number, diameter: number) => void): () => void {

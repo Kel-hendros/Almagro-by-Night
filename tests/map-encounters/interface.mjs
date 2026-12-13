@@ -585,6 +585,52 @@ load(w, "features/map-scene/turn-movement.js");
   assert.equal(status(1, range(4, 6)), "over");
 }
 {
+  // Al volver a seleccionar a Selene se descuentan los tramos confirmados una sola vez.
+  const originalRpc = w.supabase.rpc;
+  w.supabase.rpc = async () => ({ data: { meters: 14, revision: 1, undo: true } });
+  const token = { id: "selene", x: 14, y: 0, size: 1 };
+  let area;
+  const movement = w.ABNMapScene.turnMovement.bind({
+    opening: {
+      scene: {
+        scene: { status: "in_game" },
+        async dropToken(id, x, y, args) {
+          token.x = x;
+          return { meters: 14 + args.p_meters, revision: 2, undo: true };
+        },
+      },
+      view: {
+        store: { getState: () => ({ tokens: { selene: token } }) },
+        followArea(position) { area = position; return noop; },
+        travelLeg: ([origin], end) => ({ origin, before: 0, meters: Math.abs(end.x - origin.x) }),
+      },
+    },
+    panel: map.get("#map-turns"), notify: noop, gm: () => false, preview: () => false,
+  });
+  const profile = { combatRange: w.ABNSheetMovement.combatRange(3, -1) };
+  movement.render({ moveTurnId: "selene-6" }, { token, canRead: true, profile }, { isPC: true });
+  await tick();
+  movement.pick(token.id);
+  assert.equal(area.diameter / 2, 15);
+  assert.equal(area.x, 14);
+  movement.drag(token.id, 29, 0);
+  assert.equal(map.get(".travel-bar").dataset.level, "used");
+  movement.drag(token.id, 30, 0);
+  assert.equal(map.get(".travel-bar").dataset.level, "over");
+  movement.drag(token.id, 26, 0);
+  assert.equal(map.get(".travel-bar").dataset.level, "used");
+  assert.equal(map.get(".travel-count").textContent, "26 / 29 m");
+  assert(movement.drop(token.id, 26, 0));
+  assert.equal(area.diameter / 2, 3);
+  await tick();
+  movement.pick(token.id);
+  assert.equal(area.diameter / 2, 3);
+  assert.equal(area.x, 26);
+  assert.equal(map.get(".travel-count").textContent, "26 / 29 m");
+  movement.stop();
+  w.supabase.rpc = originalRpc;
+}
+{
   // Un PNJ delegado puede moverse, sin exponer los avisos a quien lo maneja.
   const token = { id: "guard", x: 0, y: 0 };
   const moves = [];
@@ -596,7 +642,7 @@ load(w, "features/map-scene/turn-movement.js");
       },
       view: {
         store: { getState: () => ({ tokens: { guard: token } }) },
-        travelMeters: () => 40,
+        travelLeg: path => ({ origin: path[0], before: 0, meters: 40 }),
       },
     },
     panel: map.get("#map-turns"), notify: noop, gm: () => false, preview: () => false,
