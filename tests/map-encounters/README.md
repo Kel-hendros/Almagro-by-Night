@@ -27,10 +27,13 @@ Para probar el arrastre de tokens en Chrome, compilar el motor y ejecutar desde 
 ```sh
 npm --prefix map-engine run build
 npm install --prefix "$pruebas" --ignore-scripts playwright@1.65.1
-cp tests/map-encounters/group-drag.mjs tests/map-encounters/shrouds.mjs "$pruebas/"
+cp tests/map-encounters/group-drag.mjs tests/map-encounters/shrouds.mjs tests/map-encounters/exploration-sight.mjs "$pruebas/"
 node "$pruebas/group-drag.mjs"
 node "$pruebas/shrouds.mjs"
+node "$pruebas/exploration-sight.mjs"
 ```
+
+La prueba de visión coloca un enemigo detrás de una cortina. Simula arrastrar el PJ en dos pantallas, volver al origen, esperar la respuesta de la mesa y recibir un rechazo. El enemigo solo aparece al confirmar el cruce con el gasto de metros. Al cambiar a combate se comprueba que la visión vuelva a acompañar el arrastre.
 
 ## Antes de publicar
 

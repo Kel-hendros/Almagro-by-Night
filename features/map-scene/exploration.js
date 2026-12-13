@@ -62,6 +62,7 @@
     function render(snapshot, rows) {
       if (snapshot?.exploreId !== data?.exploreId) ranges.clear();
       const wasExploring = !!data?.exploreId;
+      view.setConfirmedSight?.(!snapshot || !!snapshot.exploreId);
       data = snapshot;
       if (!data?.exploreId) {
         actors.clear();
@@ -156,7 +157,7 @@
         button.onclick = () => send(row, done ? "reopen" : "finish");
         return button;
       },
-      stop() { disposed = true; footer.remove(); },
+      stop() { disposed = true; view.setConfirmedSight?.(false); footer.remove(); },
     };
   }
   ns.exploration = { bind };

@@ -182,6 +182,8 @@ Al poner una escena en juego se explora por **rondas simultáneas**. El narrador
 
 En exploración hay **un check por PJ principal**, con todos sus seguidores debajo. Cada token tiene su propio recorrido. Si Selene agota sus metros, todavía puede mover a su ghoul. **Terminar turno**, incluso con el ghoul seleccionado, cierra todo el grupo. El cierre también es automático cuando todos sus integrantes agotan sus recorridos. Los PNJ independientes se mueven a criterio del narrador y no cuentan para avanzar la ronda.
 
+En exploración, la visión, las luces del token y la memoria del mapa permanecen en la última posición confirmada durante el arrastre, incluso en otras pantallas. Al soltar, la mesa guarda el destino y los metros juntos. Recién entonces se revela lo que se ve desde la casilla de llegada. Volver requiere otro movimiento.
+
 El área verde indica hasta dónde se mantiene la acción. En naranja se puede seguir moviendo, pero ese token ya no puede pedir abrir una puerta. Pedir la apertura no gasta la acción. Al llegar al límite se frena al jugador. El narrador puede reubicar tokens libremente. Celeridad permite pasar al recorrido extra del mismo personaje sin renovar el gasto de sangre. El cupo se renueva al comenzar la ronda simultánea siguiente.
 
 La última marca abre la ronda siguiente para todos. Si alguien se desconecta, el narrador puede marcar su turno y también reabrirlo mientras la ronda siga en curso. Los PJ visibles incorporados durante una ronda participan desde ese momento. Los metros y el cierre se guardan en el encuentro y se recuperan al recargar.

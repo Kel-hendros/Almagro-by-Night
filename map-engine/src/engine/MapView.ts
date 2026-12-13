@@ -1086,6 +1086,11 @@ export class MapView {
     this.atlas.setToolSwitch('selectSnap', on);
   }
 
+  /** Mostrar el arrastre sin desplazar la visión hasta la confirmación de la mesa. */
+  setConfirmedSight(enabled: boolean): void {
+    this.lighting.setConfirmedSight(enabled);
+  }
+
   showRemoteDrag(id: string, x: number, y: number): void {
     this.tokens.showRemoteDrag(id, x, y);
     this.lighting.hold(id, { x, y });

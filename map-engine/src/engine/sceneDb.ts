@@ -635,6 +635,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const role = roleResult.data as SceneRole | null;
   if (!sceneRow || !role) throw new SceneUnavailableError();
 
+  // Hasta conocer el modo del encuentro, ignorar los arrastres remotos para la visión.
+  view.setConfirmedSight(!!sceneRow.encounter_id);
   let scene = sceneFromRow(sceneRow);
   const mySheets = new Set<string>((sheetsResult.data as string[] | null) ?? []);
   /** Cuántos cambios de acá tiene cada token guardándose todavía, y la fila en que se guardan. */
@@ -1118,8 +1120,25 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     async dropToken(id, x, y, travel) {
       drags.clear();
       const args = { p_token_id: id, p_x: x, p_y: y };
+      if (travel && 'p_step' in travel) {
+        const before = saved.get(id);
+        try {
+          const { data, error } = await client.rpc('map_explore', { ...args, ...travel, p_op: 'move' });
+          if (error) throw error;
+          // Realtime también confirma la operación. Respetar una posición más
+          // reciente si llegó mientras se esperaba la respuesta de la mesa.
+          if (!closed && before && saved.get(id) === before) {
+            saved.set(id, { x, y });
+            store.getState().moveToken(id, x, y);
+          }
+          return data;
+        } finally {
+          // También al rechazar el recorrido, volver a la última posición real.
+          if (!closed) endRemoteDrag(id);
+        }
+      }
       const { data, error } = travel
-        ? await client.rpc('p_step' in travel ? 'map_explore' : 'map_turn_travel', { ...args, ...travel, p_op: 'move' })
+        ? await client.rpc('map_turn_travel', { ...args, ...travel, p_op: 'move' })
         : await client.rpc('move_map_token', args);
       if (!error) {
         saved.set(id, { x, y });

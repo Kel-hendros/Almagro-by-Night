@@ -129,7 +129,8 @@ export class Lighting {
   private readonly memory: ExploredMemory;
   private hidden: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
-  /** Tokens que se están arrastrando: ven desde donde van, no desde donde están guardados. */
+  private confirmedSight = false;
+  /** Posiciones transitorias que participan de la visión fuera de exploración. */
   private readonly held = new Map<string, { x: number; y: number }>();
   private lights: { from: SceneState['lights']; tokens: Record<string, TokenEntity>; grid: SceneState['grid']; ambient: AmbientLight; list: EngineLight[] } | null = null;
   /** Los tokens como los lee Atlas, con los que se arrastran por donde van; el mismo objeto mientras no cambien. */
@@ -193,8 +194,18 @@ export class Lighting {
     this.dirty = true;
   }
 
+  /** En exploración, tanto los ojos como la luz y la memoria parten de la posición
+   * guardada. Un arrastre recibido de otra pantalla tampoco revela el recorrido. */
+  setConfirmedSight(enabled: boolean): void {
+    if (enabled === this.confirmedSight) return;
+    this.confirmedSight = enabled;
+    this.held.clear();
+    this.refresh();
+  }
+
   /** El token `id` se arrastra por `point`; null cuando se soltó. */
   hold(id: string, point: { x: number; y: number } | null): void {
+    if (this.confirmedSight) return;
     if (point) this.held.set(id, point);
     else if (!this.held.delete(id)) return;
     this.dirty = true;

@@ -637,7 +637,9 @@ export class TokenLayer {
       other.target = snapped;
       positions.push({ id: each, x: snapped.x, y: snapped.y });
     }
-    this.deps.store.getState().moveTokens(positions);
+    // El arrastre limitado es una propuesta de exploración. El retrato puede
+    // anticipar el destino, pero la escena solo cambia al confirmar los metros.
+    if (!drag.limitedDrop) this.deps.store.getState().moveTokens(positions);
     for (const { id, x, y } of positions) {
       holdDecor(this.deps.store, id, null);
       this.deps.onDrop(id, x, y);
