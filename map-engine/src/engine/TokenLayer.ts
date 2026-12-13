@@ -1,5 +1,6 @@
 import { CanvasSource, Circle, Container, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
 import { AnimatedPortrait, ARM, ARM_SHEET } from './animatedPortrait';
+import { flightShadow, TokenFlight } from './tokenFlight';
 import { blockingWalls, containsPoint, decorBox, decorHitArea, holdDecor, isDecor } from './decor';
 import type { Viewport } from 'pixi-viewport';
 import type { MapSize } from '../atlas/online/movement/movementWalls';
@@ -112,6 +113,9 @@ const DRAG_THRESHOLD_PX = 3;
 
 interface TokenView {
   root: Container;
+  /** Posición del pie durante arrastres y ajustes. El retrato puede estar por encima. */
+  ground: { x: number; y: number };
+  flight?: TokenFlight;
   drawn: MapToken;
   drawnGridSize: number;
   /** El token como lo arma Atlas: retrato en disco, vidrio y anillo. */
@@ -198,6 +202,12 @@ export class TokenLayer {
   private chipZoom = 0;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private elapsed = 0;
+  private flying: ReadonlySet<string> = new Set();
+  private shadowTexture?: Texture;
+
+  setFlyingTokens(ids: ReadonlySet<string>): void {
+    this.flying = ids;
+  }
 
   constructor(private readonly deps: TokenLayerDeps) {
     this.factory = new SpriteFactory(deps.grid);
@@ -240,17 +250,20 @@ export class TokenLayer {
   /** Los tokens de `ids` no se muestran: quien mira no los ve. */
   setHidden(ids: ReadonlySet<string>): void {
     this.hidden = ids;
-    for (const [id, view] of this.views) view.root.visible = !ids.has(id);
+    for (const [id, view] of this.views) {
+      view.root.visible = !ids.has(id);
+      if (view.flight) view.flight.shadow.visible = view.root.visible;
+    }
     this.deps.requestRender();
   }
 
   /** Misma posición y anillo que se ven al arrastrar, sujetos a la visión de esta cámara. */
-  visibleToken(id: string): { x: number; y: number; radius: number } | null {
+  visibleToken(id: string): { x: number; y: number; radius: number; lift: number } | null {
     const view = this.views.get(id);
     if (!view?.root.visible || !view.group || isDecor(view.drawn)) return null;
     const { x, y } = view.root;
     const radius = getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2;
-    return { x, y, radius };
+    return { x, y, radius, lift: view.flight?.lift ?? 0 };
   }
 
   /** El dibujo de cada token, por id: lo que la selección de Atlas mira y enmarca. */
@@ -287,7 +300,7 @@ export class TokenLayer {
       this.deps.viewport.plugins.resume('drag');
       this.deps.ruler?.end();
       view.target = { x: token.x, y: token.y };
-      view.root.position.set(token.x, token.y);
+      this.place(view, token.x, token.y);
       if (drag.moved) {
         this.deps.onDrag(token.id, token.x, token.y);
         this.deps.onCancelDrag(token.id);
@@ -311,6 +324,7 @@ export class TokenLayer {
     this.deps.ticker.remove(this.follow);
     for (const view of this.views.values()) this.clearView(view);
     this.hiddenIcon.destroy();
+    if (this.shadowTexture && this.shadowTexture !== Texture.EMPTY) this.shadowTexture.destroy(true);
     this.container.destroy({ children: true });
     this.views.clear();
     for (const texture of this.initialsArts.values()) texture.destroy(true);
@@ -323,6 +337,7 @@ export class TokenLayer {
     for (const [id, view] of this.views) {
       if (id in tokens) continue;
       this.clearView(view);
+      view.flight?.shadow.destroy();
       view.root.destroy({ children: true });
       this.views.delete(id);
       this.remoteDrags.delete(id);
@@ -352,7 +367,7 @@ export class TokenLayer {
     root.on('globalpointermove', (event) => this.moveDrag(token.id, event));
     root.on('pointerup', () => this.endDrag(token.id));
     root.on('pointerupoutside', () => this.endDrag(token.id));
-    const view: TokenView = { root, drawn: token, drawnGridSize: gridSize, target: { x: token.x, y: token.y }, group: null, drawing: 0 };
+    const view: TokenView = { root, drawn: token, drawnGridSize: gridSize, ground: { x: token.x, y: token.y }, target: { x: token.x, y: token.y }, group: null, drawing: 0 };
     this.draw(view, token, gridSize);
     this.container.addChild(root);
     return view;
@@ -524,7 +539,7 @@ export class TokenLayer {
       const other = this.views.get(each);
       if (!other || !this.deps.canMove(other.drawn)) continue;
       // Si todavía se anima el ajuste anterior, el jugador parte de la posición de la escena.
-      const origin = free ? other.root : other.drawn;
+      const origin = free ? other.ground : other.drawn;
       starts.set(each, { x: origin.x, y: origin.y });
     }
     const grabbed = starts.get(id)!;
@@ -569,7 +584,7 @@ export class TokenLayer {
       if (!other) continue;
       // La visión, la regla y el arrastre remoto reciben solo el punto alcanzado.
       const at = dragPosition(limits, first ? from : other.target, { x: from.x + dx, y: from.y + dy });
-      other.root.position.set(at.x, at.y);
+      this.place(other, at.x, at.y);
       other.target = at;
       holdDecor(this.deps.store, each, at);
       this.deps.onDrag(each, at.x, at.y);
@@ -664,6 +679,42 @@ export class TokenLayer {
     this.deps.turning!.done([...turn.before.keys()], turn.facing);
   }
 
+  private place(view: TokenView, x: number, y: number): void {
+    view.ground.x = x;
+    view.ground.y = y;
+    view.root.position.set(x, y - (view.flight?.lift ?? 0));
+    if (view.flight && view.group) view.flight.shadow.position.set(x, y + view.group.tokenSize * 0.4);
+  }
+
+  private updateFlight(view: TokenView, flying: boolean, delta: number): boolean {
+    const group = view.group;
+    if (!group || !view.root.visible) return false;
+    if (!view.flight) {
+      view.flight = new TokenFlight(this.shadowTexture ??= flightShadow(), view.drawn.id);
+      this.container.addChild(view.flight.shadow);
+      view.root.zIndex = 1;
+    }
+    const before = view.flight.lift;
+    const radius = getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2;
+    const { x, y } = view.ground;
+    const viewport = this.deps.viewport;
+    if (flying && (x + radius < viewport.left || x - radius > viewport.right ||
+        y + radius < viewport.top || y - 2 * radius > viewport.bottom)) {
+      view.flight.shadow.visible = false;
+      return false;
+    }
+    view.flight.shadow.visible = true;
+    view.flight.advance(flying, this.elapsed, delta, this.reducedMotion.matches, radius, group.alpha);
+    if (!flying && view.flight.lift === 0) {
+      view.flight.shadow.destroy();
+      delete view.flight;
+      view.root.zIndex = 0;
+    }
+    if (before === view.flight?.lift) return false;
+    this.place(view, x, y);
+    return true;
+  }
+
   /** Cada cuadro, los tokens que no están en su lugar se acercan a él. */
   private readonly follow = (ticker: Ticker): void => {
     const zoom = this.deps.viewport.scale.x;
@@ -676,12 +727,17 @@ export class TokenLayer {
     if (!this.reducedMotion.matches) this.elapsed += ticker.deltaMS;
     for (const [id, view] of this.views) {
       if (view.root.visible && view.animation?.advance(this.elapsed)) animated = true;
+      const flying = this.flying.has(id);
+      if ((view.flight || flying) && this.updateFlight(view, flying, ticker.deltaMS)) {
+        animated = true;
+        if (this.deps.selection?.ids().includes(id)) moved = true;
+      }
       if (this.dragging?.moved && this.dragging.starts.has(id)) continue;
-      const dx = view.target.x - view.root.x;
-      const dy = view.target.y - view.root.y;
+      const dx = view.target.x - view.ground.x;
+      const dy = view.target.y - view.ground.y;
       if (dx === 0 && dy === 0) continue;
-      if (isDecor(view.drawn) || Math.hypot(dx, dy) < SETTLE_DISTANCE) view.root.position.set(view.target.x, view.target.y);
-      else view.root.position.set(view.root.x + dx * share, view.root.y + dy * share);
+      if (isDecor(view.drawn) || Math.hypot(dx, dy) < SETTLE_DISTANCE) this.place(view, view.target.x, view.target.y);
+      else this.place(view, view.ground.x + dx * share, view.ground.y + dy * share);
       moved = true;
     }
     if (animated) this.deps.requestRender();

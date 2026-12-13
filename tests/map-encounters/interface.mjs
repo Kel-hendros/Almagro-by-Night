@@ -424,11 +424,12 @@ const roster = {
   subscribe: (callback) => { syncTokens = callback; },
 };
 const following = new Set(), centered = [], changes = [];
-let selectionChanged;
+let selectionChanged, flyingTokens;
 const opening = {
   encounterId: "e",
   view: {
     store: roster,
+    setFlyingTokens(ids) { flyingTokens = [...ids]; },
     selectedTokens: [],
     onSelectionChange(fn) {
       selectionChanged = fn;
@@ -616,22 +617,30 @@ const followerMenu=opening.tokenActions("h").find(item=>item.label==="Seguir en 
 assert.equal(followerMenu.children.find(c=>c.label==="Selene").checked,true);
 assert(!opening.tokenActions("h").some(e=>e.replacesRemove));
 assert(!opening.tokenActions("v").some(item=>item.label==="Seguir en iniciativa"));
+combat.instances[0].conditions = { flying: true };
 combat.instances[0].visible = false;
 publishCombat();
+assert.deepEqual(flyingTokens, ["v"]);
+assert(map.get(".turn-marker").classList.contains("has-badges"));
 assert.deepEqual(turnOrder(), ["v", "h"]);
 assert.equal(row("v").getAttribute("aria-current"), "step");
 opening.turnsPreview(true);
 assert.equal(opening.tokenActions("h").length, 0);
 assert.deepEqual(turnOrder(), ["h"]);
 assert.equal(row("h").querySelector(".turn-branch-loose").title,"Seguidor");
+assert.deepEqual(flyingTokens, []);
 assert.equal(map.get("#map-turns-round").textContent, "Ronda 1");
 assert(!map.get("#map-turns-list [aria-current]"));
 assert(map.get(".turn-marker").hidden);
 opening.turnsPreview(false);
+assert.deepEqual(flyingTokens, ["v"]);
+combat.instances[0].conditions.flying = false;
 combat.instances[0].visible = true;
 combat.instances[1].visible = false;
 publishCombat();
 assert.deepEqual(turnOrder(), ["v", "h"]);
+assert.deepEqual(flyingTokens, []);
+assert(!map.get(".turn-marker").classList.contains("has-badges"));
 const prevRpc = w.supabase.rpc;
 let advanced;
 w.supabase.rpc = async (rpc, args) => {

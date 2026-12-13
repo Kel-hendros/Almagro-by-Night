@@ -881,6 +881,11 @@ export class MapView {
     this.atlas.store.getState().setSelectMore(on);
   }
 
+  /** Efecto de vista del encuentro. No cambia la altura ni las coordenadas de juego. */
+  setFlyingTokens(ids: ReadonlySet<string>): void {
+    this.tokens.setFlyingTokens(ids);
+  }
+
   /** La iniciativa sólo mueve la cámara local. No selecciona ni mueve al personaje. */
   centerToken(id: string): boolean {
     const token = this.tokens.visibleToken(id);
@@ -891,12 +896,12 @@ export class MapView {
   }
 
   /** Sigue un token mientras sea visible. Un radio cero retira la marca de pantalla. */
-  followToken(id: string, place: (x: number, y: number, radius: number, scale: number) => void): () => void {
-    let lastX = NaN, lastY = NaN, lastRadius = NaN;
+  followToken(id: string, place: (x: number, y: number, radius: number, scale: number, lift: number) => void): () => void {
+    let lastX = NaN, lastY = NaN, lastRadius = NaN, lastLift = NaN;
     const update = () => {
       const token = this.tokens.visibleToken(id);
       if (!token) {
-        if (lastRadius !== 0) place(0, 0, 0, this.viewport.scale.x);
+        if (lastRadius !== 0) place(0, 0, 0, this.viewport.scale.x, 0);
         lastRadius = 0;
         return;
       }
@@ -905,11 +910,13 @@ export class MapView {
       const { width, height } = this.app.screen;
       const shown = x + radius > 0 && y + radius > 0 && x - radius < width && y - radius < height;
       const r = shown ? radius : 0;
-      if (x === lastX && y === lastY && r === lastRadius) return;
+      const lift = token.lift * this.viewport.scale.x;
+      if (x === lastX && y === lastY && r === lastRadius && lift === lastLift) return;
+      lastLift = lift;
       lastX = x;
       lastY = y;
       lastRadius = r;
-      place(x, y, r, this.viewport.scale.x);
+      place(x, y, r, this.viewport.scale.x, lift);
     };
     update();
     this.app.ticker.add(update);

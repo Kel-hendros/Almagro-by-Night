@@ -1129,6 +1129,10 @@ button.map-scene__menu-row:disabled {
     border: 3px solid var(--turn-active);
     box-shadow: 0 0 0 1px #0009, inset 0 0 0 1px #0009, 0 0 9px var(--turn-active);
 }
+/* Dejar el centro superior para los estados. La flecha sigue apuntando al retrato. */
+.turn-marker.has-badges {
+    transform: translate(-50%, -50%) rotate(60deg);
+}
 .turn-marker::before {
     content: "";
     position: absolute;
@@ -1787,6 +1791,7 @@ button.turn-person:hover {
 }
 .map-traits__area {
     position: absolute;
+    top: var(--flight-lift, 0px);
     width: calc(var(--diameter) * var(--scale) * 1px);
     aspect-ratio: 1;
     transform: translate(-50%, -50%);

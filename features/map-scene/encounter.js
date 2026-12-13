@@ -121,7 +121,8 @@
       ring.setAttribute("aria-hidden", "true");
       panel.before(ring);
       let current, stop;
-      function follow(id) {
+      function follow(id, hasBadges = false) {
+        ring.classList.toggle("has-badges", hasBadges);
         if (current === id) return;
         stop?.();
         stop = null;
@@ -458,7 +459,8 @@
       }
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
       magic.render(rows);
-      activeRing.follow(activeRow?.token?.id);
+      const actor = source.get(activeRow?.extraActionSourceInstanceId || activeRow?.id);
+      activeRing.follow(activeRow?.token?.id, Object.values(actor?.conditions || {}).some(Boolean));
       next.hidden = opening.scene.scene.status !== "in_game";
       next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.turnInitiative != null);
       const focus = document.activeElement;

@@ -143,28 +143,32 @@
       if (shroud) area("is-dark", shroud);
       if (row.serial) anchor.append(numberBadge(row.token, row.serial));
       panel.before(anchor);
-      const unfollow = view.followToken(id, (x, y, radius, scale) => {
+      const unfollow = view.followToken(id, (x, y, radius, scale, lift = 0) => {
         anchor.hidden = !radius;
         if (!radius) return;
         anchor.style.transform = "translate(" + x + "px," + y + "px)";
+        if (silent || shroud) anchor.style.setProperty("--flight-lift", lift + "px");
         anchor.style.setProperty("--scale", String(scale));
         anchor.style.setProperty("--radius", radius + "px");
       });
       marks.set(id, { key, remove() { unfollow(); anchor.remove(); } });
     }
     function render(rows) {
-      const keep = new Set();
+      const keep = new Set(), flying = new Set();
       for (const row of rows) {
         if (!row.token || row.isExtraAction) continue;
+        if (row.conditions?.flying) flying.add(row.token.id);
         if (!row.serial && !states.some(([k]) => row.conditions?.[k]) && !row.effects?.night_shroud && !row.effects?.silence_sphere) continue;
         keep.add(row.token.id);
         marker(row, view.store.getState().grid);
       }
+      view.setFlyingTokens?.(flying);
       for (const [id, mark] of marks) if (!keep.has(id)) { mark.remove(); marks.delete(id); }
       refresh();
     }
     return { entries, render, stop() {
       stopped = true;
+      view.setFlyingTokens?.(new Set());
       listeners.clear();
       for (const mark of marks.values()) mark.remove();
       marks.clear();
