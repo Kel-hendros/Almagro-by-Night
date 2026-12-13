@@ -1817,9 +1817,8 @@ button.turn-person:hover {
 }
 .map-shroud .map-shroud__grip {
     position: absolute;
-    /* La luna queda fuera del centro para poder agarrar un token debajo. */
-    left: calc(50% + min(35.35%, 52px));
-    top: calc(50% + min(35.35%, 52px));
+    left: 50%;
+    top: 50%;
     transform: translate(-50%, -50%);
     pointer-events: auto;
     touch-action: none;

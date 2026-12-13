@@ -1,7 +1,9 @@
 // El Manto vive con su invocador en el encuentro, pero su centro está en el mapa.
 (function initShrouds(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
-  const samePoint = (a, b) => a.x === b.x && a.y === b.y;
+  // La conversión a JSON en la base puede redondear las coordenadas.
+  const samePoint = (a, b) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+  const point = ({ x, y }) => ({ x, y });
 
   ns.bindShrouds = function ({ opening, panel, notify, gm, preview, roster, activeId }) {
     const { view, scene } = opening;
@@ -27,7 +29,10 @@
         ring.style.transform = "translate(" + x + "px," + y + "px) translate(-50%, -50%)";
         ring.style.width = diameter + "px";
       });
-      let drag, saving = false, disposed = false;
+      let drag, saving, queued, disposed = false;
+      let remote = point(light), saved = remote;
+      // El canal puede confirmar varios movimientos después de que sus RPC terminen.
+      const echoes = [];
       const label = () => "Manto de la Noche · " + light.name;
       ns.atlasControls.tooltip(grip, () => ({ label: label(),
         subtitle: "Ø " + light.diameter + " m · " + (light.movable ? "Arrastrar para mover" : "Fuera de turno") }));
@@ -38,19 +43,47 @@
         grip.classList.remove("is-dragging");
         if (held && grip.hasPointerCapture(held.pointer)) grip.releasePointerCapture(held.pointer);
       }
-      function cancel() {
-        if (!drag) return;
-        endDrag();
-        Object.assign(light, light.saved);
+      function restore() {
+        if (disposed || drag) return;
+        Object.assign(light, queued || saving || saved);
         paint();
       }
+
+      async function save(destination) {
+        // Serializar los envíos sin bloquear el próximo arrastre.
+        if (saving) {
+          queued = destination;
+          return;
+        }
+        saving = destination;
+        echoes.push(destination);
+        try {
+          const { error } = await global.supabase.rpc("move_map_shroud", {
+            p_encounter_id: opening.encounterId, p_light_id: light.id,
+            p_x: destination.x, p_y: destination.y,
+          });
+          if (error) throw error;
+          if (echoes.includes(destination)) saved = destination;
+        } catch (error) {
+          const index = echoes.indexOf(destination);
+          if (index >= 0) echoes.splice(index, 1);
+          if (!disposed) notify(error.code === "42501" ? "Revisá el turno del invocador." : "No se pudo mover el Manto.", true);
+        } finally {
+          saving = null;
+          const next = queued;
+          queued = null;
+          if (!disposed && light.movable && next && !samePoint(next, saved)) void save(next);
+          restore();
+        }
+      }
+
       grip.onpointerdown = event => {
-        if (event.button !== 0 || drag || saving || !light.movable) return;
+        if (event.button !== 0 || drag || !light.movable) return;
         event.preventDefault();
         grip.setPointerCapture(event.pointerId);
         const rect = ring.getBoundingClientRect();
-        drag = { pointer: event.pointerId, dx: rect.left + rect.width / 2 - event.clientX,
-          dy: rect.top + rect.height / 2 - event.clientY };
+        drag = { pointer: event.pointerId, start: point(light),
+          dx: rect.left + rect.width / 2 - event.clientX, dy: rect.top + rect.height / 2 - event.clientY };
         grip.classList.add("is-dragging");
       };
       grip.onpointermove = event => {
@@ -58,37 +91,41 @@
         Object.assign(light, view.lightPosition(event.clientX + drag.dx, event.clientY + drag.dy));
         paint();
       };
-      grip.onpointercancel = grip.onlostpointercapture = cancel;
-      grip.onpointerup = async event => {
+      grip.onpointercancel = grip.onlostpointercapture = event => {
         if (drag?.pointer !== event.pointerId) return;
         endDrag();
-        if (!light.movable || samePoint(light, light.saved)) return;
-        const destination = { x: light.x, y: light.y };
-        const before = light.saved;
-        saving = true;
-        try {
-          const { error } = await global.supabase.rpc("move_map_shroud", {
-            p_encounter_id: opening.encounterId, p_light_id: light.id,
-            p_x: destination.x, p_y: destination.y,
-          });
-          if (error) throw error;
-          if (samePoint(light.saved, before)) light.saved = destination;
-        } catch (error) {
-          if (!disposed) notify(error.code === "42501" ? "Revisá el turno del invocador." : "No se pudo mover el Manto.", true);
-        } finally {
-          saving = false;
-          if (!disposed) {
-            Object.assign(light, light.saved);
-            paint();
-          }
-        }
+        restore();
+      };
+      grip.onpointerup = event => {
+        if (drag?.pointer !== event.pointerId) return;
+        const moved = !samePoint(light, drag.start);
+        endDrag();
+        if (light.movable && moved) return save(point(light));
+        restore();
       };
       return {
         light,
         update(current) {
-          if (drag && (!current.movable || !samePoint(light.saved, current))) cancel();
-          light.saved = { x: current.x, y: current.y };
-          if (!drag && !saving) Object.assign(light, light.saved);
+          // Un repintado de iniciativa con los mismos datos no es un movimiento.
+          if (!samePoint(remote, current)) {
+            remote = point(current);
+            const index = echoes.findIndex(pos => samePoint(pos, remote));
+            if (index >= 0) {
+              echoes.splice(0, index + 1);
+              if (!echoes.length) saved = remote;
+            } else {
+              // Movimiento de otra vista. Conservar el envío aún sin confirmar.
+              const pending = echoes.includes(saving);
+              echoes.length = 0;
+              if (pending) echoes.push(saving);
+              saved = remote;
+            }
+          }
+          if (!current.movable) {
+            queued = null;
+            if (drag) endDrag();
+          }
+          if (!drag && !saving) Object.assign(light, saved);
           light.movable = current.movable;
           light.diameter = current.diameter;
           light.name = current.name;

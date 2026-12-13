@@ -397,13 +397,57 @@ load(w, "features/map-scene/shrouds.js");
   shrouds.render();
   assert.equal(grip.getAttribute("aria-disabled"), "false");
   assert.equal(lights[0].x, 120);
+
+  const originalRpc = w.supabase.rpc;
+  const requests = [];
+  w.supabase.rpc = (name, args) => new Promise(resolve => requests.push({ name, args, resolve }));
+  function dragTo(x) {
+    grip.onpointerdown(start);
+    grip.onpointermove({ ...start, clientX: x, clientY: 180 });
+  }
+  function receive(x) {
+    caster.effects.shroud_light.x = x;
+    shrouds.render();
+  }
+  dragTo(200);
+  const first = grip.onpointerup(start);
+  assert.equal(requests[0].name, "move_map_shroud");
+  assert.equal(requests[0].args.p_light_id, "mine");
+  dragTo(300);
+  grip.onpointerup(start);
+  assert.equal(requests.length, 1);
+  requests[0].resolve({});
+  await first;
+  assert.equal(requests[1].args.p_x, 300);
+  assert.equal(lights[0].x, 300);
+  requests[1].resolve({});
+  await tick();
+  shrouds.render(); // La iniciativa aún tiene el centro original.
+  assert.equal(lights[0].x, 300);
+  receive(200 + 1e-10);
+  assert.equal(lights[0].x, 300);
+  dragTo(400);
+  receive(300); // La confirmación anterior no interrumpe este arrastre.
+  assert.equal(lights[0].x, 400);
+  const third = grip.onpointerup(start);
+  receive(400);
+  receive(450); // El narrador la movió después de la confirmación.
+  requests[2].resolve({});
+  await third;
+  assert.equal(lights[0].x, 450);
+  dragTo(500);
+  const rejected = grip.onpointerup(start);
+  requests[3].resolve({ error: { code: "42501" } });
+  await rejected;
+  assert.equal(lights[0].x, 450);
+  w.supabase.rpc = originalRpc;
   caster.effects = {};
   shrouds.render();
   assert.equal(lights.length, 1);
   assert(!map.get(".map-shroud"));
   shrouds.stop();
   assert.equal(lights.length, 0);
-  console.log("OK: Mantos superpuestos, movimiento independiente, Celeridad y cambio de turno durante el arrastre");
+  console.log("OK: Mantos superpuestos, arrastres consecutivos, confirmaciones tardías y cambio de turno");
 }
 load(w, "features/map-scene/token-magic.js");
 load(w, "features/map-scene/encounter.js");
