@@ -45,6 +45,8 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `styles/_main-rules.scss`
 - `styles/_tokens.scss`
 - `types.ts`
+- `types/pinIconPaths.ts`
+- `types/pinIcons.ts`
 - `types/wallTypes.ts`
 - `types/widgetIcons.ts`
 - `vision/measureOrigin.ts`

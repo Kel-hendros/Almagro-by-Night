@@ -9,7 +9,7 @@ import type { ViewAtlasState, ViewAtlasStore } from '../atlas/storeFactory';
 import { isPinLabelKind, nextPinLabel } from '../atlas/tools/pinLabels';
 import { MAX_PIN_NAME } from '../atlas/tools/pinNames';
 import { shownToPlayers } from '../atlas/tools/pinSharing';
-import { DEFAULT_PIN_ICON, PIN_ICON_GROUPS, PIN_ICON_PATHS, PIN_PALETTE, resolvePinIcon } from '../atlas/types/pinIcons';
+import { DEFAULT_PIN_ICON, PIN_ICON_GROUPS, PIN_ICON_PATHS, PIN_PALETTE, getPinIconDefinition, resolvePinIcon, type PinIconDefinition } from '../atlas/types/pinIcons';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
 import type { AtlasStore, MapMenuEntry } from './atlasStore';
 import type { MapPin, SceneStore } from './sceneStore';
@@ -79,16 +79,29 @@ type Listener = (state: ViewAtlasState, previous: ViewAtlasState) => void;
 /** Cuánto puede moverse el puntero, en píxeles de pantalla, para que un clic de jugador sobre una chincheta siga siendo un clic. */
 const CLICK_SLACK = 5;
 
+function iconChoice(icon: PinIconDefinition): PinIconChoice {
+  return { id: icon.id, name: icon.name, color: icon.tone.dark, path: PIN_ICON_PATHS[icon.id], sample: null };
+}
+
 const ICON_GROUPS: PinNote['iconGroups'] = [
   ...PIN_ICON_GROUPS.map((group) => ({
     name: group.name,
-    icons: group.places.map((icon) => ({ id: icon.id as string, name: icon.name, color: icon.tone.dark, path: PIN_ICON_PATHS[icon.id], sample: null })),
+    icons: group.places.map(iconChoice),
   })),
   {
-    name: 'Secuencia',
+    name: 'Secuencias',
     icons: PIN_PALETTE.flatMap((slot) => (slot.kind === 'label' ? [{ id: slot.id as string, name: slot.name, color: null, path: null, sample: slot.sample }] : [])),
   },
 ];
+
+const offered = new Set(ICON_GROUPS.flatMap((group) => group.icons.map(({ id }) => id)));
+
+// Un POI antiguo conserva su ícono en la nota y permite volver a elegirlo al editar.
+function groupsFor(icon: string): PinNote['iconGroups'] {
+  const id = resolvePinIcon(icon);
+  if (offered.has(id) || isPinLabelKind(id)) return ICON_GROUPS;
+  return [{ name: 'Ícono actual', icons: [iconChoice(getPinIconDefinition(id))] }, ...ICON_GROUPS];
+}
 
 /**
  * Las chinchetas del mapa. Las dibuja, las arrastra y les abre el menú la pieza de Atlas
@@ -325,14 +338,15 @@ export class Pins {
 
   private note(mode: PinNote['mode'], id: string | null, at?: { x: number; y: number }): PinNote {
     const pin = id === null ? undefined : this.deps.scene.getState().pins[id];
+    const values = this.values(pin);
     return {
-      ...this.values(pin),
+      ...values,
       mode,
       id,
       canEdit: this.gm(),
       isNew: id === null,
       maxName: MAX_PIN_NAME,
-      iconGroups: ICON_GROUPS,
+      iconGroups: groupsFor(values.icon),
       edit: () => {
         if (id !== null && this.gm()) this.edit(id);
       },
@@ -379,7 +393,7 @@ export class Pins {
       ...(values.shown && { readable: true as const }),
       ...(values.body.trim() && { body: values.body }),
     });
-    this.nextIcon = icon;
+    if (offered.has(icon)) this.nextIcon = icon;
     this.toolChanged();
   }
 }

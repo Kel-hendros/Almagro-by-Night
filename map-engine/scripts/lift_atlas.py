@@ -39,6 +39,19 @@ DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 # Se comprueba cada cambio: si cambia el original, revisar antes de regenerar.
 PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
 MAP_EDITS = {
+    # El catálogo de POI y sellos se mantiene en el motor. Registrar también los
+    # lugares retirados para que las escenas guardadas conserven sus siluetas.
+    'types/pinIconPaths.ts': [
+        (r'^import \{ WIDGET_ICON_PATHS \}', "import { POI_PATHS } from '../../engine/poiIcons';\nimport { WIDGET_ICON_PATHS }"),
+        (r'^export const PIN_ICON_PATHS = \{', 'export const PIN_ICON_PATHS = {\n  ...POI_PATHS,'),
+    ],
+    'types/pinIcons.ts': [
+        (r'^import \{ PIN_ICON_PATHS,', "import { poiPlaces } from '../../engine/poiIcons';\nimport { PIN_ICON_PATHS,"),
+        (r'^export const PIN_PLACE_GROUPS:', 'const ATLAS_PLACE_GROUPS:'),
+        (r'^export const PIN_PALETTE:', 'export const PIN_PLACE_GROUPS = poiPlaces(ATLAS_PLACE_GROUPS, TONES);\n\nexport const PIN_PALETTE:'),
+        (r"t\('pin\.group\.marks'\)", "'Íconos'"),
+        (r'^    \.\.\.PIN_PLACE_GROUPS\.flatMap', '    ...ATLAS_PLACE_GROUPS.flatMap((group) => group.places),\n    ...PIN_PLACE_GROUPS.flatMap'),
+    ],
     # Una regla momentánea no deja una chincheta ni conserva nada con Mayús.
     'pixi/measure/LiveMeasuring.ts': [
         (r'if \(measureToolInUse\(this.deps.store.getState\(\)\).keep !== shift',

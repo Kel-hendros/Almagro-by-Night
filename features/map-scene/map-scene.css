@@ -465,7 +465,7 @@ button.map-scene__menu-row:disabled {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    max-height: 15rem;
+    max-height: min(23rem, 46vh);
     padding-right: 0.25rem;
     overflow-y: auto;
 }
@@ -477,8 +477,8 @@ button.map-scene__menu-row:disabled {
 }
 
 .map-scene__pin-icon-list {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(2rem, 1fr));
     gap: 0.25rem;
 }
 
@@ -486,7 +486,7 @@ button.map-scene__menu-row:disabled {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.25rem;
+    width: 100%;
     height: 2.25rem;
     padding: 0;
     border: 1px solid transparent;
