@@ -312,13 +312,35 @@ w.ABNMapScene = {
   lightPanel: stub,
   tokenDialog: stub,
   lightingSettings: stub,
-  pinNote: stub,
-
 };
 load(w, "features/map-scene/atlas-controls.js");
+load(w, "features/map-scene/pin-note.js");
 load(w, "features/map-scene/toolbar-catalog.js");
 load(w, "features/map-scene/toolbar.js");
 w.ABNMapScene.atlasControls.tooltip = noop;
+{
+  const editor = w.ABNMapScene.pinNote;
+  const host = map.get("#map-scene-pin-note");
+  let saved;
+  editor.show({
+    mode: "edit", isNew: false, name: "Capilla", maxName: 80, body: "", iconGroups: [],
+    showName: false, shown: true, save: values => { saved = values; },
+  }, "c");
+  const [name, reveal] = host.querySelectorAll('[role="switch"]');
+  const states = () => [name, reveal].map(node => node.getAttribute("aria-checked"));
+  assert.deepEqual(states(), ["false", "true"]);
+  name.click();
+  assert.deepEqual(states(), ["true", "true"]);
+  name.click();
+  reveal.dispatchEvent(new w.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  assert.deepEqual(states(), ["false", "false"]);
+  name.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.deepEqual(states(), ["true", "false"]);
+  host.querySelector(".atlas-modal-footer .btn--default").click();
+  assert.deepEqual([saved.showName, saved.shown], [true, false]);
+  editor.show(null);
+  console.log("OK: los interruptores del POI reflejan y guardan cada cambio de forma independiente");
+}
 const grid = { size: 70, offsetX: 0, offsetY: 0, alpha: 0.67 };
 const view = new Proxy(
   {

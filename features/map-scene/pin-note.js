@@ -153,7 +153,13 @@
     label.id = nextId();
     text.append(label);
     if (hintText) text.append(element("span", "atlas-edit-token__hint", hintText));
-    const toggle = controls().toggle({ labelledBy: label.id, onChange });
+    const toggle = controls().toggle({
+      labelledBy: label.id,
+      onChange(next) {
+        toggle.update(next);
+        onChange(next);
+      },
+    });
     toggle.update(value);
     node.append(text, toggle.node);
     return node;
