@@ -1064,6 +1064,8 @@ button.map-scene__menu-row:disabled {
 
 #map-turns {
     position: absolute;
+    box-sizing: border-box;
+    width: 316px;
     top: 14px;
     right: 14px;
     z-index: 3;
@@ -1077,7 +1079,6 @@ button.map-scene__menu-row:disabled {
     backdrop-filter: blur(12px);
 }
 #map-turns[open] {
-    width: 316px;
     max-height: calc(100% - 28px);
     overflow-y: auto;
     overscroll-behavior: contain;
