@@ -1961,3 +1961,106 @@ button.turn-person:hover {
 }
 .turn-branch-loose svg { width: 16px; height: 16px; }
 #map-turns-list [aria-current] .turn-branch { color: var(--turn-active); }
+
+/* Movimiento de la acción activa. El origen se queda en el suelo durante el arrastre. */
+.map-scene__canvas {
+    --travel-green: color-mix(in srgb, var(--color-success) 48%, #62f5a8);
+    --travel-orange: color-mix(in srgb, var(--color-warning) 40%, #ff8c34);
+    --travel-red: color-mix(in srgb, var(--color-danger) 46%, #ff8989);
+}
+.travel-area, .travel-inner, .travel-warning {
+    position: absolute;
+    pointer-events: none;
+}
+.travel-area, .travel-inner {
+    border-radius: 50%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+    border: 1.5px solid color-mix(in srgb, currentColor 75%, transparent);
+}
+.travel-area {
+    z-index: 1;
+    color: var(--travel-orange);
+    background: radial-gradient(closest-side, transparent var(--travel-free),
+        color-mix(in srgb, currentColor 6%, transparent) var(--travel-free),
+        color-mix(in srgb, currentColor 14%, transparent));
+}
+.travel-inner {
+    top: 50%;
+    left: 50%;
+    width: var(--travel-free);
+    color: var(--travel-green);
+    background: radial-gradient(closest-side, transparent, color-mix(in srgb, currentColor 14%, transparent));
+}
+.travel-area::before, .travel-inner::before, .travel-warning {
+    font: 600 12px/1.3 var(--app-font-body);
+    background: rgb(21 19 22 / 94%);
+    box-shadow: 0 1px 6px #0006;
+    white-space: nowrap;
+    border-radius: 7px;
+    padding: 3px 8px;
+}
+.travel-area::before, .travel-inner::before {
+    position: absolute;
+    content: attr(data-distance);
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+.travel-bar, .travel-warning { --travel-color: var(--travel-green); }
+:is(.travel-bar, .travel-warning)[data-level="used"] { --travel-color: var(--travel-orange); }
+:is(.travel-bar, .travel-warning)[data-level="over"] { --travel-color: var(--travel-red); }
+.travel-warning {
+    z-index: 3;
+    transform: translateX(-50%);
+    color: var(--travel-color);
+    border: 1px solid color-mix(in srgb, currentColor 58%, transparent);
+}
+.travel-bar:not([hidden]) {
+    position: absolute;
+    z-index: 4;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 7px 7px 14px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 13px;
+    overflow: hidden;
+    max-width: calc(100% - 14px);
+    box-sizing: border-box;
+    box-shadow: 0 4px 16px #0005;
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    font: 600 14px/1.2 var(--app-font-body);
+    font-variant-numeric: tabular-nums;
+}
+.travel-bar > svg { width: 18px; height: 18px; color: var(--travel-color); }
+.travel-count { white-space: nowrap; }
+.travel-state {
+    font-size: 13px;
+    border-left: 1px solid var(--color-border-strong);
+    padding-left: 10px;
+    color: color-mix(in srgb, var(--travel-color) 65%, var(--color-text-primary));
+}
+.travel-undo { width: 30px; height: 30px; flex: none; }
+.travel-undo svg { width: 16px; height: 16px; }
+.travel-track {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--color-border-strong);
+}
+.travel-fill {
+    display: block;
+    height: 100%;
+    width: var(--travel-percent);
+    background: var(--travel-color);
+}
+@media (max-width: 520px) {
+    .travel-bar:not([hidden]) { gap: 7px; padding-left: 10px; width: max-content; }
+    .travel-bar > svg { display: none; }
+    .travel-state { font-size: 12px; padding-left: 7px; }
+}

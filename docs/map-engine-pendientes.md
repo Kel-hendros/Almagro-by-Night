@@ -11,10 +11,10 @@ Los jugadores ya frenan ante paredes y puertas cerradas durante el arrastre y al
 
 | Falta | Cómo quedó listo |
 |---|---|
-| **Las fichas que ya existen no tienen velocidades guardadas.** Hasta que una ficha se guarde una vez, su token camina 7 m y no ofrece el submenú Movimiento. | La ficha las calcula y las guarda sola en cada guardado (`features/character-sheets/modules/movement.js` → `data.movement.speeds`). Falta decidir si se recorren las fichas una vez para llenarlas, o se espera a que cada jugador abra la suya. |
+| **Velocidades fuera de combate.** Las fichas antiguas pueden carecer de `movement.speeds`. | El movimiento en combate se calcula directamente a partir de Destreza, sus aumentos temporales y la salud. La regla general fuera de combate aún puede mostrar 7 m hasta el primer guardado de la ficha. |
 | **Probar ficha → token con una ficha real.** Se probó poniéndole las velocidades a mano a un token. | El trigger `map_tokens_follow_sheet_speeds` copia `data.movement.speeds` al token cuando cambian; `map_tokens_take_sheet_speeds` las pone al sumar el token (`sql/map_tokens_movement.sql`, aplicada). |
 | **La ficha no muestra sus velocidades**, solo las guarda. | `ABNSheetMovement.getMovementData()` devuelve la lista lista para dibujar. Falta el lugar en la ficha. |
-| **Celeridad no cuenta.** | La regla vive toda en `speedsFor(destreza, nivelDeSalud)` de `movement.js`: es el único lugar a tocar. El mapa no sabe de V20. |
+| **Celeridad.** | Cada acción extra empieza su propio recorrido. El gasto de sangre se conserva hasta el próximo turno normal del personaje. |
 | **Contar lo movido por turno.** Hoy cada arrastre se mide desde cero. | Atlas ya lo sabe hacer (`countPerTurn` en las reglas, `countDrop` de `DragRuler`). Acá está apagado: `MOVEMENT_RULES.countPerTurn = false`, y el estado dice `initiative: undefined` y `countTurnMove` no hace nada (`engine/atlasStore.ts`). Se prende cuando el mapa conozca los turnos del encuentro. |
 | **La regla del arrastre la ve solo quien arrastra.** | `DragRuler.path()` da el camino que se muestra; Atlas lo comparte con `online/gm/moveShare.ts`. Acá ya viaja el arrastre en vivo (`onTokenDrag` / `showRemoteDrag`): falta mandar el camino por ahí. |
 | **El color de la línea casi no se ve en una escena oscura.** | Está como en Atlas: debajo de la iluminación. La etiqueta con los metros sí se lee. A decidir si se sube de capa. |
@@ -160,7 +160,15 @@ suprimir, deshacer y volver a abrir la escena.
 
 El panel flotante muestra la salud del personaje propio y de los participantes que controla el narrador. El puntero sobre una fila atenúa el mapa y destaca el token, y el clic en la identidad centra la cámara local sin cambiar el zoom. El aro y la flecha del turno comparten el color de la fila activa. Para Celeridad se sigue al personaje de origen. No se marca ni se centra un token fuera de la visión del jugador.
 
-La flecha abre acciones del narrador en vez de repetir la ficha. Permite ocultar o mostrar el token y tirar por un PNJ pendiente. El turno se avanza únicamente con «Siguiente turno» al pie del panel. Las tiradas de los PJ siguen saliendo de sus hojas. Los datos de ficha se consultan por separado. La vista de jugador y la previsualización ocultan a los participantes ocultos y sus acciones adicionales. El narrador puede corregir resultados, tirar por los PNJ pendientes, iniciar combate, pasar de turno y reiniciar la iniciativa. Los participantes con iniciativa y en condiciones de actuar siguen el mismo orden, visibles u ocultos. Ocultar o revelar conserva la tirada, el turno y la ronda. Si actúa alguien oculto, el jugador ve la ronda sin una fila activa. Las acciones de Celeridad caducan al cambiar la ronda. Reiniciar conserva los tokens y sus fichas. La ejecución de efectos de poderes y los límites de movimiento quedan pendientes.
+La flecha abre acciones del narrador en vez de repetir la ficha. Permite ocultar o mostrar el token y tirar por un PNJ pendiente. El turno se avanza únicamente con «Siguiente turno» al pie del panel. Las tiradas de los PJ siguen saliendo de sus hojas. Los datos de ficha se consultan por separado. La vista de jugador y la previsualización ocultan a los participantes ocultos y sus acciones adicionales. El narrador puede corregir resultados, tirar por los PNJ pendientes, iniciar combate, pasar de turno y reiniciar la iniciativa. Los participantes con iniciativa y en condiciones de actuar siguen el mismo orden, visibles u ocultos. Ocultar o revelar conserva la tirada, el turno y la ronda. Si actúa alguien oculto, el jugador ve la ronda sin una fila activa. Las acciones de Celeridad caducan al cambiar la ronda. Reiniciar conserva los tokens y sus fichas.
+
+### Movimiento en combate
+
+Al seleccionar al participante activo se ven dos radios con los metros que le quedan. El verde llega hasta la mitad del máximo de carrera y el naranja hasta el máximo. Desde Herido desaparece el verde y se usan 7, 3, 1 y 0 m según el nivel. El arrastre suma los tramos recorridos según la escala del mapa. Tanto **Acción utilizada** como **Velocidad superada** son avisos informativos. Se mantienen las reglas de paredes y de turno.
+
+El jugador y el narrador tienen la barra del PJ con la distancia y la opción de deshacer. Los demás jugadores solo ven el aviso si ven al PJ. El recorrido, los radios y los avisos de un PNJ quedan reservados al narrador, incluso si delega el control. Las invocaciones tienen su propia acción y comparten la ayuda con su controlador.
+
+Cuando el narrador desplaza al PJ, se conserva el gasto y se fija un nuevo punto de retorno. La base guarda solo el último recorrido de cada encuentro en `map_combat.turn_travel`. La acción se identifica por `moveTurnId` y la lectura se filtra en `map_turn_travel`.
 
 ### Resistencia y salud desde la iniciativa
 
@@ -233,5 +241,5 @@ Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 | Falta | Cómo quedó listo |
 |---|---|
 | **Aplicar y probar en Supabase** `sql/map_grid_scale.sql` (metros por casilla), `sql/map_grid_opacity.sql` (visibilidad) y `sql/map_encounters.sql` después de `sql/map_scenes.sql` y `encounter_bridge.sql`, antes de publicar el cliente. | Mesa crea juntos un encuentro y una escena. El encuentro controla el acceso. Los enlaces de la ficha también resuelven la escena por `encounter_id`. Los encuentros sin escena quedan fuera de la aplicación y se conservan sus datos y archivos. Ver [pruebas y permisos](../tests/map-encounters/README.md). |
-| **Participantes e iniciativa.** | Después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`, aplicar `sql/map_initiative.sql` y luego `sql/map_health.sql` antes de publicar el cliente. La mesa local ya usa esta versión. |
+| **Participantes e iniciativa.** | Después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`, aplicar `sql/map_initiative.sql` y luego `sql/map_health.sql` y `sql/map_movement.sql` antes de publicar el cliente. La mesa local ya usa esta versión. |
 | **La regla "sin grilla en la lógica" de `CLAUDE.md`.** Los tokens se ajustan a la grilla al soltarlos, como en Atlas. | A revisar: o se cambia la regla para el mapa nuevo, o se apaga el ajuste. |

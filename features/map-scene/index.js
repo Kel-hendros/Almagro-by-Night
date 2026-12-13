@@ -1273,10 +1273,18 @@
       canMove: (token) => !!opening.scene && opening.scene.canMove(token),
       controlsToken: (token) => !!opening.scene && opening.scene.controlsToken(token),
       onDoorRequest: (doorId, tokenId) => opening.scene?.requestDoor(doorId, tokenId),
-      onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
+      onTokenDrag: (id, x, y) => {
+        opening.movement?.drag(id, x, y);
+        opening.scene?.sendDrag(id, x, y);
+      },
+      onPlayerPick: (id) => opening.movement?.pick(id),
+      onTokenDragCancel: (id) => opening.movement?.cancel(id),
+      turnRuler: (id) => opening.movement?.ruler(id),
       onLaser: (state) => opening.scene?.sendLaser(state),
       fogPictureUrl,
-      onTokenDrop: (id, x, y) => opening.scene?.dropToken(id, x, y),
+      onTokenDrop: (id, x, y) => {
+        if (!opening.movement?.drop(id, x, y)) opening.scene?.dropToken(id, x, y);
+      },
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
       canEdit: () => opening.scene?.role === "narrator",
       onNotice: (text) => setMessage(text),
@@ -1307,6 +1315,7 @@
           setMessage(message, true);
         },
         onDoorPrompt: (doorId, prompt) => showDoorPrompt(opening, doorId, prompt),
+        onTokenSaved: (id) => opening.movement?.saved(id),
         onDoorNotice: (message) => { if (current === opening) setMessage(message); },
         onSceneChange: (scene) => {
           if (current !== opening) return;

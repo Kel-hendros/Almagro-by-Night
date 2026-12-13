@@ -75,3 +75,13 @@ Aplicar `sql/map_magic.sql` después de `sql/map_initiative.sql`. La prueba de b
 6. En el turno de un personaje con Extinción 1, activar **Poderes → Esfera de Silencio**. El círculo de 6 m de radio debe seguir al personaje al moverlo y hacer zoom. Comprobar que un token visible tenga el ícono de silencio cuando su centro esté dentro o justo en el borde y lo pierda al salir. Si hay dos esferas superpuestas, la marca debe durar hasta salir de ambas. El audio de la mesa se mantiene sin cambios.
 
 Para comprobar **Retirar invocación**, invocar tres brazos y retirar el segundo con clic derecho desde la ficha de su invocador mientras está activo. Deben quedar el 1 y el 3 en el mapa y en la iniciativa. Al pulsar **Siguiente turno** debe actuar el 3. Repetir como narrador y comprobar que **Retirar brazos** en el invocador siga quitando todos los suyos. Un seguidor común no debe ofrecer el retiro.
+
+## Movimiento durante el combate
+
+Aplicar `sql/map_initiative.sql` y luego `sql/map_movement.sql` en la base local. Cada avance de iniciativa genera un identificador de movimiento independiente, incluso en las acciones de Celeridad. La reserva de sangre conserva su ciclo propio.
+
+1. Entrar con un narrador y dos jugadores. Seleccionar el PJ activo con Destreza 4 y sin heridas. El dueño y el narrador pueden ver los radios de 16 y 32 m. Al arrastrar aparece la barra. Hacer varios tramos con cambio de dirección y comprobar que los metros se suman según la escala de la grilla.
+2. Pasar de 16 m y después de 32 m. Todos los que ven el PJ deben ver **Acción utilizada** y luego **Velocidad superada**. El segundo jugador sigue sin ver la barra ni la opción de deshacer. La distancia nunca impide mover ni tirar.
+3. Recargar y deshacer. Comprobar la posición inicial y el contador. Si el narrador desplazó al PJ, volver hasta ese punto y conservar los metros gastados antes de ese desplazamiento.
+4. Avanzar a un PNJ visible y superar la velocidad. Solo el narrador ve los radios, el contador y los avisos. Repetir con un PNJ delegado. Las invocaciones dan la ayuda a quien las controla durante su propia acción.
+5. Cambiar la salud y comprobar que los límites se ajustan. Desde Herido la zona verde desaparece. Terminar el turno y comprobar que todo se limpia.

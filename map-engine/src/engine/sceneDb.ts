@@ -81,6 +81,7 @@ export interface OpenSceneOptions {
   onClosed?(): void;
   onDoorPrompt?(doorId: string, prompt: DoorPrompt | null): void;
   onDoorNotice?(message: string): void;
+  onTokenSaved?(id: string): void;
 }
 
 export interface OpenScene {
@@ -99,7 +100,7 @@ export interface OpenScene {
   /** Avisar a los demás que el token `id` se arrastra por `x`, `y`. */
   sendDrag(id: string, x: number, y: number): void;
   /** Guardar que el token `id` quedó en `x`, `y`. */
-  dropToken(id: string, x: number, y: number): Promise<void>;
+  dropToken(id: string, x: number, y: number, travel?: { p_turn: string; p_meters: number; p_notice: string | null }): Promise<unknown>;
   addToken(token: NewToken): Promise<MapToken>;
   /** Suma varios tokens de una vez (las copias de un pegado o un duplicado), en el orden dado. */
   addTokens(tokens: NewToken[]): Promise<MapToken[]>;
@@ -991,6 +992,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       const mine = tokenWrites.has(token.id) ? store.getState().tokens[token.id] : undefined;
       store.getState().putToken(mine ? { ...mine, x: token.x, y: token.y } : token);
       endRemoteDrag(token.id);
+      options.onTokenSaved?.(token.id);
     })
     // Un borrado solo trae el id de la fila, así que no se puede filtrar por escena.
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'map_tokens' }, ({ old }) => {
@@ -1112,12 +1114,15 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       send('laser', { who: laserId, ...state });
     },
     sendDrag: drags.queue,
-    async dropToken(id, x, y) {
+    async dropToken(id, x, y, travel) {
       drags.clear();
-      const { error } = await client.rpc('move_map_token', { p_token_id: id, p_x: x, p_y: y });
+      const args = { p_token_id: id, p_x: x, p_y: y };
+      const { data, error } = travel
+        ? await client.rpc('map_turn_travel', { ...args, ...travel, p_op: 'move' })
+        : await client.rpc('move_map_token', args);
       if (!error) {
         saved.set(id, { x, y });
-        return;
+        return data;
       }
       const back = saved.get(id);
       if (back) store.getState().moveToken(id, back.x, back.y);

@@ -115,7 +115,7 @@
       return node;
     }
     // Los aros van encima del lienzo, sin alterar la luz, la selección ni el color del token.
-    function marker(className) {
+    function marker(className, onPlace) {
       const ring = element("span", className);
       ring.hidden = true;
       ring.setAttribute("aria-hidden", "true");
@@ -130,6 +130,7 @@
         ring.hidden = true;
         if (!id) return;
         stop = opening.view.followToken(id, (x, y, radius) => {
+          onPlace?.(x, y, radius);
           ring.hidden = !radius;
           if (!radius) return;
           ring.style.left = x + "px";
@@ -139,7 +140,7 @@
       }
       return { follow, remove() { stop?.(); ring.remove(); } };
     }
-    const activeRing = marker("turn-marker");
+    const activeRing = marker("turn-marker", (x, y, radius) => opening.movement?.place(x, y, radius));
     const spotlight = marker("turn-spotlight");
     const clearHover = () => spotlight.follow(null);
     let lastActiveId;
@@ -170,6 +171,7 @@
         li.classList.toggle("turn-selected", selected);
       });
       if (reveal && firstNew) revealRow(firstNew);
+      if (reveal) opening.movement?.selection();
     }
     const stopSelection = narrator ? opening.view.onSelectionChange(() => syncSelection(true)) : null;
     panel.ontoggle = () => {
@@ -431,6 +433,7 @@
 
     const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants, numberBadge,
       preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
+    const movement = opening.movement = ns.turnMovement.bind({ opening, panel, gm, notify, preview: () => preview });
     opening.tokenActions = (id) => {
       const entries = magic.entries(id);
       const menu = entries.length && followerMenu(id);
@@ -460,6 +463,7 @@
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
       magic.render(rows);
       const actor = source.get(activeRow?.extraActionSourceInstanceId || activeRow?.id);
+      movement.render(data, activeRow, actor);
       activeRing.follow(activeRow?.token?.id, Object.values(actor?.conditions || {}).some(Boolean));
       next.hidden = opening.scene.scene.status !== "in_game";
       next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.turnInitiative != null);
@@ -549,6 +553,8 @@
       disposed = true;
       stop();
       stopSelection?.();
+      movement.stop();
+      delete opening.movement;
       magic.stop();
       opening.tokenActions = null;
       participants.stop();

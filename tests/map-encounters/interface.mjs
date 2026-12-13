@@ -68,6 +68,7 @@ function mock(w) {
       };
     },
     async rpc(name, args) {
+      if (name === "map_turn_travel") return { data: { revision: 0, meters: 0 } };
       if (name === "rename_map_encounter") return { data: args.p_name };
       if (name === "map_scene_role") return { data: active ? "player" : null };
       if (name === "get_active_encounter_for_chronicle")
@@ -566,6 +567,51 @@ load(w, "features/map-scene/shrouds.js");
   console.log("OK: Mantos superpuestos, pérdida de captura, arrastres consecutivos, confirmaciones tardías y cambio de turno");
 }
 load(w, "features/map-scene/token-magic.js");
+load(w, "features/map-scene/turn-movement.js");
+{
+  const { status } = w.ABNMapScene.turnMovement;
+  const range = w.ABNSheetMovement.combatRange;
+  const healthy = range(4, -1);
+  assert.equal(status(16, healthy), "free");
+  assert.equal(status(16.01, healthy), "used");
+  assert.equal(status(32, healthy), "used");
+  assert.equal(status(32.01, healthy), "over");
+  assert.equal(status(8, range(4, 2)), "free");
+  assert.equal(status(9, range(4, 2)), "used");
+  assert.equal(status(1, range(4, 3)), "used");
+  assert.equal(status(8, range(4, 3)), "over");
+  assert.equal(details.combatRange.max, 3);
+  assert.equal(status(2, range(4, 5)), "over");
+  assert.equal(status(1, range(4, 6)), "over");
+}
+{
+  // Un PNJ delegado puede moverse, sin exponer los avisos a quien lo maneja.
+  const token = { id: "guard", x: 0, y: 0 };
+  const moves = [];
+  const movement = w.ABNMapScene.turnMovement.bind({
+    opening: {
+      scene: {
+        scene: {status:"in_game"},
+        dropToken: async (...args) => { moves.push(args); return null; },
+      },
+      view: {
+        store: { getState: () => ({ tokens: { guard: token } }) },
+        travelMeters: () => 40,
+      },
+    },
+    panel: map.get("#map-turns"), notify: noop, gm: () => false, preview: () => false,
+  });
+  movement.render({moveTurnId:"test"}, {token, canRead:true, profile:guard}, {isPC:false});
+  movement.pick(token.id);
+  movement.place(50, 50, 10);
+  movement.drag(token.id, 200, 100);
+  assert(map.get(".travel-area").hidden && map.get(".travel-bar").hidden && map.get(".travel-warning").hidden);
+  assert(movement.drop(token.id, 200, 100));
+  await tick();
+  assert.equal(moves[0][3].p_meters, 40);
+  assert.equal(moves[0][3].p_notice, null);
+  movement.stop();
+}
 {
   const spell = w.AEEncounterPowers.getPowerById("power_quietus_silence_sphere");
   const profile = w.ABNMapScene.participants.describe({}, { stats: { Quietus: 1 } });
@@ -704,6 +750,7 @@ const opening = {
       return () => { selectionChanged = null; };
     },
     centerToken(id) { centered.push(id); return true; },
+    followArea() { return noop; },
     followToken(id, place) {
       const mark = { id, place };
       following.add(mark);
@@ -774,12 +821,15 @@ selectTokens("h");
 assert.deepEqual(selectedRows(), ["h", "x"]);
 assert.equal(row("v").getAttribute("aria-current"), "step");
 selectTokens("h", "v");
+assert(!map.get(".travel-area").hidden);
+assert(map.get(".travel-bar").hidden);
 assert.deepEqual(selectedRows(), ["h", "v", "x"]);
 assert.equal(row("h").querySelector(".turn-actions button"), showButton);
 assert.deepEqual([...following].map(m => m.id), ["v"]);
 showButton.click();
 assert.deepEqual(changes, [["h", false]]);
 opening.turnsPreview(true);
+assert(map.get(".travel-area").hidden);
 assert.equal(opening.tokenActions("h").length, 0);
 assert(!row("h") && !row("x") && !map.get(".turn-toggle"));
 assert.deepEqual(selectedRows(), []);
@@ -912,6 +962,7 @@ assert(!map.get(".turn-marker").classList.contains("has-badges"));
 const prevRpc = w.supabase.rpc;
 let advanced;
 w.supabase.rpc = async (rpc, args) => {
+  if (rpc === "map_turn_travel") return prevRpc(rpc, args);
   assert.equal(rpc, "change_map_initiative");
   assert.equal(args.p_action, "advance");
   advanced = args.p_target;
@@ -959,7 +1010,11 @@ assert(map.get("#map-turns-round").textContent.includes("Invocación retirada"))
 const removeArm = opening.tokenActions("arm1").find(item=>item.label==="Retirar invocación");
 assert(removeArm.destructive && removeArm.replacesRemove);
 const requests = [];
-w.supabase.rpc = async (name,args) => { requests.push([name,args]); return { data:combat }; };
+w.supabase.rpc = async (name,args) => {
+  if (name === "map_turn_travel") return prevRpc(name,args);
+  requests.push([name,args]);
+  return { data:combat };
+};
 await removeArm.onClick();
 assert.equal(requests[0][0],"change_map_trait");
 assert.equal(requests[0][1].p_key,"dismiss_summon");

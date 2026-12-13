@@ -24,6 +24,7 @@ import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
 import { MeasurePanelHost } from './MeasurePanel';
 import { LightingSettingsHost, type LightingSettings } from './LightingSettings';
+import { simplifyStroke } from '../atlas/pixi/lighting/wallEdits';
 import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
@@ -66,6 +67,9 @@ export interface MapViewOptions {
   controlsToken?(token: MapToken): boolean;
   onDoorRequest?(doorId: string, tokenId: string): void;
   onTokenDrag?(id: string, x: number, y: number): void;
+  onPlayerPick?(id: string | undefined): void;
+  onTokenDragCancel?(id: string): void;
+  turnRuler?(id: string): { label: string; color: string } | null;
   onTokenDrop?(id: string, x: number, y: number): void;
   /** El puntero láser de quien mira, para contárselo a los demás (`showRemoteLaser` en sus pantallas). */
   onLaser?(state: LaserState): void;
@@ -213,6 +217,7 @@ export class MapView {
     /** El marco de lo elegido se dibuja de nuevo: lo arma la vista, que todavía no existe. */
     const shown = { changed: (): void => undefined };
     /** La regla del arrastre se dibuja debajo de los tokens, cuya capa todavía no existe. */
+    let draggingId: string | null = null;
     const ruler: { current: DragRuler | null } = { current: null };
     const tokens = new TokenLayer({
       viewport,
@@ -231,6 +236,7 @@ export class MapView {
         options.onTokenDrag?.(id, x, y);
       },
       onCancelDrag: (id) => {
+        options.onTokenDragCancel?.(id);
         lighting.hold(id, null);
         measuring.current?.hold(id, null);
       },
@@ -244,14 +250,15 @@ export class MapView {
         ids: () => ((options.canEdit?.() ?? true) ? atlas.store.getState().selectedIds : []),
         set: (ids) => {
           if (options.canEdit?.() ?? true) atlas.store.getState().setSelection(ids);
+          else options.onPlayerPick?.(ids[0]);
         },
         more: (event) => picksMore(atlas.store.getState(), event),
       },
       onShownChange: () => shown.changed(),
       ruler: {
-        begin: (tokenId, origin) => ruler.current?.begin(tokenId, origin),
+        begin: (tokenId, origin) => { draggingId = tokenId; ruler.current?.begin(tokenId, origin); },
         update: (position) => ruler.current?.update(position),
-        end: () => ruler.current?.end(),
+        end: () => { draggingId = null; ruler.current?.end(); },
       },
       measurement: () => resolveMeasurementSettings(undefined, atlasGrid(store.getState().grid)),
       // Girar es editar la escena: lo guarda quien la edita.
@@ -409,7 +416,14 @@ export class MapView {
     const weather = new Weather({ app, viewport, store, map, lightingLayer: lighting.layer });
     // Como en Atlas (`TokenRenderer`): mide con las reglas de movimiento del mapa y la velocidad del token.
     const dragDistance = { on: true };
-    ruler.current = new DragRuler(new DragRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => dragDistance.on, atlas.movement);
+    class TurnRulerView extends DragRulerView {
+      override draw(...args: Parameters<DragRulerView['draw']>): void {
+        const move = draggingId && options.turnRuler?.(draggingId);
+        if (move) { args[1] = move.label; args[4] = move.color; }
+        super.draw(...args);
+      }
+    }
+    ruler.current = new DragRuler(new TurnRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => dragDistance.on, atlas.movement);
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring.current, atlas, store, container);
     view.dragRuler = ruler.current;
     view.drawing = drawing;
@@ -941,7 +955,25 @@ export class MapView {
       y: Math.max(0, Math.min(point.y, bounds?.height ?? Infinity)) };
   }
 
+  /** Ignorar el temblor del puntero sin perder rodeos ni tramos de vuelta.
+   * Ajustar solo el extremo al soltar, sin cobrar el salto al centro de la celda. */
+  travelMeters(path: readonly { x: number; y: number }[], end: { x: number; y: number }): number {
+    const { size, metersPerCell } = this.store.getState().grid;
+    const points = simplifyStroke(path, size * 0.12);
+    points[points.length - 1] = end;
+    let distance = 0;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]!, b = points[i]!;
+      distance += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+    return distance * metersPerCell / size;
+  }
+
   followLight(light: ShroudLight, place: (x: number, y: number, diameter: number) => void): () => void {
+    return this.followArea(light, place);
+  }
+
+  followArea(light: { x: number; y: number; diameter: number }, place: (x: number, y: number, diameter: number) => void): () => void {
     let lastX = NaN, lastY = NaN, lastSize = NaN;
     const update = () => {
       const { x, y } = this.viewport.toScreen(light.x, light.y);

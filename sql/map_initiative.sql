@@ -300,6 +300,12 @@ begin
         where i->>'isExtraAction' is distinct from 'true' or (i->>'extraActionRound')::integer>=p_value;
       turn_round := p_value;
     end if;
+    -- También las acciones extra tienen su propio recorrido, independiente del cupo de sangre.
+    if p_target is null then
+      d := d - 'moveTurnId';
+    elsif d->>'activeInstanceId' is distinct from p_target or coalesce((d->>'round')::int,1)<>turn_round then
+      d := d || jsonb_build_object('moveTurnId',gen_random_uuid());
+    end if;
     d := (d - 'dismissedTurn') || jsonb_build_object('activeInstanceId',p_target,'round',turn_round);
   else raise invalid_parameter_value;
   end if;
