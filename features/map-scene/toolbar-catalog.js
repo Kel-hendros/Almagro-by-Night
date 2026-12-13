@@ -498,9 +498,6 @@
         key: "P",
         tip: "Hacé clic en el mapa para crear un punto de interés.",
         ready: true,
-        // En Atlas su menú elige entre puntos de interés y escaleras, que unen pisos: acá hay uno solo.
-        menuLabel: "Opciones de POI",
-        menu: [{ rows: [{ toggle: "pin.snap", label: "Ajustar" }] }],
       },
       { id: "assets", icon: "library", label: "Recursos", key: "A", ready: true },
 
