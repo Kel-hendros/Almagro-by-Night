@@ -82,6 +82,7 @@ export class Measuring {
       const before = this.wrap(previous);
       this.shown = null;
       this.tell(this.state(), before);
+      if (state.measurePopover !== previous.measurePopover) this.refresh();
       // Sin la herramienta, o con otro modo, los anillos y lo que se medía se van: se dibuja de nuevo.
       if (state.grid !== previous.grid || state.objects.measures !== previous.objects.measures || state.measureTool !== previous.measureTool || state.measurePopover !== previous.measurePopover
         || state.activeTool !== previous.activeTool) deps.requestRender();
@@ -195,6 +196,7 @@ export class Measuring {
   private playersView(): MeasurePlayersView {
     const visible = (id: string): boolean => !this.state().objects.tokens[id]?.isHidden;
     return {
+      selectedAura: () => this.works() ? this.state().measurePopover : null,
       footprints: () => {
         const state = this.state();
         return tokenFootprints(state.objects.tokens, {}, this.deps.grid.getOptions().size, state.tokenSettings.tokenRingSize);

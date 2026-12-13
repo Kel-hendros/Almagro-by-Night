@@ -81,6 +81,34 @@ try {
     token.x += 3;
     assert.equal(places.place(aura, look).shaped.origin.x, token.x);
   }
+  // El radio es una ayuda para editar el aura. La regla común conserva su etiqueta.
+  const { MeasurePartsVisibility } = await server.ssrLoadModule('/src/atlas/pixi/measurePartsVisibility.ts');
+  const { keptAudience } = await server.ssrLoadModule('/src/atlas/measure/auraArea.ts');
+  const parts = () => ({
+    shape: {}, label: {}, pin: {},
+    marks: { rings: [], gmLabel: {}, playersLabel: null, labelForPlayers: () => false },
+  });
+  const circle = parts(), ruler = parts();
+  let selected = null, seen = null;
+  const display = new MeasurePartsVisibility(parts(), () => ({
+    selectedAura: () => selected, seenOnCanvas: () => seen,
+  }), []);
+  display.keep(circle, keptAudience(aura));
+  display.keep(ruler, { hidden: false });
+  assert(circle.shape.visible && !circle.label.visible);
+  selected = aura.id;
+  display.refresh();
+  assert(circle.label.visible);
+  seen = () => true;
+  display.refresh();
+  assert(circle.shape.visible && !circle.label.visible && ruler.label.visible);
+  seen = () => false;
+  display.refresh();
+  assert(!circle.shape.visible && !circle.label.visible);
+  seen = null;
+  selected = 'otra';
+  display.refresh();
+  assert(circle.shape.visible && !circle.label.visible);
   atlas.destroy();
   console.log('OK: referencia de la imagen, escala de la regla, movimiento, radios de luz y auras radiales');
 } finally {

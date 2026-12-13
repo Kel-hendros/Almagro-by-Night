@@ -48,7 +48,18 @@ MAP_EDITS = {
     ],
     # El relleno y la selección de tokens usan el mismo círculo recortado por los muros.
     'measure/auraArea.ts': [
+        (r'return \{ hidden: measure\.hidden, origin: \{ tokenIds: \[measure\.follows\]', 'return { auraId: measure.id, hidden: measure.hidden, origin: { tokenIds: [measure.follows]'),
         (r'shapeOnMap\(placed\.shaped, map, stopsAtWalls\)', 'shapeOnMap(placed.shaped, { ...map, cells: false }, stopsAtWalls)'),
+    ],
+    # Conservar el círculo y mostrar el radio solo al Narrador que edita esa aura.
+    'vision/measureOrigin.ts': [
+        (r'export interface MeasureAudience \{', 'export interface MeasureAudience {\n  readonly auraId?: string;'),
+    ],
+    'pixi/measurePartsVisibility.ts': [
+        (r'export interface MeasurePlayersView \{', 'export interface MeasurePlayersView {\n  selectedAura(): string | null;'),
+        (r'    return \[\{ layer: parts\.shape, visible \}, \{ layer: parts\.label, visible \},',
+         '    const showLabel = !audience.auraId || (viewer.seen === null && !viewer.picture && this.view()?.selectedAura() === audience.auraId);\n'
+         '    return [{ layer: parts.shape, visible }, { layer: parts.label, visible: visible && showLabel },'),
     ],
     # Con el catálogo reducido puede no haber ni una sola variante táctil o móvil.
     'i18n/index.ts': [
