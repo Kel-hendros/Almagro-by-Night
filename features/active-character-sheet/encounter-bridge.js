@@ -142,6 +142,16 @@
     postToFrame(buildFramePayload());
   }
 
+  // Resaltar la barra sin conceder un turno de sangre o Celeridad al invocador.
+  function followerTurn() {
+    if (!state.connected || !state.sheetId || !state.activeInstanceId) return null;
+    const active = state.instances.find(i => i.id === state.activeInstanceId);
+    if (!active || active.visible === false) return null;
+    const id = active.extraActionSourceInstanceId || active.id;
+    const owned = global.ABNShared.mapEncounters.controlledFollowers(state.instances, sheet => sheet === state.sheetId);
+    return owned.has(id) ? state.instances.find(i => i.id === id)?.name : null;
+  }
+
   function snapshot() {
     return {
       encounterId: state.encounterId,
@@ -149,6 +159,7 @@
       round: state.round,
       activeInstanceId: state.activeInstanceId,
       myInstance: state.myInstance,
+      followerTurn: followerTurn(),
       isMyTurn: isMyTurn(),
       instances: state.instances,
       connected: state.connected,
@@ -247,7 +258,7 @@
     if (data.type === "abn-dice-roll-result") {
       // La tirada pertenece a esta ficha aun con la persiana cerrada. No depender
       // de que haya una pestaña del narrador escuchando notificaciones.
-      if (data.rollType === "initiative" && state.connected && state.sheetId &&
+      if (data.rollType === "initiative" && state.connected && state.sheetId && !state.myInstance?.followsId &&
           event.source === document.getElementById("acs-frame")?.contentWindow &&
           Number.isInteger(data.total) && data.total >= 0) {
         void recordInitiative(state.encounterId, state.sheetId, data.total);

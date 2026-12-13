@@ -1129,6 +1129,10 @@ button.map-scene__menu-row:disabled {
     border: 3px solid var(--turn-active);
     box-shadow: 0 0 0 1px #0009, inset 0 0 0 1px #0009, 0 0 9px var(--turn-active);
 }
+/* Dejar el centro superior para los estados. La flecha sigue apuntando al retrato. */
+.turn-marker.has-badges {
+    transform: translate(-50%, -50%) rotate(60deg);
+}
 .turn-marker::before {
     content: "";
     position: absolute;
@@ -1758,3 +1762,202 @@ button.turn-person:hover {
     color: var(--color-text-secondary);
     font-size: 0.8rem;
 }
+
+/* Estados de ficha anclados al token, fuera de las capas de edición de Atlas. */
+.map-traits {
+    --silence-rim: color-mix(in srgb, var(--color-info) 40%, white);
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    z-index: 2;
+}
+.map-traits__badges {
+    display: flex;
+    gap: 2px;
+    position: absolute;
+    bottom: calc(var(--radius) - 4px);
+    transform: translateX(-50%);
+    z-index: 1;
+}
+.map-traits__badges img {
+    width: clamp(16px, var(--radius), 24px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--color-bg-base);
+    box-shadow: 0 0 0 1px var(--color-text-primary);
+}
+.map-traits__badges .is-veiled {
+    box-shadow: 0 0 0 2px var(--color-accent), 0 0 10px var(--color-accent);
+}
+.map-traits__area {
+    position: absolute;
+    top: var(--flight-lift, 0px);
+    width: calc(var(--diameter) * var(--scale) * 1px);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    box-sizing: border-box;
+}
+/* El borde delimita los seis metros. Solo se mueven las ondas interiores. */
+.map-traits__area.is-silent {
+    border: 2px solid color-mix(in srgb, var(--silence-rim) 82%, transparent);
+    background:
+        radial-gradient(ellipse at 34% 25%, color-mix(in srgb, var(--silence-rim) 12%, transparent), transparent 48%),
+        radial-gradient(closest-side, transparent 22%, color-mix(in srgb, var(--color-info) 12%, transparent) 82%,
+            color-mix(in srgb, var(--silence-rim) 25%, transparent));
+    box-shadow: 0 0 0 1px #0006, inset 0 0 14px color-mix(in srgb, var(--color-info) 32%, transparent);
+}
+.map-traits__area.is-silent::before,
+.map-traits__area.is-silent::after {
+    content: "";
+    position: absolute;
+    inset: 2%;
+    border-radius: inherit;
+    border: 1px solid var(--silence-rim);
+    opacity: .32;
+}
+.map-traits__area.is-silent::after {
+    inset: 19%;
+    opacity: .18;
+}
+@keyframes map-silence-breathe {
+    from { transform: scale(.965); opacity: .15; }
+    to { transform: scale(1); opacity: .5; }
+}
+@keyframes map-silence-wave {
+    from { transform: scale(.76); opacity: .08; }
+    to { transform: scale(1.08); opacity: .26; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .map-traits__area.is-silent::before { animation: map-silence-breathe 3s ease-in-out infinite alternate; }
+    .map-traits__area.is-silent::after { animation: map-silence-wave 4s ease-in-out -2s infinite alternate; }
+}
+/* Opuesto al número de copia, para que se distingan incluso los brazos. */
+.map-silence-badge:not([hidden]) {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: clamp(15px, calc(var(--radius) * .7), 23px);
+    aspect-ratio: 1;
+    top: calc(var(--radius) * .7);
+    left: calc(var(--radius) * -.72);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    color: var(--silence-rim);
+    background: color-mix(in srgb, var(--color-info) 24%, black);
+    box-shadow: 0 0 0 1px currentColor, 0 1px 4px #000b;
+}
+.map-silence-badge.is-source {
+    background: var(--silence-rim);
+    color: color-mix(in srgb, var(--color-info) 24%, black);
+}
+.map-silence-badge svg { width: 75%; height: 75%; stroke-width: 2.3; }
+/* El borde muestra el alcance al invocador incluso cuando puede ver a través del Manto. */
+.map-shroud {
+    position: absolute;
+    left: 0;
+    top: 0;
+    aspect-ratio: 1;
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 2;
+    border-radius: 50%;
+    border: 2px dashed var(--color-accent);
+    box-shadow: 0 0 0 1px #0009, inset 0 0 0 1px #0009;
+}
+.map-shroud .map-shroud__grip {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+    border: 1px solid var(--color-accent);
+    border-radius: 50%;
+    background: var(--color-bg-surface);
+    color: var(--color-accent);
+    box-shadow: 0 2px 6px #0008;
+}
+.map-shroud .map-shroud__grip[aria-disabled="true"] {
+    cursor: not-allowed;
+    color: var(--color-text-secondary);
+    border-color: var(--color-border-strong);
+}
+.map-shroud .map-shroud__grip.is-dragging { cursor: grabbing; }
+.map-shroud .map-shroud__grip svg { width: 16px; height: 16px; }
+
+/* La misma identificación en el mapa y en la fila de iniciativa. */
+.turn-avatar.turn-tentacle,
+.turn-tentacle img {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+}
+.turn-tentacle:has(img)::before { content: none; }
+.token-serial {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    box-sizing: border-box;
+    width: var(--serial-size, 16px);
+    height: var(--serial-size, 16px);
+    border-radius: 50%;
+    background: var(--token-color, var(--color-bg-surface));
+    color: white;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 85%), 0 1px 4px rgb(0 0 0 / 95%);
+    font: 700 calc(var(--serial-size, 16px) * .65) / 1 var(--app-font-mono);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+.token-serial.on-light-token {
+    color: black;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 85%), 0 1px 4px rgb(0 0 0 / 85%);
+}
+.token-serial.long-serial { font-size: calc(var(--serial-size, 16px) * .46); }
+.turn-avatar .token-serial { right: -5px; bottom: -4px; }
+.turn-avatar .token-serial ~ .turn-hidden { right: auto; left: -5px; }
+.map-traits .token-serial {
+    --serial-size: clamp(14px, calc(var(--radius) * .61), 24px);
+    left: calc(var(--radius) * .65);
+    top: calc(var(--radius) * .65);
+    transform: translate(-50%, -50%);
+}
+
+/* La rama ocupa los mismos 37 px que la iniciativa. El tronco atraviesa
+   también los controles abiertos de la fila hasta la próxima bifurcación. */
+#map-turns-list .turn-branch {
+    position: relative;
+    flex: 0 0 37px;
+    align-self: stretch;
+    color: var(--color-text-secondary);
+}
+#map-turns-list .turn-branch:not(.turn-branch-loose)::before {
+    content: "";
+    position: absolute;
+    left: 17px;
+    top: -3px;
+    bottom: 50%;
+    width: 18px;
+    border-left: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    border-bottom-left-radius: 7px;
+}
+#map-turns-list .turn-branch-continues { position: relative; }
+#map-turns-list .turn-branch-continues::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 23px;
+    width: 2px;
+    background: var(--color-text-secondary);
+    pointer-events: none;
+}
+#map-turns-list .turn-branch-loose {
+    display: grid;
+    place-items: center;
+}
+.turn-branch-loose svg { width: 16px; height: 16px; }
+#map-turns-list [aria-current] .turn-branch { color: var(--turn-active); }

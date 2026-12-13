@@ -1271,6 +1271,7 @@
     opening.view = await engine.MapView.create({
       container: canvas,
       canMove: (token) => !!opening.scene && opening.scene.canMove(token),
+      controlsToken: (token) => !!opening.scene && opening.scene.controlsToken(token),
       onDoorRequest: (doorId, tokenId) => opening.scene?.requestDoor(doorId, tokenId),
       onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
       onLaser: (state) => opening.scene?.sendLaser(state),
@@ -1280,6 +1281,7 @@
       canEdit: () => opening.scene?.role === "narrator",
       onNotice: (text) => setMessage(text),
       onMenu: openContextMenu,
+      tokenActions: (id) => opening.tokenActions?.(id) || [],
       onLightPanel: (panel) => ns.lightPanel.show(panel),
       onTokensRemove: (ids) => removeTokens(opening, ids),
       onTokensChange: (ids, changes) => {
@@ -1287,7 +1289,8 @@
       },
       onTokensAdd: async (tokens) => {
         if (opening.scene?.role !== "narrator") return [];
-        return (await opening.scene.addTokens(tokens)).map((token) => token.id);
+        const copies = ns.numberCopies(tokens, opening.view.store.getState().tokens);
+        return (await opening.scene.addTokens(copies)).map((token) => token.id);
       },
       onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
       onLightingSettings: (settings) => ns.lightingSettings.show(settings),

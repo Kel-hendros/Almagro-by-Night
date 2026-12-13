@@ -65,6 +65,7 @@ try {
       return [id,x,y];
     });
     view.store.subscribe((s,prev) => { if (s.tokens !== prev.tokens) changes.push(positions()); });
+    window.fly = (ids) => view.setFlyingTokens(new Set(ids));
     window.snapshot = () => ({ screen, selected: view.selectedTokens, positions: positions(), writes, remote, changes });
   });
   const snapshot = () => page.evaluate(() => window.snapshot());
@@ -105,6 +106,27 @@ try {
   const single = await snapshot();
   assert.deepEqual(single.positions, [...expected.slice(0,3),["d",875,275]]);
   assert.deepEqual(single.writes, single.positions);
+  // El cuerpo sube, pero la regla y el guardado mantienen el pie en la grilla.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => window.fly(["d"]));
+  await page.waitForFunction(y => window.snapshot().screen.d[1] < y, single.screen.d[1] - cell * .24);
+  const raised = await snapshot();
+  assert.deepEqual(raised.positions, single.positions);
+  assert.deepEqual(raised.writes, single.writes);
+  const [fx,fy] = raised.screen.d;
+  // Agarrar el borde elevado que queda fuera del círculo en el suelo.
+  await page.mouse.move(fx, fy - cell * .31);
+  await page.mouse.down();
+  await page.mouse.move(fx - cell, fy - cell * .31, { steps: 5 });
+  await page.mouse.up();
+  const flown = await snapshot();
+  assert.deepEqual(flown.writes.slice(single.writes.length), [["d",825,275]]);
+  await page.evaluate(() => window.fly([]));
+  await page.waitForFunction(y => Math.abs(window.snapshot().screen.d[1] - y) < .1, single.screen.d[1]);
+  const landed = await snapshot();
+  assert.deepEqual(landed.positions, flown.positions);
+  assert.deepEqual(landed.writes, flown.writes);
+  console.log("OK: vuelo, arrastre desde el retrato y aterrizaje sin desplazar la casilla");
   assert.deepEqual(errors, []);
   console.log("OK: arrastre conjunto, selección, guardado y movimiento remoto");
 } finally {

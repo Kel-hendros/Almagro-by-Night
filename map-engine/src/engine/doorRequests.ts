@@ -11,10 +11,14 @@ const REACH_CELLS = 1.5;
 const RENEW_MS = 25_000;
 const DISCONNECTED_MS = 90_000;
 
+function participant(token: MapToken | undefined): boolean {
+  return !!token?.characterSheetId || token?.resource?.kind === 'archetype' || token?.resource?.kind === 'npc';
+}
+
 function distanceFromEdge(token: MapToken, wall: MapWall, state: SceneState): number {
   const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1;
   const length2 = dx * dx + dy * dy;
-  if (!length2 || token.hidden || !token.characterSheetId) return Infinity;
+  if (!length2 || token.hidden || !participant(token)) return Infinity;
   const t = Math.min(1, Math.max(0, ((token.x - wall.x1) * dx + (token.y - wall.y1) * dy) / length2));
   const x = wall.x1 + t * dx - token.x, y = wall.y1 + t * dy - token.y;
   const d = Math.hypot(x, y);
@@ -195,7 +199,7 @@ export function doorRequests(ports: Ports) {
       const ask = { id, doorId, tokenId };
       if (valid(ask)) {
         if (add(ask)) refresh();
-      } else if (ordinaryClosed(state().walls[doorId]) && state().tokens[tokenId]?.characterSheetId) {
+      } else if (ordinaryClosed(state().walls[doorId]) && participant(state().tokens[tokenId])) {
         arriving.set(id, { ...ask, timer: setTimeout(() => remove(id), 2000) });
       }
     },

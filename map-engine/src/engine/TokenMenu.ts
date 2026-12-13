@@ -52,7 +52,7 @@ export interface TokenMenuActions {
   copy(): void;
   /** Abre el diálogo "Editar token" del token sobre el que se abrió el menú. */
   edit(): void;
-  remove(): void;
+  remove: (() => void) | null;
 }
 
 /**
@@ -249,6 +249,6 @@ export function tokenMenuEntries(token: MapToken, actions: TokenMenuActions): Ma
         onClick: () => actions.change({ color: colour.value }),
       })),
     },
-    { type: 'item', label: t('common.delete'), icon: 'trash', destructive: true, onClick: actions.remove },
+    ...(actions.remove ? [{ type: 'item' as const, label: t('common.delete'), icon: 'trash', destructive: true, onClick: actions.remove }] : []),
   ];
 }

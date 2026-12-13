@@ -50,8 +50,39 @@ try {
     atlas.store.getState().patchObject('lights', id, { x: 100 });
     assert.equal(scene.getState().lights[id].dim, 6);
   }
+  // El aura conserva su alcance desde el borde del token aunque el mapa ajuste a la grilla.
+  const { AuraPlaces } = await server.ssrLoadModule('/src/atlas/pixi/measure/AuraPlaces.ts');
+  const { AuraOnMapMemo } = await server.ssrLoadModule('/src/atlas/measure/auraArea.ts');
+  const { areaMapOf } = await server.ssrLoadModule('/src/atlas/measure/areaOnMap.ts');
+  const { tokensInArea } = await server.ssrLoadModule('/src/atlas/measure/measureTokens.ts');
+  const places = new AuraPlaces();
+  const memo = new AuraOnMapMemo();
+  const token = { id: 'a', x: 215, y: 208, size: 1 };
+  const aura = { id: 'circle', shape: 'circle', follows: 'a', aura: 3, points: [token, { x: 400, y: 208 }] };
+  const wall = { id: 'wall', kind: 'wall', type: 'solid', p1: { x: 255, y: 0 }, p2: { x: 255, y: 450 } };
+  for (const metersPerCell of [1, 1.5]) {
+    scene.getState().setGrid({ ...base, metersPerCell });
+    const grid = atlas.store.getState().grid;
+    const settings = atlas.measurement();
+    const map = areaMapOf(grid, settings, true, [wall]);
+    const look = { grid, map, settings, tokens: () => ({ a: token }) };
+    const placed = places.place(aura, look);
+    const radius = (0.5 + 3 / metersPerCell) * grid.size;
+    assert.equal(placed.end.x, token.x + radius);
+    assert.equal(places.dragSetting(aura, look).grid.snapToGrid, false);
+    assert(grid.snapToGrid);
+    const open = memo.get(placed, map, false);
+    assert.equal(open.cells, null);
+    const candidates = [radius - 2, radius + 2].map((r, id) => ({
+      id: String(id), x: token.x + r * 0.6, y: token.y + r * 0.8,
+    }));
+    assert.deepEqual(tokensInArea(candidates, open.area, grid, open.cells), ['0']);
+    assert(!memo.get(placed, map, true).area.contains(candidates[0]));
+    token.x += 3;
+    assert.equal(places.place(aura, look).shaped.origin.x, token.x);
+  }
   atlas.destroy();
-  console.log('OK: referencia de la imagen, escala de la regla, movimiento y radios de luz');
+  console.log('OK: referencia de la imagen, escala de la regla, movimiento, radios de luz y auras radiales');
 } finally {
   await server.close();
 }

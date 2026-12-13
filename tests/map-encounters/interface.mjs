@@ -215,6 +215,20 @@ sheet.channels.get("sheet-encounter-bridge-e").notify({new: {
   id:"e", status:"in_game", data:{ instances:[own,extra], round:2, activeInstanceId:"bonus" },
 }});
 assert(bridge.isMyTurn());
+// Un seguidor puede actuar sin iniciar otro turno de sangre para su invocador.
+const ghoul = { id: "ghoul", name: "Ghoul", followsId: "pc", mapTokenId: "npc" };
+const summon = { id: "arm", name: "Tentáculo 1", followsId: "ghoul", mapTokenId: "arm-token" };
+function followerTurn(leader) {
+  sheet.channels.get("sheet-encounter-bridge-e").notify({new: {
+    id: "e", status: "in_game", data: { instances: [own, leader, summon], round: 2, activeInstanceId: "arm" },
+  }});
+  return bridge.snapshot();
+}
+assert.equal(followerTurn(ghoul).followerTurn, "Tentáculo 1");
+assert(!bridge.isMyTurn());
+assert.equal(followerTurn({ ...ghoul, visible: false }).followerTurn, null);
+assert.equal(followerTurn({ ...ghoul, followsId: "arm" }).followerTurn, null);
+
 const map = world(read("fragments/map-scene.html"), "#map-scene?id=s");
 const { w } = map;
 w.localStorage.setItem("currentChronicleId", "c");
@@ -265,6 +279,47 @@ load(w, "features/character-sheets/disciplineRepository.js");
 load(w, "features/character-sheets/modules/dice-system.js");
 load(w, "features/map-scene/participants.js");
 load(w, "features/map-scene/combat-actions.js");
+{
+  const originalRpc = w.supabase.rpc;
+  w.supabase.rpc = async (name, args) => {
+    assert.equal(name, "follower_powers");
+    assert.equal(args.p_encounter_id, "e");
+    return { data: { npc: ["power_fly"] } };
+  };
+  let controlled = new Set(), turnToken;
+  const tokens = {
+    npc: { id: "npc", resource: { kind: "npc", entityId: "private" } },
+    "arm-token": { id: "arm-token", resource: { kind: "archetype", health: 4, maxHealth: 4 } },
+  };
+  const participants = w.ABNMapScene.participants.watch({
+    encounterId: "e",
+    scene: {
+      role: "player", ownsSheet: id => id === "sheet", controlsToken: t => controlled.has(t.id),
+      setControl(ids, active) { controlled = new Set(ids); turnToken = active; return true; },
+    },
+    view: { store: { getState: () => ({ tokens }), subscribe: noop } },
+  }, noop);
+  const instances = [{ ...own, mapTokenId: "hero" }, ghoul, summon, extra];
+  for (const [activeInstanceId, expected] of [
+    ["arm", "arm-token"], ["pc", "hero"], ["bonus", "hero"], ["unknown", undefined], [null, null],
+  ]) {
+    participants.syncControl({ instances, activeInstanceId });
+    assert.equal(turnToken, expected);
+  }
+  participants.syncControl(null);
+  assert.equal(turnToken, undefined);
+  participants.syncControl({ instances, activeInstanceId: "arm" });
+  await tick();
+  const delegated = participants.get(ghoul);
+  assert.equal(delegated.profile, null);
+  assert.equal(delegated.delegatedPowers[0], w.AEEncounterPowers.getPowerById("power_fly"));
+  assert.equal(participants.get(summon).profile.remaining, 4);
+  participants.syncControl({ instances: [own, { ...ghoul, followsId: null }, summon] });
+  assert(!participants.get(ghoul).canRead);
+  assert(!participants.get(summon).canRead);
+  participants.stop();
+  w.supabase.rpc = originalRpc;
+}
 const details = w.ABNMapScene.participants.describe({}, {}, {
   "destreza-value": 3, tempDestreza: 1, "astucia-value": 2,
   "magullado-value": 1, "malherido-value": 2,
@@ -292,6 +347,216 @@ assert(w.AEEncounterTurns.nextTurn(order));
 assert.equal(order.activeInstanceId,"pc");
 assert.equal(order.round,2);
 assert.equal(order.instances.length,2);
+const group = { round: 3, activeInstanceId:"pc", instances:[
+  {id:"other",initiative:0,health:5},
+  {id:"pc",initiative:9,health:7},
+  {id:"10",name:"Tentáculo 10",followsId:"pc",isSummon:true,health:4},
+  {id:"1",name:"Tentáculo 1",followsId:"pc",isSummon:true,health:0},
+  {id:"2",name:"Tentáculo 2",followsId:"pc",isSummon:true,health:4},
+  {id:"ghoul",followsId:"pc",initiative:30,health:4},
+  {id:"extra",isExtraAction:true,extraActionSourceInstanceId:"pc",extraActionRound:3,initiative:50,health:7},
+]};
+for (const id of ["2","10","ghoul","other","extra","pc"]) {
+  assert(w.AEEncounterTurns.nextTurn(group));
+  assert.equal(group.activeInstanceId,id);
+}
+assert.equal(group.round,4);
+load(w, "features/map-scene/shrouds.js");
+{
+  const spell = id => ({ night_shroud: 3, shroud_light: { id, x: 120, y: 180 } });
+  const caster = { ...own, name: "Selene", mapTokenId: "hero", effects: spell("mine") };
+  const other = { id: "npc", name: "Otro", mapTokenId: "npc", effects: spell("other") };
+  const tokens = { hero: { id: "hero", x: 12, y: 89 }, npc: { id: "npc" } };
+  let lights, active = caster.id;
+  const view = { store: { getState: () => ({ tokens }) },
+    setShrouds: shown => { lights = shown; }, followLight: () => noop,
+    lightPosition: (x, y) => ({ x, y }) };
+  const scene = { role: "player", controlsToken: t => t.id === "hero" };
+  const shrouds = w.ABNMapScene.bindShrouds({
+    opening: { view, scene, encounterId: "e" }, panel: map.get("#map-turns"), notify: noop,
+    gm: () => false, preview: () => false, roster: () => [caster, other, extra, ghoul], activeId: () => active,
+  });
+  shrouds.render();
+  const grip = map.get(".map-shroud__grip");
+  assert.equal(w.document.querySelectorAll(".map-shroud__grip").length, 1);
+  assert.equal(lights.length, 2);
+  assert(lights[0].exempt && !lights[1].exempt);
+  assert.equal(grip.getAttribute("aria-disabled"), "false");
+  grip.hasPointerCapture = () => false;
+  grip.setPointerCapture = noop;
+  const pointer = (type, x, target = grip, id = 10, buttons = 1) => {
+    target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, button: 0,
+      pointerId: id, pointerType: "mouse", buttons, clientX: x, clientY: type === "pointerdown" ? 0 : 180 }));
+  };
+  pointer("pointerdown", 0);
+  pointer("pointermove", 80);
+  assert.equal(lights[0].x, 80);
+  active = ghoul.id;
+  shrouds.render();
+  assert.equal(grip.getAttribute("aria-disabled"), "true");
+  assert.equal(lights[0].x, 120);
+  active = extra.id;
+  tokens.hero.x += 500;
+  shrouds.render();
+  assert.equal(grip.getAttribute("aria-disabled"), "false");
+  assert.equal(lights[0].x, 120);
+
+  const originalRpc = w.supabase.rpc;
+  const requests = [];
+  w.supabase.rpc = (name, args) => new Promise(resolve => requests.push({ name, args, resolve }));
+  function dragTo(x) {
+    pointer("pointerdown", 0);
+    pointer("pointermove", x);
+  }
+  function receive(x) {
+    caster.effects.shroud_light.x = x;
+    shrouds.render();
+  }
+  dragTo(200);
+  pointer("pointerup", 200);
+  assert.equal(requests[0].name, "move_map_shroud");
+  assert.equal(requests[0].args.p_light_id, "mine");
+  dragTo(300);
+  pointer("pointerup", 300);
+  assert.equal(requests.length, 1);
+  requests[0].resolve({});
+  await tick();
+  assert.equal(requests[1].args.p_x, 300);
+  assert.equal(lights[0].x, 300);
+  requests[1].resolve({});
+  await tick();
+  shrouds.render(); // La iniciativa aún tiene el centro original.
+  assert.equal(lights[0].x, 300);
+  receive(200 + 1e-10);
+  assert.equal(lights[0].x, 300);
+  dragTo(400);
+  receive(300); // La confirmación anterior no interrumpe este arrastre.
+  assert.equal(lights[0].x, 400);
+  pointer("pointerup", 400);
+  receive(400);
+  receive(450); // El narrador la movió después de la confirmación.
+  requests[2].resolve({});
+  await tick();
+  assert.equal(lights[0].x, 450);
+  dragTo(500);
+  pointer("pointerup", 500);
+  requests[3].resolve({ error: { code: "42501" } });
+  await tick();
+  assert.equal(lights[0].x, 450);
+
+  // El navegador deriva el gesto al canvas al perder la captura del botón.
+  const canvas = w.document.createElement("canvas");
+  w.document.body.append(canvas);
+  dragTo(520);
+  pointer("lostpointercapture", 520);
+  assert.equal(lights[0].x, 520);
+  pointer("pointerup", 999, canvas, 11);
+  assert.equal(requests.length, 4);
+  pointer("pointermove", 530, canvas);
+  assert.equal(lights[0].x, 530);
+  pointer("pointerup", 550, canvas);
+  pointer("pointerup", 551, canvas);
+  assert.equal(requests.length, 5);
+  assert.equal(requests[4].args.p_x, 550);
+  requests[4].resolve({});
+  await tick();
+  dragTo(620);
+  pointer("pointercancel", 620, canvas);
+  pointer("pointerup", 630, canvas);
+  assert.equal(requests.length, 5);
+  assert.equal(lights[0].x, 550);
+  dragTo(660);
+  pointer("lostpointercapture", 660);
+  pointer("pointermove", 950, canvas, 10, 0);
+  assert.equal(requests[5].args.p_x, 660);
+  requests[5].resolve({});
+  await tick();
+  grip.setPointerCapture = () => { throw new w.DOMException("Sin captura", "NotFoundError"); };
+  pointer("pointerdown", 0);
+  pointer("pointerup", 700, canvas);
+  assert.equal(requests[6].args.p_x, 700);
+  requests[6].resolve({});
+  await tick();
+  dragTo(710);
+  active = ghoul.id;
+  shrouds.render();
+  pointer("pointerup", 720, canvas);
+  assert.equal(requests.length, 7);
+  assert.equal(lights[0].x, 700);
+  canvas.remove();
+  w.supabase.rpc = originalRpc;
+  caster.effects = {};
+  shrouds.render();
+  assert.equal(lights.length, 1);
+  assert(!map.get(".map-shroud"));
+  shrouds.stop();
+  assert.equal(lights.length, 0);
+  console.log("OK: Mantos superpuestos, pérdida de captura, arrastres consecutivos, confirmaciones tardías y cambio de turno");
+}
+load(w, "features/map-scene/token-magic.js");
+{
+  const spell = w.AEEncounterPowers.getPowerById("power_quietus_silence_sphere");
+  const profile = w.ABNMapScene.participants.describe({}, { stats: { Quietus: 1 } });
+  assert.equal(profile.availablePowers[0], spell);
+  const grid = { size: 50, metersPerCell: 1 };
+  const tokens = { hero: { id: "hero" }, bruno: { id: "bruno" }, guard: { id: "guard" } };
+  const rows = Object.values(tokens).map(token => ({ id: token.id, token, effects: {} }));
+  rows.push({ ...rows[0], id: "bonus", isExtraAction: true });
+  let active = "bruno";
+  const marks = new Map();
+  const view = {
+    store: { getState: () => ({ grid, tokens }) },
+    setShrouds: noop,
+    followToken(id, place, range) {
+      marks.set(id, { place, range });
+      return () => marks.delete(id);
+    },
+  };
+  const magic = w.ABNMapScene.tokenMagic.bind({
+    opening: { view, scene: { role: "player", controlsToken: token => token.id === "hero" } },
+    panel: map.get("#map-turns"), notify: noop, gm: () => false, preview: () => false,
+    participants: { get: row => ({ canRead: true, token: row.token, profile }) },
+    roster: () => rows, activeId: () => active,
+  });
+  const action = () => magic.entries("hero").find(e => e.label === "Poderes").children()[0];
+  const count = () => w.document.querySelectorAll(".map-silence-badge:not([hidden])").length;
+  assert(action().disabled);
+  active = "hero";
+  assert.equal(action().detail, "Radio 6 m");
+  assert(!action().disabled);
+  rows[0].effects.silence_sphere = true;
+  magic.render(rows);
+  assert.equal(marks.get("hero").range, 300);
+  assert.equal(w.document.querySelectorAll(".is-silent").length, 1);
+  marks.get("hero").place(100, 90, 20, 1, 10);
+  marks.get("bruno").place(400, 100, 20, 1);
+  marks.get("guard").place(401, 100, 20, 1);
+  assert.equal(count(), 2, "El centro justo a 6 m queda dentro incluso durante el vuelo");
+  marks.get("hero").place(0, 0, 0, 1);
+  assert.equal(count(), 0, "Una fuente oculta no delata su ubicación");
+  marks.get("hero").place(200, 200, 40, 2);
+  marks.get("bruno").place(800, 200, 40, 2);
+  marks.get("guard").place(802, 200, 40, 2);
+  assert.equal(count(), 2);
+  rows[2].effects.silence_sphere = true;
+  magic.render(rows);
+  marks.get("guard").place(1300, 200, 40, 2);
+  assert.equal(count(), 3, "Una sola marca para Bruno en la intersección");
+  marks.get("hero").place(100, 200, 40, 2);
+  assert.equal(count(), 3, "La segunda esfera todavía cubre a Bruno");
+  rows[2].effects.silence_sphere = false;
+  magic.render(rows);
+  assert.equal(count(), 1);
+  grid.metersPerCell = 2;
+  magic.render(rows);
+  assert.equal(marks.get("hero").range, 150);
+  rows[0].effects.silence_sphere = false;
+  magic.render(rows);
+  assert.equal(marks.size, 0);
+  assert(!map.get(".map-silence-badge"));
+  magic.stop();
+  console.log("OK: Extinción, turnos, vuelo, visibilidad, escala y superposición de esferas");
+}
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();
@@ -340,13 +605,13 @@ assert(map.get("#map-scene-canvas").classList.contains("hidden"));
 assert.equal(map.channels.size, 0);
 assert.equal(map.get("#map-turns").hidden, true);
 let tokens = {
-  h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype", stats: { Resistencia: 3, Fortaleza: 2 }, health: 7 }, hidden: true, color: 0x65c9f2 },
+  h: { id: "h", name: "Guardia Norte", resource: { kind: "archetype", stats: { Resistencia: 3, Fortaleza: 2, Ofuscación: 1 }, health: 7 }, hidden: true, color: 0x65c9f2 },
   v: { id: "v", name: "Selene", imageUrl: "selene.png", color: 0x000000, characterSheetId: "pc" },
   copy: { id: "copy", name: "Selene", characterSheetId: "pc" },
 };
 let syncTokens;
 const roster = {
-  getState: () => ({ tokens, putToken(t) {
+  getState: () => ({ tokens, grid: { size: 60, metersPerCell: 1 }, putToken(t) {
     const prev = tokens;
     tokens = { ...tokens, [t.id]: t };
     syncTokens({ tokens }, { tokens: prev });
@@ -354,11 +619,13 @@ const roster = {
   subscribe: (callback) => { syncTokens = callback; },
 };
 const following = new Set(), centered = [], changes = [];
-let selectionChanged;
+let selectionChanged, flyingTokens;
 const opening = {
   encounterId: "e",
   view: {
     store: roster,
+    setShrouds: noop,
+    setFlyingTokens(ids) { flyingTokens = [...ids]; },
     selectedTokens: [],
     onSelectionChange(fn) {
       selectionChanged = fn;
@@ -393,6 +660,13 @@ assert.equal(map.get("#map-turns-list").children.length, 3);
 assert(!map.get("#map-turns-controls").hidden);
 assert.equal(map.get("#map-turns-list").querySelectorAll("input").length, 2);
 const avatar = (id) => map.get(`#map-turns-list [data-id="${id}"] .turn-avatar`);
+const magic = opening.tokenActions("h");
+assert.equal(magic.map(e => e.label).join(","), "Estados,Poderes");
+assert.equal(magic[0].children().map(e => e.label).join(","), "Volando,Cegado,Escondido,Derribado");
+assert.equal(magic[1].children().map(e => e.label).join(","), "Ofuscación");
+assert.equal(magic[0].children().find(e => e.label === "Escondido").checked, false);
+assert.equal(opening.tokenActions("v").length, 1);
+assert.equal(opening.tokenActions("inexistente").length, 0);
 assert.equal(avatar("h").dataset.initial, "GN");
 assert.equal(avatar("h").style.getPropertyValue("--token-color"), "#65c9f2");
 assert.equal(avatar("v").style.getPropertyValue("--token-color"), "#000000");
@@ -434,6 +708,7 @@ assert.deepEqual([...following].map(m => m.id), ["v"]);
 showButton.click();
 assert.deepEqual(changes, [["h", false]]);
 opening.turnsPreview(true);
+assert.equal(opening.tokenActions("h").length, 0);
 assert(!row("h") && !row("x") && !map.get(".turn-toggle"));
 assert.deepEqual(selectedRows(), []);
 row("v").querySelector(".turn-person").click();
@@ -444,6 +719,26 @@ selectTokens("copy");
 assert.deepEqual(selectedRows(), ["v"]);
 selectTokens();
 assert.deepEqual(selectedRows(), []);
+const originalRoster = tokens;
+const guardCopy = { ...tokens.h, name: "Guardia 1" };
+const copies = w.ABNMapScene.numberCopies([guardCopy, guardCopy, tokens.v], {
+  ...tokens, h: guardCopy, g: { ...guardCopy, name: "Guardia 2", hidden: true },
+});
+assert.equal(copies.map(t => t.name).join(","), "Guardia 3,Guardia 4,Selene");
+tokens = { ...tokens, h: { ...guardCopy, name: "Guardia 12" } };
+syncTokens({ tokens }, { tokens: originalRoster });
+assert.equal(avatar("h").querySelector(".token-serial").textContent, "12");
+assert.equal(avatar("x").querySelector(".token-serial").textContent, "12");
+assert(!avatar("v").querySelector(".token-serial"));
+assert.equal(map.get(".map-traits .token-serial").textContent, "12");
+assert.equal(w.document.querySelectorAll(".map-traits .token-serial").length,1);
+opening.turnsPreview(true);
+assert(!map.get(".map-traits .token-serial"));
+opening.turnsPreview(false);
+const numberedRoster = tokens;
+tokens = originalRoster;
+syncTokens({ tokens }, { tokens: numberedRoster });
+assert(!map.get(".map-traits .token-serial"));
 const before = tokens;
 tokens = { ...tokens, h: { ...tokens.h, color: 0x00ccff } };
 syncTokens({ tokens }, { tokens: before });
@@ -506,20 +801,42 @@ const combat = {
 const publishCombat = () => map.channels.get("map-turns:e").notify({ new: { data: combat } });
 publishCombat();
 assert.deepEqual(turnOrder(), ["v", "h"]);
+combat.instances[0].mapTokenId="v";
+combat.instances[1].mapTokenId="h";
+combat.instances[1].initiative=24;
+combat.instances[1].followsId="v";
+publishCombat();
+assert.deepEqual(turnOrder(),["v","h"]);
+assert(!row("h").querySelector(".turn-score"));
+assert.equal(row("h").querySelector(".turn-branch").title,"Sigue a Selene");
+const followerMenu=opening.tokenActions("h").find(item=>item.label==="Seguir en iniciativa");
+assert.equal(followerMenu.children.find(c=>c.label==="Selene").checked,true);
+assert(!opening.tokenActions("h").some(e=>e.replacesRemove));
+assert(!opening.tokenActions("v").some(item=>item.label==="Seguir en iniciativa"));
+combat.instances[0].conditions = { flying: true };
 combat.instances[0].visible = false;
 publishCombat();
+assert.deepEqual(flyingTokens, ["v"]);
+assert(map.get(".turn-marker").classList.contains("has-badges"));
 assert.deepEqual(turnOrder(), ["v", "h"]);
 assert.equal(row("v").getAttribute("aria-current"), "step");
 opening.turnsPreview(true);
+assert.equal(opening.tokenActions("h").length, 0);
 assert.deepEqual(turnOrder(), ["h"]);
+assert.equal(row("h").querySelector(".turn-branch-loose").title,"Seguidor");
+assert.deepEqual(flyingTokens, []);
 assert.equal(map.get("#map-turns-round").textContent, "Ronda 1");
 assert(!map.get("#map-turns-list [aria-current]"));
 assert(map.get(".turn-marker").hidden);
 opening.turnsPreview(false);
+assert.deepEqual(flyingTokens, ["v"]);
+combat.instances[0].conditions.flying = false;
 combat.instances[0].visible = true;
 combat.instances[1].visible = false;
 publishCombat();
 assert.deepEqual(turnOrder(), ["v", "h"]);
+assert.deepEqual(flyingTokens, []);
+assert(!map.get(".turn-marker").classList.contains("has-badges"));
 const prevRpc = w.supabase.rpc;
 let advanced;
 w.supabase.rpc = async (rpc, args) => {
@@ -535,6 +852,8 @@ assert.equal(nextTurnButton.textContent, "Siguiente turno");
 nextTurnButton.click();
 await tick();
 assert.equal(advanced, "h");
+delete combat.instances[1].followsId;
+combat.instances[1].initiative=5;
 assert.deepEqual([...following].map(m => m.id), ["h"]);
 w.supabase.rpc = prevRpc;
 const sentBefore = resistanceNotices.length;
@@ -554,6 +873,29 @@ pointer("v", "pointerenter");
 assert(!map.get(".turn-spotlight").hidden);
 pointer("v", "pointerleave");
 assert(map.get(".turn-spotlight").hidden);
+// El turno eliminado deja un lugar entre los brazos 1 y 3 hasta que avance el narrador.
+const arms = [1,2,3].map(i=>({ id:"arm"+i, mapTokenId:"arm"+i, name:"Tentáculo "+i, followsId:"v", isSummon:true }));
+for (const arm of arms) roster.getState().putToken({
+  id:arm.id, name:arm.name, resource:{kind:"archetype",summonType:"tentacle",summonedBy:"v",health:4,maxHealth:4},
+});
+combat.instances.push(arms[0], arms[2]);
+combat.dismissedTurn = arms[1];
+combat.activeInstanceId = arms[1].id;
+publishCombat();
+assert(!turnOrder().includes("arm2"));
+assert(map.get("#map-turns-round").textContent.includes("Invocación retirada"));
+const removeArm = opening.tokenActions("arm1").find(item=>item.label==="Retirar invocación");
+assert(removeArm.destructive && removeArm.replacesRemove);
+const requests = [];
+w.supabase.rpc = async (name,args) => { requests.push([name,args]); return { data:combat }; };
+await removeArm.onClick();
+assert.equal(requests[0][0],"change_map_trait");
+assert.equal(requests[0][1].p_key,"dismiss_summon");
+assert.equal(requests[0][1].p_token_id,"arm1");
+nextTurnButton.click();
+await tick();
+assert.equal(requests[1][1].p_target,"arm3");
+w.supabase.rpc = prevRpc;
 stop();
 assert.equal(following.size, 0);
 assert.equal(selectionChanged, null);

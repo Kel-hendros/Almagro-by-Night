@@ -4,6 +4,7 @@
     3: ["auspex"],
     5: ["celeridad", "celerity"],
     9: ["dominacion", "dominación", "dominate"],
+    10: ["extinción", "quietus"],
     11: ["fortaleza", "fortitude"],
     24: ["necromancia", "necromancy"],
     27: ["obtenebracion", "obtenebración", "obtenebration"],
@@ -54,7 +55,7 @@
         defaultCount: 2,
         minCount: 1,
         maxCount: 12,
-        imageUrl: "images/svgs/tentaculo.svg",
+        imageUrl: "images/map-powers/brazo-del-abismo.webp",
       },
     },
     {

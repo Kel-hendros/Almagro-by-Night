@@ -35,7 +35,7 @@ export interface MapToken {
   characterSheetId?: string | null;
   /** Una entidad de Mundo, una copia de arquetipo o un decorado de la escena. */
   resource?: Decor | { kind: 'npc' | 'object'; entityId: string }
-    | { kind: 'archetype'; groups: unknown[]; maxHealth: number; health: number };
+    | { kind: 'archetype'; summonType?: string; groups: unknown[]; maxHealth: number; health: number };
   /**
    * Cómo ve el token (`TokenVision` de Atlas): si ve, hasta dónde, con qué ángulo y con qué
    * sentidos. Sin dato, ve el que representa una ficha (`visionOf`).

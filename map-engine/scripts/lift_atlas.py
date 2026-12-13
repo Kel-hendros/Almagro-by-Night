@@ -39,6 +39,17 @@ DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 # Se comprueba cada cambio: si cambia el original, revisar antes de regenerar.
 PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
 MAP_EDITS = {
+    # Las auras siguen el centro real del token y se ajustan en forma radial,
+    # incluso cuando los tokens se mueven con ajuste a la grilla.
+    'pixi/measure/AuraPlaces.ts': [
+        (r'snapToGrid: look\.map\.cells', 'snapToGrid: false'),
+        (r'dragSetting\(measure: KeptMeasure, \{ grid, map, settings \}', 'dragSetting(measure: KeptMeasure, { grid, settings }'),
+        (r'snapToGrid: map\.cells', 'snapToGrid: false'),
+    ],
+    # El relleno y la selección de tokens usan el mismo círculo recortado por los muros.
+    'measure/auraArea.ts': [
+        (r'shapeOnMap\(placed\.shaped, map, stopsAtWalls\)', 'shapeOnMap(placed.shaped, { ...map, cells: false }, stopsAtWalls)'),
+    ],
     # Con el catálogo reducido puede no haber ni una sola variante táctil o móvil.
     'i18n/index.ts': [
         (rf"^type {variant}Key = Extract<[^\n]+\nexport type {key}Key = [^\n]+",
@@ -382,7 +393,7 @@ def main():
         out.write('\n## Archivos compartidos\n\n'
                   'El mapa recibe el resultado de la ficha por las notificaciones de la app. '
                   'El importador excluye los dados, las tablas aleatorias y el generador de botín de Atlas. '
-                  'También adapta los textos, el teclado, el cubo de salas, los bloqueos, las ventanas y el menú de las luces para la web (`MAP_EDITS`):\n\n'
+                  'También adapta los textos, el teclado, el cubo de salas, los bloqueos, las ventanas, las auras y el menú de las luces para la web (`MAP_EDITS`):\n\n'
                   + ''.join(f'- `{name}`\n' for name in sorted(MAP_EDITS)))
         if used:
             out.write('\n## Reemplazos\n\n'

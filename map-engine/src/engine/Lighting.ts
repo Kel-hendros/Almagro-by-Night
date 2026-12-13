@@ -2,6 +2,8 @@ import { Matrix, type Application, type Container, type Texture } from 'pixi.js'
 import type { ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { ExploredMemory } from '../atlas/pixi/lighting/ExploredMemory';
 import { exploredShapes, type ExploredShapes } from '../atlas/vision/exploredShapes';
+import { ShroudBarriers } from './ShroudBarriers';
+import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
 import { pointInPolygon } from '../atlas/vision/visibility';
 import type { Viewport } from 'pixi-viewport';
@@ -15,7 +17,7 @@ import { frameTime } from '../atlas/pixi/utils/animationFrames';
 import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
 import { activeLights, engineLight } from '../atlas/vision/lightSources';
 import { sourcesInDarkness } from '../atlas/vision/magicalDarkness';
-import { computeSight, sightSources, SightCache, type AmbientLight, type Sight } from '../atlas/vision/sight';
+import { computeSight, sightSources, SightCache, SEES_ALL, type AmbientLight, type LightReach, type Sight } from '../atlas/vision/sight';
 import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '../atlas/vision/tokenSightPolicy';
 import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
@@ -30,6 +32,15 @@ const FLICKER_MARGIN = { share: 0.5 };
 const FLAME_CELLS = 0.2;
 /** Mientras se arrastra un token, lo que ve se graba en la memoria como mucho cada tanto (ms), como en Atlas. */
 const EXPLORED_STAMP_MS = 100;
+
+export interface ShroudLight {
+  id: string;
+  casterId: string;
+  exempt: boolean;
+  x: number;
+  y: number;
+  diameter: number;
+}
 
 export interface LightingDeps {
   app: Application;
@@ -86,7 +97,8 @@ function ambientWithZones(ambient: number, zones: AmbientLight['zones'] & object
   return zones.length > 0 ? { ambient, zones } : { ambient };
 }
 
-/** Una escena sin zonas de luz: la misma lista cada vez, como en Atlas. */
+/** Listas estables para no invalidar los cálculos de Atlas en escenas sin iluminación dinámica. */
+const NO_WALLS = [] as const;
 const NO_ZONES: readonly EngineZone[] = [];
 
 /**
@@ -113,6 +125,7 @@ export class Lighting {
   private readonly engine: LightingEngine;
   private readonly sightCache = new SightCache();
   private readonly reaches = new LightReaches();
+  private readonly shroudBarriers = new ShroudBarriers();
   private readonly memory: ExploredMemory;
   private hidden: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
@@ -130,6 +143,19 @@ export class Lighting {
   private ambient: { level: number; zones: SceneState['lightZones']; light: AmbientLight } | null = null;
   private zones: { from: SceneState['lightZones']; cellSize: number; list: readonly EngineZone[] } | null = null;
   private dirty = true;
+  private shrouds: readonly ShroudLight[] = [];
+
+  // Las fuentes del encuentro usan el motor de Atlas sin entrar en el historial
+  // de luces permanentes ni en el editor del narrador.
+  setShrouds(lights: readonly ShroudLight[]): void {
+    if (lights.length === this.shrouds.length && lights.every((light, i) => {
+      const old = this.shrouds[i]!;
+      return light.id === old.id && light.x === old.x && light.y === old.y &&
+        light.diameter === old.diameter && light.casterId === old.casterId && light.exempt === old.exempt;
+    })) return;
+    this.shrouds = lights;
+    this.dirty = true;
+  }
 
   constructor(private readonly deps: LightingDeps) {
     this.engine = new LightingEngine(deps.app.renderer);
@@ -218,7 +244,9 @@ export class Lighting {
   private update(): void {
     const state = this.deps.store.getState();
     const bounds = this.deps.bounds();
-    if (!state.lighting.enabled || !bounds || this.engine.failed) {
+    const dynamic = state.lighting.enabled;
+    const hasDarkness = this.shrouds.some(light => !light.exempt);
+    if ((!dynamic && !hasDarkness) || !bounds || this.engine.failed) {
       this.engine.setEnabled(false);
       // Ocultar un token es una decisión del narrador, incluso en escenas sin iluminación.
       const hidden = new Set<string>();
@@ -234,11 +262,11 @@ export class Lighting {
     this.engine.setMode(playerView ? 'player' : 'gm');
 
     const cellSize = state.grid.size;
-    const level = state.lighting.ambient;
+    const level = dynamic ? state.lighting.ambient : 1;
     if (this.ambient?.level !== level || this.ambient.zones !== state.lightZones) {
       this.ambient = { level, zones: state.lightZones, light: ambientWithZones(level, lightZoneList(state.lightZones)) };
     }
-    const ambient = this.ambient.light;
+    const ambient = dynamic ? this.ambient.light : { ambient: 1 };
     if (this.zones?.from !== state.lightZones || this.zones.cellSize !== cellSize) {
       this.zones = { from: state.lightZones, cellSize, list: engineZones(state.lightZones, cellSize) };
     }
@@ -249,46 +277,71 @@ export class Lighting {
     // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
     const barriers = blockingWalls(state);
     const segments = wallSegments(barriers);
-    const walls = lightingBarriers(barriers, worldTexel(bounds));
+    const base = dynamic ? lightingBarriers(barriers, worldTexel(bounds)) : NO_WALLS;
 
     // Quién ve y cómo lo dice Atlas (`sightSources`): cada token con su alcance, su ángulo y sus sentidos.
     // El narrador ve con todos, también con los ocultos; un jugador, con los suyos.
-    const reaches = this.reaches.sync(this.lights.list, walls);
     const scale = { unitDistance: state.grid.metersPerCell, cellSize };
+    const placed = dynamic ? this.lights.list : [];
+    const shadow = this.shrouds.length ? this.shroudBarriers.resolve(this.shrouds, placed, scale, base) : null;
+    const walls = shadow?.walls ?? base;
+    const emitters = shadow?.emitters ?? placed;
+    const ordinary = this.reaches.sync(emitters, walls);
+    const lights = shadow ? [...emitters, ...shadow.darkness] : placed;
+    const reaches = shadow ? [...ordinary, ...shadow.areas] : ordinary;
     const policy = playerView ? this.playerPolicy : GM_SIGHT_POLICY;
-    const sources = sourcesInDarkness(sightSources(tokens, scale, bounds, undefined, policy), ambient, reaches);
+    const eyes = sightSources(tokens, scale, bounds, undefined, policy);
+    // Cada origen aporta su propia visión. Un seguidor con ojos propios no hereda
+    // la inmunidad del invocador, aunque los controle el mismo jugador.
     this.sightCache.useWalls(walls);
-    this.sightCache.retain(new Set(sources.map((source) => source.tokenId)));
-    // Sin ningún token que vea en la escena se ve todo; con alguno, quien no tiene uno propio no ve nada.
-    const sight = computeSight(sources, walls, this.sightCache, sceneHasVision(tokens));
+    this.sightCache.retain(new Set(eyes.map(source => source.tokenId)));
+    let sight: Sight;
+    if (!dynamic && (!hasDarkness || !eyes.length)) {
+      sight = SEES_ALL;
+    } else if (!shadow || !eyes.length) {
+      sight = computeSight(sourcesInDarkness(eyes, ambient, reaches), walls, this.sightCache, sceneHasVision(tokens));
+    } else {
+      const regions = eyes.flatMap(eye => {
+        const areas = shadow.all.filter((_, i) => this.shrouds[i]!.casterId !== eye.tokenId);
+        const sources = sourcesInDarkness([eye], ambient, [...ordinary, ...areas]);
+        return computeSight(sources, shadow.wallsFor(areas), this.sightCache).regions;
+      });
+      sight = { all: false, regions };
+    }
 
     if (playerView) this.deps.onDoors(doorsInSight(segments, sight, ambient, reaches));
-    this.memory.sync(bounds, state.exploredMask);
+    if (dynamic) this.memory.sync(bounds, state.exploredMask);
     const explored = exploredShapes(sight, ambient, reaches);
-    if (explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
-    this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored) : new Set());
+    if (dynamic && explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
+    this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored, ambient, reaches) : new Set());
 
     this.engine.update({
       bounds,
       albedo: this.deps.albedo(),
       walls,
-      lights: this.lights.list,
+      lights,
       sight,
       sightRadius: cellSize * 0.5,
       cellSize,
-      ambient: state.lighting.ambient,
-      zones: this.zones.list,
-      ...(state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
-      exploredMemory: true,
+      ambient: level,
+      zones: dynamic ? this.zones.list : NO_ZONES,
+      ...(dynamic && state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
+      exploredMemory: dynamic,
     });
   }
 
   /** Los tokens que un jugador no ve ahora: los ocultos, y los ajenos fuera de lo que ven los suyos. */
-  private unseen(tokens: readonly MapToken[], sight: Sight, explored: ExploredShapes | null): Set<string> {
-    // El decorado queda bajo la máscara como el fondo, aunque su centro esté en sombra.
-    return new Set(tokens.filter((token) => token.hidden || (
-      !isDecor(token) && !sight.all && !this.deps.seesFor(token) && !(explored && seenNow(token, explored))
-    )).map((token) => token.id));
+  private unseen(tokens: readonly MapToken[], sight: Sight, explored: ExploredShapes | null,
+    ambient: AmbientLight, lights: readonly LightReach[]): Set<string> {
+    // La máscara de Atlas oscurece el suelo. Ocultar también el retrato y sus
+    // indicadores de interfaz si el token queda dentro de la oscuridad mágica.
+    return new Set(tokens.filter(token => {
+      if (token.hidden) return true;
+      if (isDecor(token) || this.deps.seesFor(token)) return false;
+      if (this.shrouds.length && lightLevelAt(token, ambient, lights) === 'magical-dark' &&
+          !explored?.except?.unless.some(p => pointInPolygon(token, p))) return true;
+      return !sight.all && !(explored && seenNow(token, explored));
+    }).map(token => token.id));
   }
 
   /** El token de Atlas `token` es de quien mira. */

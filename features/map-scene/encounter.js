@@ -68,6 +68,29 @@
     };
   }
 
+  function serialOf(token) {
+    if (!["archetype", "npc"].includes(token?.resource?.kind)) return "";
+    return token.name.match(/\s+([1-9]\d{0,2})$/)?.[1] || "";
+  }
+
+  function numberBadge(token, serial) {
+    const badge = document.createElement("span");
+    badge.className = "token-serial";
+    badge.setAttribute("aria-hidden", "true");
+    badge.textContent = serial;
+    const rgb = token.color;
+    if (Number.isInteger(rgb)) {
+      badge.style.setProperty("--token-color", "#" + rgb.toString(16).padStart(6, "0"));
+      const [r, g, b] = [16, 8, 0].map((shift) => {
+        const channel = ((rgb >> shift) & 255) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      badge.classList.toggle("on-light-token", r * .2126 + g * .7152 + b * .0722 > .179);
+    }
+    if (serial.length > 2) badge.classList.add("long-serial");
+    return badge;
+  }
+
   function bindTurns(opening, narrator, notify) {
     const panel = el("map-turns");
     const list = el("map-turns-list");
@@ -98,7 +121,8 @@
       ring.setAttribute("aria-hidden", "true");
       panel.before(ring);
       let current, stop;
-      function follow(id) {
+      function follow(id, hasBadges = false) {
+        ring.classList.toggle("has-badges", hasBadges);
         if (current === id) return;
         stop?.();
         stop = null;
@@ -206,10 +230,14 @@
       controls.inert = true;
       list.inert = true;
       try {
-        const result = await global.supabase.rpc("change_map_initiative", {
-          p_encounter_id: opening.encounterId, p_action: action, p_target: target, p_value: value,
-          p_previous: action === "score" ? null : before,
-        });
+        const result = action === "follow"
+          ? await global.supabase.rpc("set_map_follower", {
+            p_encounter_id: opening.encounterId, p_target: target, p_leader: value,
+          })
+          : await global.supabase.rpc("change_map_initiative", {
+            p_encounter_id: opening.encounterId, p_action: action, p_target: target, p_value: value,
+            p_previous: action === "score" ? null : before,
+          });
         if (result.error) throw result.error;
         if (!disposed && data === before) data = result.data;
         return true;
@@ -225,7 +253,47 @@
       }
     }
 
+    function followerMenu(tokenId) {
+      if (!gm()) return null;
+      const token = opening.view.store.getState().tokens[tokenId];
+      const member = rows.find(r => !r.isExtraAction && (r.token?.id === tokenId ||
+        (token?.characterSheetId && r.characterSheetId === token.characterSheetId)));
+      if (!member || member.isSummon || !member.mapTokenId) return null;
+      const byId = new Map(rows.map(r => [r.id, r]));
+      const candidates = rows.filter(r => {
+        if (!r.mapTokenId || r.isExtraAction || r.isSummon) return false;
+        // No ofrecerse a uno mismo ni a los propios seguidores.
+        for (let ancestor = r; ancestor; ancestor = byId.get(ancestor.followsId)) {
+          if (ancestor.id === member.id) return false;
+        }
+        return true;
+      });
+      if (!candidates.length && !member.followsId) return null;
+      const option = leader => ({
+        type: "item", label: leader?.name || "Iniciativa propia",
+        icon: leader ? leader.concealed ? "eye-off" : "user" : "list-ordered",
+        checked: (member.followsId ?? null) === (leader?.id ?? null),
+        onClick: () => save("follow", member.id, leader?.id ?? null),
+      });
+      return { type: "submenu", label: "Seguir en iniciativa", icon: "corner-down-right",
+        children: [option(null), ...candidates.map(option)] };
+    }
+
     function score(item) {
+      if (item.followsId && !item.isExtraAction) {
+        const link = element("span", "turn-branch");
+        const leader = rows.find(r => r.id === item.followsId);
+        const hint = leader ? "Sigue a " + leader.name : "Seguidor";
+        link.title = hint;
+        link.setAttribute("role", "img");
+        link.setAttribute("aria-label", hint);
+        if (!leader) {
+          // No conectar visualmente al seguidor con otro PJ cuando el líder está oculto.
+          link.classList.add("turn-branch-loose");
+          link.append(ns.atlasControls.icon("corner-down-right"));
+        }
+        return link;
+      }
       const editable = gm() && !item.isExtraAction;
       const field = element(editable ? "input" : "span", "turn-score");
       const value = item.isExtraAction ? "⚡" : item.initiative;
@@ -266,13 +334,15 @@
     function entry(item) {
       const li = element("li", "turn-entry");
       li.dataset.id = item.id;
+      if (item.branchContinues) li.classList.add("turn-branch-continues");
       if (item.concealed) li.classList.add("turn-concealed");
       if (item.id === data.activeInstanceId) li.setAttribute("aria-current", "step");
       const line = element("div", "turn-line");
       const token = item.token;
       const body = element(token ? "button" : "div", "turn-person");
       const avatar = element("span", "turn-avatar");
-      const label = token?.name || item.name;
+      const label = item.serial ? token.name.slice(0, -item.serial.length).trimEnd() : token?.name || item.name;
+      if (token?.resource?.summonType === "tentacle") avatar.classList.add("turn-tentacle");
       avatar.dataset.initial = label.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
       if (Number.isInteger(token?.color)) {
         avatar.style.setProperty("--token-color", "#" + token.color.toString(16).padStart(6, "0"));
@@ -284,6 +354,7 @@
         img.src = token.imageUrl;
         avatar.append(img);
       }
+      if (item.serial) avatar.append(numberBadge(token, item.serial));
       if (item.concealed) {
         const badge = element("span", "turn-hidden");
         badge.setAttribute("role", "img");
@@ -296,6 +367,7 @@
       info.append(element("span", "turn-name", item.name));
       const tags = [];
       if (item.isExtraAction) tags.push("Acción adicional");
+      else if (!narrator && item.followsId && item.canRead && !opening.scene.ownsSheet?.(item.characterSheetId)) tags.push("Tu seguidor");
       else if (item.isPC) tags.push(!narrator && item.canRead ? "Tu personaje" : "PJ");
       else if (item.token) tags.push("PNJ");
       if (item.profile?.down) tags.push("Fuera de acción");
@@ -355,26 +427,42 @@
     }
 
     const eligible = (r) => !!r.profile && !r.profile.down;
-    const pendingNpc = (r) => !r.isPC && !!r.profile && !r.profile.down && r.initiative == null;
+    const pendingNpc = (r) => !r.isPC && !r.followsId && !r.isExtraAction && !!r.profile && !r.profile.down && r.initiative == null;
 
+    const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants, numberBadge,
+      preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
+    opening.tokenActions = (id) => {
+      const entries = magic.entries(id);
+      const menu = entries.length && followerMenu(id);
+      if (menu) entries.push(menu);
+      return entries;
+    };
     function render() {
       const all = Array.isArray(data?.instances) ? data.instances : [];
       const source = new Map(all.map((i) => [i.id, i]));
       rows = [];
-      for (const item of all) {
+      for (const item of turns.turnOrder(all)) {
         const owner = item.isExtraAction || item.extraActionSourceInstanceId ? source.get(item.extraActionSourceInstanceId) : item;
         if (!owner) continue;
         const ref = participants.get(owner, preview);
         const concealed = item.visible === false || owner.visible === false || ref.token?.hidden;
         if (concealed && !gm()) continue;
-        rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, concealed: !!concealed });
+        rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, serial: serialOf(ref.token), concealed: !!concealed });
       }
-      rows.sort((a, b) =>
-        Number(!!a.isExtraAction) - Number(!!b.isExtraAction) || (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity));
+      // Dibujar el árbol después de filtrar ocultos. Los números, retratos y
+      // botones conservan sus columnas aunque haya varios niveles de seguidores.
+      const visible = new Set(rows.map(r => r.id));
+      for (let i = 0; i < rows.length - 1; i++) {
+        const current = rows[i], after = rows[i + 1];
+        current.branchContinues = !current.isExtraAction && current.followsId && visible.has(current.followsId)
+          && !after.isExtraAction && after.followsId && visible.has(after.followsId);
+      }
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
-      activeRing.follow(activeRow?.token?.id);
+      magic.render(rows);
+      const actor = source.get(activeRow?.extraActionSourceInstanceId || activeRow?.id);
+      activeRing.follow(activeRow?.token?.id, Object.values(actor?.conditions || {}).some(Boolean));
       next.hidden = opening.scene.scene.status !== "in_game";
-      next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.initiative != null);
+      next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.turnInitiative != null);
       const focus = document.activeElement;
       const editing = list.contains(focus) && focus.matches("input") && focus.dataset.dirty && gm() &&
         rows.find((r) => r.id === focus.closest("li").dataset.id);
@@ -411,6 +499,7 @@
       npcs.title = "Tirar iniciativa de los PNJ sin resultado, incluidos los ocultos";
       next.title = next.disabled ? "Hace falta un participante con iniciativa que pueda actuar." : "";
       next.textContent = active ? "Siguiente turno" : "Iniciar combate";
+      if (gm() && data?.dismissedTurn) round.textContent += " · Invocación retirada";
       reset.disabled = !active && !rows.some((r) => r.initiative != null);
       reset.title = active ? "Finalizar combate" : "Reiniciar iniciativa";
       reset.setAttribute("aria-label", reset.title);
@@ -427,10 +516,14 @@
     function advanceTurn() {
       const state = {
         round: data.round || 1, activeInstanceId: data.activeInstanceId,
-        instances: rows.filter((r) => r.initiative != null).map((r) => ({
+        instances: rows.filter((r) => r.turnInitiative != null).map((r) => ({
           ...r, canAct: eligible(r), health: r.profile?.remaining ?? 0,
         })),
       };
+      // Usar su posición al calcular el siguiente turno sin devolverla al mapa ni a la lista.
+      if (data.dismissedTurn && data.dismissedTurn.id === state.activeInstanceId) {
+        state.instances.push({ ...data.dismissedTurn, canAct: false });
+      }
       if (turns.nextTurn(state) && state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
     }
     next.onclick = advanceTurn;
@@ -449,12 +542,15 @@
     const stop = global.ABNShared.mapEncounters.watchTurns(opening.encounterId, (latest, failure) => {
       data = latest;
       error = failure;
+      participants.syncControl(error ? null : data);
       render();
     });
     return () => {
       disposed = true;
       stop();
       stopSelection?.();
+      magic.stop();
+      opening.tokenActions = null;
       participants.stop();
       global.removeEventListener("blur", clearHover);
       panel.ontoggle = list.onpointerleave = null;

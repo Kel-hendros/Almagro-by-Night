@@ -18,7 +18,7 @@ import { TokenClipboard } from './TokenClipboard';
 import { TokenDialogHost, type TokenDialog } from './TokenDialog';
 import { BADGE_SHARE } from '../atlas/pixi/lighting/DoorIcons';
 import { TokenLayer } from './TokenLayer';
-import { Lighting } from './Lighting';
+import { Lighting, type ShroudLight } from './Lighting';
 import { getHistoryStore } from '../atlas/stores/history';
 import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
@@ -62,6 +62,8 @@ export interface MapViewOptions {
   navigation?: 'mouse' | 'trackpad';
   /** Si quien mira puede mover este token. Sin esto, todos. */
   canMove?(token: MapToken): boolean;
+  /** El campo visual, los pedidos de puerta y el menú no cambian con el turno. */
+  controlsToken?(token: MapToken): boolean;
   onDoorRequest?(doorId: string, tokenId: string): void;
   onTokenDrag?(id: string, x: number, y: number): void;
   onTokenDrop?(id: string, x: number, y: number): void;
@@ -75,6 +77,8 @@ export interface MapViewOptions {
   canEdit?(): boolean;
   /** Un aviso para quien usa el mapa, de los que dan las herramientas de Atlas. */
   onNotice?(message: string): void;
+  /** Acciones de partida para un participante individual, sin permisos de edición de escena. */
+  tokenActions?(id: string): MapMenuEntry[];
   /**
    * Un menú de las herramientas de Atlas (el de la niebla, con clic derecho) para mostrar en un punto
    * de la pantalla. Hay que llamar a `closed` cuando se cierra, se haya elegido algo o no. Devuelve si se abrió.
@@ -226,6 +230,10 @@ export class MapView {
         measuring.current?.hold(id, { x, y });
         options.onTokenDrag?.(id, x, y);
       },
+      onCancelDrag: (id) => {
+        lighting.hold(id, null);
+        measuring.current?.hold(id, null);
+      },
       onDrop: (id, x, y) => {
         lighting.hold(id, null);
         measuring.current?.hold(id, null);
@@ -258,7 +266,7 @@ export class MapView {
     const playerView = options.playerView ?? (() => false);
     /** Las auras de los tokens que quien mira no ve tampoco se muestran: lo arma la regla, que todavía no existe. */
     const hidden = { changed: (_ids: ReadonlySet<string>): void => undefined };
-    const canMove = options.canMove ?? (() => true);
+    const controlsToken = options.controlsToken ?? options.canMove ?? (() => true);
     const lighting = new Lighting({
       app,
       viewport,
@@ -266,7 +274,7 @@ export class MapView {
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       albedo: () => map.texture,
       grid: () => grid,
-      seesFor: (token) => !playerView() || canMove(token),
+      seesFor: (token) => !playerView() || controlsToken(token),
       playerView,
       onExploredTexture: (texture) => tools.memory.setTexture(texture),
       onDoors: (ids) => tools.showPlayerDoors(ids),
@@ -342,7 +350,8 @@ export class MapView {
     });
 
     const tools = new SceneTools({
-      canMove,
+      tokenActions: (id) => options.tokenActions?.(id) ?? [],
+      canMove: controlsToken,
       askDoor: (doorId, tokenId) => options.onDoorRequest?.(doorId, tokenId),
       mapImage: () => map.imageSize ? map : null,
       app,
@@ -872,6 +881,11 @@ export class MapView {
     this.atlas.store.getState().setSelectMore(on);
   }
 
+  /** Efecto de vista del encuentro. No cambia la altura ni las coordenadas de juego. */
+  setFlyingTokens(ids: ReadonlySet<string>): void {
+    this.tokens.setFlyingTokens(ids);
+  }
+
   /** La iniciativa sólo mueve la cámara local. No selecciona ni mueve al personaje. */
   centerToken(id: string): boolean {
     const token = this.tokens.visibleToken(id);
@@ -881,26 +895,63 @@ export class MapView {
     return true;
   }
 
-  /** Sigue un token mientras sea visible. Un radio cero retira la marca de pantalla. */
-  followToken(id: string, place: (x: number, y: number, radius: number) => void): () => void {
-    let lastX = NaN, lastY = NaN, lastRadius = NaN;
+  /** Un aura puede seguir en pantalla aunque su centro ya esté fuera. El margen en
+   * píxeles de mundo no revela tokens ocultos ni fuera del campo de visión. */
+  followToken(id: string, place: (x: number, y: number, radius: number, scale: number, lift: number) => void,
+    areaRadius = 0): () => void {
+    let lastX = NaN, lastY = NaN, lastRadius = NaN, lastLift = NaN;
     const update = () => {
       const token = this.tokens.visibleToken(id);
       if (!token) {
-        if (lastRadius !== 0) place(0, 0, 0);
+        if (lastRadius !== 0) place(0, 0, 0, this.viewport.scale.x, 0);
         lastRadius = 0;
         return;
       }
       const { x, y } = this.viewport.toScreen(token.x, token.y);
       const radius = token.radius * this.viewport.scale.x;
       const { width, height } = this.app.screen;
-      const shown = x + radius > 0 && y + radius > 0 && x - radius < width && y - radius < height;
+      const lift = token.lift * this.viewport.scale.x;
+      const extent = Math.max(radius, areaRadius * this.viewport.scale.x);
+      const centerY = areaRadius ? y + lift : y;
+      const shown = x + extent > 0 && centerY + extent > 0 && x - extent < width && centerY - extent < height;
       const r = shown ? radius : 0;
-      if (x === lastX && y === lastY && r === lastRadius) return;
+      if (x === lastX && y === lastY && r === lastRadius && lift === lastLift) return;
+      lastLift = lift;
       lastX = x;
       lastY = y;
       lastRadius = r;
-      place(x, y, r);
+      place(x, y, r, this.viewport.scale.x, lift);
+    };
+    update();
+    this.app.ticker.add(update);
+    return () => { this.app.ticker.remove(update); };
+  }
+
+  setShrouds(lights: readonly ShroudLight[]): void {
+    this.lighting.setShrouds(lights);
+  }
+
+  /** Centro de una fuente libre en coordenadas del mapa, limitado a la imagen. */
+  lightPosition(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.app.canvas.getBoundingClientRect();
+    const point = this.viewport.toWorld((clientX - rect.left) * this.app.screen.width / rect.width,
+      (clientY - rect.top) * this.app.screen.height / rect.height);
+    const bounds = this.map.worldRect;
+    return { x: Math.max(0, Math.min(point.x, bounds?.width ?? Infinity)),
+      y: Math.max(0, Math.min(point.y, bounds?.height ?? Infinity)) };
+  }
+
+  followLight(light: ShroudLight, place: (x: number, y: number, diameter: number) => void): () => void {
+    let lastX = NaN, lastY = NaN, lastSize = NaN;
+    const update = () => {
+      const { x, y } = this.viewport.toScreen(light.x, light.y);
+      const grid = this.store.getState().grid;
+      const size = light.diameter * grid.size / grid.metersPerCell * this.viewport.scale.x;
+      if (lastX === x && lastY === y && lastSize === size) return;
+      lastX = x;
+      lastY = y;
+      lastSize = size;
+      place(x, y, size);
     };
     update();
     this.app.ticker.add(update);

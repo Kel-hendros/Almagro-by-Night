@@ -242,7 +242,7 @@ export interface AtlasStore {
  * Una entrada de un menú de Atlas. Una de tipo `item` tiene su texto, su ícono (de Lucide), si borra
  * algo, si está tildada y qué hace; una de tipo `submenu` tiene su texto, su ícono y sus entradas.
  */
-export type MapMenuEntry = ContextMenuEntry;
+export type MapMenuEntry = ContextMenuEntry & { replacesRemove?: boolean };
 
 /** Las entradas de los menús de Atlas que acá todavía no hacen nada: se sacan del menú. Hoy, ninguna. */
 const NOT_KEPT: readonly MessageKey[] = [];
