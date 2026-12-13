@@ -87,8 +87,9 @@ export interface OpenScene {
   readonly role: SceneRole;
   readonly scene: SceneInfo;
   ownsSheet(id: string): boolean;
-  /** Se recalcula con cada cambio de iniciativa, sin copiar datos a map_tokens. */
-  setFollowers(tokenIds: string[]): boolean;
+  /** null permite movimiento libre, undefined bloquea hasta conocer el turno. */
+  setControl(followers: string[], turnToken: string | null | undefined): boolean;
+  controlsToken(token: MapToken): boolean;
   /** Si quien mira puede mover este token. */
   canMove(token: MapToken): boolean;
   /** Contar a los demás cómo está el puntero láser de quien mira. */
@@ -110,6 +111,7 @@ export interface OpenScene {
 }
 
 interface SceneRow {
+  encounter_id: string | null;
   id: string;
   chronicle_id: string;
   name: string;
@@ -947,6 +949,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const drags = tokenDragSender((message) => send('drag', message));
 
   let followers = new Set<string>();
+  let turnToken: string | null | undefined = sceneRow.encounter_id ? undefined : null;
   const mine = (token: MapToken) => !token.hidden && (
     (!!token.characterSheetId && mySheets.has(token.characterSheetId)) || followers.has(token.id)
   );
@@ -1090,14 +1093,20 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     role,
     get scene() { return scene; },
     ownsSheet: (id) => mySheets.has(id),
-    setFollowers(ids) {
-      if (role !== 'player' || (followers.size === ids.length && ids.every(id => followers.has(id)))) return false;
-      followers = new Set(ids);
-      doors.refresh();
+    setControl(ids, active) {
+      if (role !== 'player') return false;
+      const changed = followers.size !== ids.length || ids.some(id => !followers.has(id));
+      if (!changed && turnToken === active) return false;
+      turnToken = active;
+      if (changed) {
+        followers = new Set(ids);
+        doors.refresh();
+      }
       view.refreshPermissions();
-      return true;
+      return changed;
     },
-    canMove: (token) => role === 'narrator' || mine(token),
+    controlsToken: (token) => role === 'narrator' || mine(token),
+    canMove: (token) => role === 'narrator' || (mine(token) && (turnToken === null || turnToken === token.id)),
     requestDoor: doors.request,
     sendLaser(state) {
       send('laser', { who: laserId, ...state });

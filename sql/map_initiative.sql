@@ -189,6 +189,7 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   t public.map_tokens%rowtype;
   actor_role text;
+  encounter_data jsonb;
 begin
   if auth.uid() is null then raise insufficient_privilege; end if;
   if p_x is null or p_y is null or p_x in ('NaN','Infinity','-Infinity') or p_y in ('NaN','Infinity','-Infinity')
@@ -199,12 +200,22 @@ begin
   if actor_role is null then raise insufficient_privilege; end if;
   if actor_role <> 'narrator' then
     if t.hidden then raise insufficient_privilege; end if;
+    -- Serializar el movimiento con Siguiente turno. Una acción de Celeridad
+    -- corresponde exclusivamente al token de su participante de origen.
+    select e.data into encounter_data from public.map_scenes s
+      join public.encounters e on e.id=s.encounter_id
+      where s.id=t.scene_id and e.status='in_game' for share of e;
+    if encounter_data->>'activeInstanceId' is not null and not exists (
+      select from jsonb_array_elements(encounter_data->'instances') a
+        join jsonb_array_elements(encounter_data->'instances') i
+          on i->>'id'=coalesce(a->>'extraActionSourceInstanceId',a->>'id')
+      where a->>'id'=encounter_data->>'activeInstanceId' and i->>'mapTokenId'=t.id::text
+    ) then raise insufficient_privilege; end if;
     if not exists (select from public.get_my_character_sheet_ids() sid where sid=t.character_sheet_id)
       and not exists (
-        select from public.map_scenes s join public.encounters e on e.id=s.encounter_id
-          cross join lateral jsonb_array_elements(e.data->'instances') i
-        where s.id=t.scene_id and e.status='in_game' and i->>'mapTokenId'=t.id::text
-          and i->>'followsId' is not null and map_combat.controls_actor(e.data->'instances',i->>'id')
+        select from jsonb_array_elements(encounter_data->'instances') i
+        where i->>'mapTokenId'=t.id::text and i->>'followsId' is not null
+          and map_combat.controls_actor(encounter_data->'instances',i->>'id')
       ) then raise insufficient_privilege; end if;
   end if;
   update public.map_tokens set x=p_x,y=p_y where id=t.id;

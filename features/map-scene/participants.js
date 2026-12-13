@@ -46,7 +46,7 @@
     let sheets = new Map(), entities = new Map();
     let channel, disposed = false, revision = 0, signature = "", previous = new Map();
     const getTokens = () => view?.store.getState().tokens || {};
-    const allowed = (t) => gm || (!t.hidden && scene.canMove(t));
+    const allowed = (t) => gm || (!t.hidden && scene.controlsToken(t));
     const ownSheet = (t) => t.characterSheetId && (gm || scene.ownsSheet(t.characterSheetId));
     let delegated = [], powers = {};
     let ids = [], npcs = [];
@@ -102,11 +102,17 @@
     update();
     global.addEventListener("focus", refresh);
     return {
-      syncControl(instances) {
-        if (gm || !scene.setFollowers) return;
+      syncControl(data) {
+        if (gm || !scene.setControl) return;
+        const instances = data?.instances || [];
+        const active = instances.find(i => i.id === data?.activeInstanceId);
+        const actor = active?.extraActionSourceInstanceId
+          ? instances.find(i => i.id === active.extraActionSourceInstanceId) : active;
+        // Sin datos o sin token para el turno actual, esperar al próximo aviso.
+        const turnToken = data && data.activeInstanceId == null ? null : actor?.mapTokenId ?? undefined;
         const ids = global.ABNShared.mapEncounters.controlledFollowers(instances, id => scene.ownsSheet(id));
         const controlled = instances.filter(i => ids.has(i.id) && i.mapTokenId).map(i => i.mapTokenId);
-        if (scene.setFollowers(controlled)) update(true);
+        if (scene.setControl(controlled, turnToken)) update(true);
       },
       async changeHealth(item, type, delta) {
         const { data, error } = await db.rpc("change_map_health", {

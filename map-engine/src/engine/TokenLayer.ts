@@ -45,6 +45,7 @@ export interface TokenLayerDeps {
   onDrag(id: string, x: number, y: number): void;
   /** El token se soltó acá y quedó en `x`, `y`. */
   onDrop(id: string, x: number, y: number): void;
+  onCancelDrag(id: string): void;
   /**
    * La regla que mide el arrastre de un token (`DragRuler` de Atlas): empieza donde estaba el que
    * se agarró, sigue adonde se lo lleva y se va al soltarlo.
@@ -287,6 +288,11 @@ export class TokenLayer {
       this.deps.ruler?.end();
       view.target = { x: token.x, y: token.y };
       view.root.position.set(token.x, token.y);
+      if (drag.moved) {
+        this.deps.onDrag(token.id, token.x, token.y);
+        this.deps.onCancelDrag(token.id);
+        this.deps.onShownChange?.();
+      }
       this.deps.requestRender();
     }
     view.root.cursor = movable ? 'grab' : 'default';

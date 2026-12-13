@@ -535,7 +535,7 @@
     const stop = global.ABNShared.mapEncounters.watchTurns(opening.encounterId, (latest, failure) => {
       data = latest;
       error = failure;
-      participants.syncControl(data?.instances || []);
+      participants.syncControl(error ? null : data);
       render();
     });
     return () => {

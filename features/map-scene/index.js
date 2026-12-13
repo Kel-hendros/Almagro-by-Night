@@ -1271,6 +1271,7 @@
     opening.view = await engine.MapView.create({
       container: canvas,
       canMove: (token) => !!opening.scene && opening.scene.canMove(token),
+      controlsToken: (token) => !!opening.scene && opening.scene.controlsToken(token),
       onDoorRequest: (doorId, tokenId) => opening.scene?.requestDoor(doorId, tokenId),
       onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
       onLaser: (state) => opening.scene?.sendLaser(state),

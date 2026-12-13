@@ -62,6 +62,8 @@ export interface MapViewOptions {
   navigation?: 'mouse' | 'trackpad';
   /** Si quien mira puede mover este token. Sin esto, todos. */
   canMove?(token: MapToken): boolean;
+  /** El campo visual, los pedidos de puerta y el menú no cambian con el turno. */
+  controlsToken?(token: MapToken): boolean;
   onDoorRequest?(doorId: string, tokenId: string): void;
   onTokenDrag?(id: string, x: number, y: number): void;
   onTokenDrop?(id: string, x: number, y: number): void;
@@ -228,6 +230,10 @@ export class MapView {
         measuring.current?.hold(id, { x, y });
         options.onTokenDrag?.(id, x, y);
       },
+      onCancelDrag: (id) => {
+        lighting.hold(id, null);
+        measuring.current?.hold(id, null);
+      },
       onDrop: (id, x, y) => {
         lighting.hold(id, null);
         measuring.current?.hold(id, null);
@@ -260,7 +266,7 @@ export class MapView {
     const playerView = options.playerView ?? (() => false);
     /** Las auras de los tokens que quien mira no ve tampoco se muestran: lo arma la regla, que todavía no existe. */
     const hidden = { changed: (_ids: ReadonlySet<string>): void => undefined };
-    const canMove = options.canMove ?? (() => true);
+    const controlsToken = options.controlsToken ?? options.canMove ?? (() => true);
     const lighting = new Lighting({
       app,
       viewport,
@@ -268,7 +274,7 @@ export class MapView {
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       albedo: () => map.texture,
       grid: () => grid,
-      seesFor: (token) => !playerView() || canMove(token),
+      seesFor: (token) => !playerView() || controlsToken(token),
       playerView,
       onExploredTexture: (texture) => tools.memory.setTexture(texture),
       onDoors: (ids) => tools.showPlayerDoors(ids),
@@ -345,7 +351,7 @@ export class MapView {
 
     const tools = new SceneTools({
       tokenActions: (id) => options.tokenActions?.(id) ?? [],
-      canMove,
+      canMove: controlsToken,
       askDoor: (doorId, tokenId) => options.onDoorRequest?.(doorId, tokenId),
       mapImage: () => map.imageSize ? map : null,
       app,

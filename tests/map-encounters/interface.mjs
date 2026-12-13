@@ -286,7 +286,7 @@ load(w, "features/map-scene/combat-actions.js");
     assert.equal(args.p_encounter_id, "e");
     return { data: { npc: ["power_fly"] } };
   };
-  let controlled = new Set();
+  let controlled = new Set(), turnToken;
   const tokens = {
     npc: { id: "npc", resource: { kind: "npc", entityId: "private" } },
     "arm-token": { id: "arm-token", resource: { kind: "archetype", health: 4, maxHealth: 4 } },
@@ -294,18 +294,27 @@ load(w, "features/map-scene/combat-actions.js");
   const participants = w.ABNMapScene.participants.watch({
     encounterId: "e",
     scene: {
-      role: "player", ownsSheet: id => id === "sheet", canMove: t => controlled.has(t.id),
-      setFollowers(ids) { controlled = new Set(ids); return true; },
+      role: "player", ownsSheet: id => id === "sheet", controlsToken: t => controlled.has(t.id),
+      setControl(ids, active) { controlled = new Set(ids); turnToken = active; return true; },
     },
     view: { store: { getState: () => ({ tokens }), subscribe: noop } },
   }, noop);
-  participants.syncControl([own, ghoul, summon]);
+  const instances = [{ ...own, mapTokenId: "hero" }, ghoul, summon, extra];
+  for (const [activeInstanceId, expected] of [
+    ["arm", "arm-token"], ["pc", "hero"], ["bonus", "hero"], ["unknown", undefined], [null, null],
+  ]) {
+    participants.syncControl({ instances, activeInstanceId });
+    assert.equal(turnToken, expected);
+  }
+  participants.syncControl(null);
+  assert.equal(turnToken, undefined);
+  participants.syncControl({ instances, activeInstanceId: "arm" });
   await tick();
   const delegated = participants.get(ghoul);
   assert.equal(delegated.profile, null);
   assert.equal(delegated.delegatedPowers[0], w.AEEncounterPowers.getPowerById("power_fly"));
   assert.equal(participants.get(summon).profile.remaining, 4);
-  participants.syncControl([own, { ...ghoul, followsId: null }, summon]);
+  participants.syncControl({ instances: [own, { ...ghoul, followsId: null }, summon] });
   assert(!participants.get(ghoul).canRead);
   assert(!participants.get(summon).canRead);
   participants.stop();

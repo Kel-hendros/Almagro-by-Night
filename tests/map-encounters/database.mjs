@@ -227,12 +227,28 @@ await q(`update chronicle_entities set props='{"groups":[],"maxHealth":4}' where
 console.log("OK: movimiento y acciones de invocaciones, poderes propios de seguidores, ocultación y revocación");
 const withScore=await change("score",id(7),0);
 let turn=await change("advance",id(7),1,withScore);
+await as(p);
+await move(id(7));
+await assert.rejects(move(id(12)),{code:"42501"}); // otra representación del mismo PJ
+await assert.rejects(move(arms[0].mapTokenId),{code:"42501"});
+await as(n);
 for (const arm of arms) {
   turn=await change("advance",arm.id,1,turn);
   assert.equal(turn.activeInstanceId,arm.id);
+  await as(p);
+  await move(arm.mapTokenId);
+  await assert.rejects(move(id(7)),{code:"42501"});
+  await assert.rejects(move(arms.find(other => other.id !== arm.id).mapTokenId),{code:"42501"});
+  await as(n);
+  await move(id(7));
 }
 await assert.rejects(change("score",arms[0].id,99),{code:"22023"});
 await change("reset",null,null,turn);
+await as(p);
+await move(id(7));
+await move(arms[0].mapTokenId);
+await as(n);
+console.log("OK: movimiento exclusivo del token activo, excepción del narrador y fin del combate");
 await change("score",id(10),20);
 const paired=await follow(id(10),id(7));
 await assert.rejects(follow(id(7),id(10)),{code:"22023"});
@@ -317,6 +333,9 @@ assert.equal((await active()).activeInstanceId,id(7));
 await q(`delete from map_tokens where id='${id(7)}'`);
 const pc=(await active()).instances.find(i=>i.isPC);
 assert.equal(pc.mapTokenId,id(12));
+await as(p);
+await move(id(12));
+await as(n);
 assert.equal(pc.initiative,14);
 await q(`update map_tokens set hidden=true where id='${id(12)}'`);
 const hidden = await active();
@@ -330,6 +349,9 @@ assert.equal(hiddenRoll.instances.find(i=>i.isPC).initiative,18);
 await assert.rejects(change("advance",id(7),2), {code:"42501"});
 await as(n);
 const npcTurn=await change("advance",id(10),1,hiddenRoll);
+await as(p);
+await assert.rejects(move(id(10)),{code:"42501"});
+await as(n);
 const hiddenTurn=await change("advance",id(7),2,npcTurn);
 assert.equal(hiddenTurn.activeInstanceId,id(7));
 await q(`update map_tokens set hidden=false where id='${id(12)}'`);

@@ -21,7 +21,7 @@
     const refresh = () => { for (const fn of [...listeners]) if (listeners.has(fn)) fn(); };
     function participant(id) {
       const token = tokens()[id];
-      if (!token || preview() || (!gm() && (token.hidden || !scene.canMove(token)))) return null;
+      if (!token || preview() || (!gm() && (token.hidden || !scene.controlsToken(token)))) return null;
       const row = roster().find((r) => !r.isExtraAction && ((r.mapTokenId || r.id) === id ||
         (token.characterSheetId && token.characterSheetId === r.characterSheetId)));
       if (!row) return null;
