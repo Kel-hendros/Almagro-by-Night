@@ -1066,6 +1066,9 @@ button.map-scene__menu-row:disabled {
     position: absolute;
     box-sizing: border-box;
     width: 316px;
+    max-height: calc(100% - 28px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     top: 14px;
     right: 14px;
     z-index: 3;
@@ -1094,12 +1097,7 @@ button.map-scene__menu-row:disabled {
 #map-turns:is([data-mode="explore"], [data-mode="combat"]) #map-turns-round {
     color: color-mix(in srgb, var(--color-text-primary) 72%, var(--mode-color));
 }
-#map-turns[open] {
-    max-height: calc(100% - 28px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-}
-#map-turns summary {
+#map-turns .turn-header {
     box-sizing: border-box;
     min-height: 50px;
     cursor: pointer;
@@ -1108,22 +1106,20 @@ button.map-scene__menu-row:disabled {
     gap: 9px;
     padding: 13px;
     font-weight: 650;
-    list-style: none;
 }
-#map-turns summary::-webkit-details-marker {
-    display: none;
-}
-#map-turns summary .lucide {
+#map-turns .turn-header .lucide {
     width: 16px;
     height: 16px;
     color: var(--color-text-secondary);
 }
-#map-turns summary > .lucide:last-child {
-    width: 14px;
+#map-turns-toggle {
+    flex: 0 0 20px;
+    width: 20px;
+    border: 0;
+    background: transparent;
 }
-#map-turns[open] summary > .lucide:last-child {
-    transform: rotate(180deg);
-}
+#map-turns-toggle:hover { background: var(--color-bg-base); }
+#map-turns-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 #map-turns-round {
     margin-left: auto;
     font-size: 14px;
@@ -1411,7 +1407,7 @@ button.turn-person:hover {
     background: color-mix(in srgb, var(--mode-color) 19%, var(--color-bg-surface));
     border-color: color-mix(in srgb, var(--mode-color) 62%, transparent);
 }
-#map-turns summary #map-turns-select svg {
+#map-turns .turn-header #map-turns-select svg {
     width: 17px;
     height: 17px;
     color: inherit;
@@ -1423,8 +1419,8 @@ button.turn-person:hover {
 #map-turns-next { color: var(--color-accent); }
 #map-turns-pause[hidden] { display: none; }
 #map-turns-pause { width: 28px; height: 28px; padding: 5px; }
-#map-turns summary #map-turns-pause svg { color: var(--color-accent); }
-#map-turns summary:has(#map-turns-select:not([hidden])) { gap: 6px; padding: 8px 10px; }
+#map-turns .turn-header #map-turns-pause svg { color: var(--color-accent); }
+#map-turns .turn-header:has(#map-turns-select:not([hidden])) { gap: 6px; padding: 8px 10px; }
 .explore-alert:not([hidden]) {
     position: absolute;
     top: 14px;
@@ -1487,7 +1483,11 @@ button.turn-person:hover {
 .explore-footer button { flex: none; }
 .explore-footer button[hidden], .travel-undo[hidden], #map-turns-controls[hidden] { display: none; }
 .travel-bar.exploring { padding-right: 14px; }
-#map-turns[open] summary { border-bottom: 1px solid var(--color-border-subtle); margin-bottom: 5px; }
+#map-turns:has(#map-turns-list:not([hidden])) .turn-header {
+    border-bottom: 1px solid var(--color-border-subtle);
+    margin-bottom: 5px;
+}
+#map-turns.turns-compact .turn-branch-continues::before { display: none; }
 #map-turns-round { font-weight: 400; }
 #map-turns-controls [hidden] { display: none; }
 #map-turns-controls .btn-icon { width: 30px; height: 30px; padding: 5px; }

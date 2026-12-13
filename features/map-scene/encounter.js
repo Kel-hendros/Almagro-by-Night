@@ -94,6 +94,8 @@
   function bindTurns(opening, narrator, notify) {
     const panel = el("map-turns");
     const list = el("map-turns-list");
+    const header = panel.querySelector(".turn-header");
+    const fold = el("map-turns-toggle");
     const round = el("map-turns-round");
     const empty = el("map-turns-empty");
     const controls = el("map-turns-controls");
@@ -111,9 +113,8 @@
     for (const button of [npcs, next]) ns.atlasControls.tooltip(button, () => ({ label: button.title }));
     const turns = global.AEEncounterTurns;
     let disposed = false, preview = false, busy = false;
-    let data, error, expanded, rows = [], startedOnce = false;
+    let data, error, expanded, rows = [], showAll = false, firstSnapshot = true;
     panel.hidden = false;
-    panel.open = false;
     const gm = () => narrator && !preview;
     const participants = ns.participants.watch(opening, () => { if (data) render(); });
 
@@ -154,7 +155,7 @@
     const clearHover = () => spotlight.follow(null);
     let lastActiveId;
     function revealRow(row) {
-      if (!row || !panel.open) return;
+      if (!row || !showAll) return;
       // Desplazar sólo la lista. La hoja puede estar abierta detrás del mapa.
       const box = list.getBoundingClientRect();
       const rect = row.getBoundingClientRect();
@@ -186,10 +187,26 @@
       }
     }
     const stopSelection = narrator ? opening.view.onSelectionChange(() => syncSelection(true)) : null;
-    panel.ontoggle = () => {
-      if (panel.open) revealRow(list.querySelector(".turn-selected") || list.querySelector("[aria-current]"));
-      else clearHover();
-    };
+    // Una sola fila por participante. Plegar conserva el turno visible con sus
+    // controles, sin buscar al actor fuera de la lista filtrada para esta vista.
+    function syncFold() {
+      panel.classList.toggle("turns-compact", !showAll);
+      fold.setAttribute("aria-expanded", String(showAll));
+      fold.setAttribute("aria-label", showAll ? "Plegar iniciativa" : "Mostrar toda la iniciativa");
+      empty.hidden = !showAll || rows.length > 0;
+      const current = list.querySelector("[aria-current]");
+      list.hidden = showAll ? !rows.length : !current;
+      for (const row of list.children) row.hidden = !showAll && row !== current;
+    }
+    function setListOpen(open) {
+      firstSnapshot = false;
+      showAll = open;
+      clearHover();
+      syncFold();
+      if (showAll) revealRow(list.querySelector(".turn-selected") || list.querySelector("[aria-current]"));
+    }
+    header.onclick = () => setListOpen(!showAll);
+    syncFold();
     list.onpointerleave = clearHover;
     global.addEventListener("blur", clearHover);
 
@@ -417,7 +434,7 @@
             notify("El personaje está fuera de tu campo de visión.");
             return;
           }
-          if (panel.offsetWidth > panel.parentElement.clientWidth / 2) panel.open = false;
+          if (showAll && panel.offsetWidth > panel.parentElement.clientWidth / 2) setListOpen(false);
         };
         li.onpointerenter = (event) => {
           if (event.pointerType !== "touch") spotlight.follow(token.id);
@@ -521,16 +538,18 @@
         updated?.focus({ preventScroll: true });
         updated?.setSelectionRange(updated.value.length, updated.value.length);
       }
-      empty.hidden = rows.length > 0;
       empty.textContent = error ? "No se pudo leer la iniciativa." : "Todavía no hay participantes.";
       const active = !!data?.activeInstanceId;
-      round.textContent = !rows.length ? "" : active ? "Ronda " + (data.round || 1) : rows.length + (rows.length === 1 ? " participante" : " participantes");
-      if (activeRow && !startedOnce) panel.open = true;
-      if (activeRow) startedOnce = true;
+      round.textContent = active ? "Ronda " + (data.round || 1) : !rows.length ? "" : rows.length + (rows.length === 1 ? " participante" : " participantes");
+      // Al entrar a un combate en curso, abrir una vez. Después respetar la elección
+      // local incluso si un turno oculto o una invocación retirada deja la lista vacía.
+      if (firstSnapshot && data) {
+        showAll = !!activeRow;
+        firstSnapshot = false;
+      }
+      syncFold();
       if (activeRow?.id !== lastActiveId) revealRow(list.querySelector("[aria-current]"));
       lastActiveId = activeRow?.id;
-      // Si se inicia desde la flecha, conservar el plegado elegido al preparar el combate.
-      if (!data?.activeInstanceId) startedOnce = !!data?.combatReady;
       const playing = opening.scene.scene.status === "in_game";
       const combatMode = active || data?.combatReady;
       const paused = exploring && !!data.explorePaused;
@@ -615,7 +634,7 @@
       opening.tokenActions = null;
       participants.stop();
       global.removeEventListener("blur", clearHover);
-      panel.ontoggle = list.onpointerleave = null;
+      header.onclick = list.onpointerleave = null;
       activeRing.remove();
       spotlight.remove();
       panel.hidden = true;

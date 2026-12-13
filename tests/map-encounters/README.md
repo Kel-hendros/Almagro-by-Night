@@ -77,6 +77,8 @@ Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo co
 
 ## Fichas e iniciativa
 
+En combate, plegar la iniciativa y avanzar varios turnos sin volver a abrirla. Solo queda visible la fila activa, con el foco al pasar el puntero y el centrado al pulsar el retrato. Probar un seguidor, una acción adicional y un PNJ oculto. El jugador no debe ver la fila del oculto ni la de otro participante en su lugar. Desplegar recupera el orden completo y al volver a exploración la barra plegada solo muestra el encabezado.
+
 `database.mjs` aplica dos veces `sql/map_initiative.sql` y comprueba la sincronización de participantes, los permisos de tirada, la preservación de resultados, los cambios de turno y el rechazo de una versión desactualizada. `interface.mjs` cubre el mensaje de la ficha, la iniciativa cero, los datos de salud, las disciplinas, la visibilidad, Celeridad y el gasto por ronda.
 
 Para probar con dos sesiones locales, abrir el encuentro **En juego** como narrador y la hoja de un PJ que tenga un token. Seleccionar **Combate** en la cabecera del panel. Con el mapa plegado, tirar iniciativa en la ficha. El resultado debe aparecer en el panel sin recargar. Verificar que los PNJ ocultos sólo figuren para el narrador. Tirar por los PNJ, mostrar uno e iniciar combate. Pasar de turno y comprobar el aviso de la hoja. Cada vez que el ciclo vuelve al primer personaje aumenta la ronda. En combate el jugador solo puede mover el token al que le toca actuar. La flecha de la cabecera avanza incluso con la lista plegada. Seleccionar **Exploración** y confirmar para terminar el combate.

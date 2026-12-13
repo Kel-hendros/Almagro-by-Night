@@ -111,8 +111,8 @@
             <select id="map-preview-player"></select>
             <button type="button" id="map-preview-close" class="btn-icon" aria-label="Volver a la vista del Narrador" title="Volver al Narrador (Esc)"><i data-lucide="x"></i></button>
         </div>
-        <details id="map-turns" hidden>
-            <summary>
+        <section id="map-turns" aria-label="Iniciativa" hidden>
+            <div class="turn-header">
                 <span id="map-turns-select" role="group" aria-label="Modo de juego" hidden>
                     <button type="button" class="btn-icon" id="map-turns-explore" aria-label="Exploración"><i data-atlas-icon="footprints" aria-hidden="true"></i></button>
                     <button type="button" class="btn-icon" id="map-turns-combat" aria-label="Combate"><i data-atlas-icon="swords" aria-hidden="true"></i></button>
@@ -124,11 +124,13 @@
                     <button type="button" class="btn-icon" id="map-turns-npcs" aria-label="Tirar iniciativa de PNJ"><i data-lucide="dices"></i></button>
                     <button type="button" class="btn-icon" id="map-turns-next" aria-label="Siguiente turno"><i data-lucide="arrow-right"></i></button>
                 </span>
-                <i data-lucide="chevron-down"></i>
-            </summary>
-            <p id="map-turns-empty">Cargando iniciativa…</p>
-            <ol id="map-turns-list" aria-live="polite"></ol>
-        </details>
+                <button id="map-turns-toggle" type="button" class="btn-icon" aria-expanded="false" aria-controls="map-turns-list" aria-label="Mostrar toda la iniciativa">
+                    <i data-lucide="chevron-down"></i>
+                </button>
+            </div>
+            <p id="map-turns-empty" hidden>Cargando iniciativa…</p>
+            <ol id="map-turns-list" hidden aria-live="polite"></ol>
+        </section>
         <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
              la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
         <div id="map-scene-toolbar" class="map-scene__chrome atlas-vtt-plugin hidden">
