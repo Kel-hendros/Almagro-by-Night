@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="features/chronicle-detail/scenario/dialog.css">
 <div class="chronicle-detail">
     <!-- Banner -->
     <div id="chronicle-banner-area" class="cd-banner">
@@ -293,6 +294,10 @@
                     <button id="cd-mesa-filter-active" class="cd-mesa-filter active" type="button">Activos</button>
                     <button id="cd-mesa-filter-archived" class="cd-mesa-filter" type="button">Archivados</button>
                 </div>
+                <input id="cd-mesa-scenario-file" type="file" accept=".babn,.zip" hidden>
+                <button id="cd-mesa-import" class="btn btn--ghost hidden" type="button">
+                    <i data-lucide="file-up" aria-hidden="true"></i>Importar escenario
+                </button>
                 <button id="cd-mesa-create-encounter" class="btn btn--secondary hidden" type="button">
                     + Crear Encuentro
                 </button>

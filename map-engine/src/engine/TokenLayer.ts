@@ -287,7 +287,8 @@ export class TokenLayer {
 
   decorAt(x: number, y: number): string | null {
     const cell = this.deps.store.getState().grid.size;
-    for (const { drawn, root } of [...this.views.values()].reverse()) {
+    const views = [...this.views.values()].reverse().sort((a,b) => b.root.zIndex - a.root.zIndex);
+    for (const { drawn, root } of views) {
       if (root.visible && isDecor(drawn) && containsPoint(drawn, cell, x, y, root)) return drawn.id;
     }
     return null;
@@ -392,7 +393,8 @@ export class TokenLayer {
       view.root.addChild(sprite);
       view.root.hitArea = decorHitArea(token, gridSize);
       view.root.rotation = angle;
-      view.root.zIndex = -1;
+      // Mantener las piezas sobre sus muebles aun si se recarga la mesa en otro orden.
+      view.root.zIndex = -1 + Math.atan(token.resource.layer ?? 0) / Math.PI;
       this.deps.requestRender();
       return;
     }

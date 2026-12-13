@@ -45,8 +45,8 @@ export function decorMenu(
       if (!now) return [];
       const cells = now.resource.width;
       return [
-        stepper('Ancho en casillas', cells.toLocaleString('es-AR'), width, cells > 0.25),
-        stepper('Giro', (now.rotation ?? 0) + '°', turn),
+        stepper('Ancho en casillas', cells.toLocaleString('es-AR', { maximumFractionDigits: cells < 0.01 ? 4 : 2 }), width, cells > 0.25),
+        stepper('Giro', (now.rotation ?? 0).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '°', turn),
       ];
     },
   };

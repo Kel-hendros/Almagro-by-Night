@@ -38,7 +38,7 @@
       items.push({
         kind, name, id: row.id, image, tags: cleanTags, data: row.data,
         silhouette: row.silhouette, lengthMeters: row.length_meters,
-        summary: row.length_meters > 0 ? "Lado mayor · " + row.length_meters.toLocaleString("es-AR", { maximumFractionDigits: 11 }) + " m" : row.summary,
+        summary: row.length_meters > 0 ? "Lado mayor · " + row.length_meters.toLocaleString("es-AR", { maximumFractionDigits: row.length_meters < 0.01 ? 4 : 2 }) + " m" : row.summary,
         search: normalize([name, ...cleanTags].join(" ")),
         color: TOKEN_COLORS[items.length % TOKEN_COLORS.length],
       });

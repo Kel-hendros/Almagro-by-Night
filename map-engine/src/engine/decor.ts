@@ -15,6 +15,8 @@ export interface Decor {
   aspect: number;
   /** Contornos en coordenadas de imagen entre 0 y 1. Ausentes en las copias antiguas. */
   contours?: Point[][];
+  /** Altura de composición del decorado en el archivo, en metros. */
+  layer?: number;
   locked?: boolean;
   movement?: boolean;
   sight?: boolean;
