@@ -24,9 +24,16 @@ export function decorMenu(
     const r = current()?.resource;
     if (r && !r.locked) change({ resource: { ...r, width: Math.max(0.25, r.width + step * 0.25) } });
   }
+  // La orientación importada se conserva hasta que se gira la pieza en el menú.
+  function shownAngle(rotation = 0) {
+    return ((Math.round(rotation) % 360) + 360) % 360;
+  }
   function turn(step: number) {
     const now = current();
-    if (now && !now.resource.locked) change({ rotation: ((now.rotation ?? 0) + step * 15 + 360) % 360 });
+    if (!now || now.resource.locked) return;
+    const position = shownAngle(now.rotation) / 15;
+    const next = step > 0 ? Math.floor(position) + 1 : Math.ceil(position) - 1;
+    change({ rotation: (next * 15 + 360) % 360 });
   }
   function stepper(label: string, value: string, step: (by: number) => void, canDecrement = true): MapMenuEntry {
     return {
@@ -46,7 +53,7 @@ export function decorMenu(
       const cells = now.resource.width;
       return [
         stepper('Ancho en casillas', cells.toLocaleString('es-AR', { maximumFractionDigits: cells < 0.01 ? 4 : 2 }), width, cells > 0.25),
-        stepper('Giro', (now.rotation ?? 0).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '°', turn),
+        stepper('Giro', shownAngle(now.rotation) + '°', turn),
       ];
     },
   };

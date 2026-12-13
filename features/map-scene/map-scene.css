@@ -294,6 +294,18 @@ html.embed-mode .mesa-head:has(#map-scene-status.hidden) {
     pointer-events: auto;
 }
 
+/* El submenú se vuelve a colocar en cada clic. Reservar el espacio del valor
+   mantiene ambos botones debajo del puntero al cambiar la cantidad de cifras. */
+.map-scene__ctx .atlas-ctx-stepper__value {
+    width: 7ch;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.map-scene__ctx:has(.atlas-ctx-stepper) {
+    max-width: min(320px, 100vw - 16px);
+}
+
 .map-scene__ctx .atlas-ctx-item[hidden] {
     display: none;
 }
