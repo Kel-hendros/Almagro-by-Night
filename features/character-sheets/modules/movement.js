@@ -49,5 +49,13 @@
     return { speeds: speedsFor(numberOf("destreza-value") + numberOf("tempDestreza"), worstHealthLevel()) };
   }
 
-  global.ABNSheetMovement = { speedsFor, getMovementData };
+  // V20, págs. 258, 274 y 282. Desde Herido solo queda el desplazamiento
+  // reducido. En la mesa estas distancias sirven de aviso, nunca de bloqueo.
+  function combatRange(dexterity, level) {
+    if (level >= LEVEL.herido) return { free: 0, max: speedsFor(dexterity, level)[0]?.speed ?? 0 };
+    const max = speedsFor(dexterity, level).find(s => s.name === "Correr").speed;
+    return { free: max / 2, max };
+  }
+
+  global.ABNSheetMovement = { speedsFor, getMovementData, combatRange };
 })(window);

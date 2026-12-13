@@ -2,6 +2,7 @@ import { Matrix, type Application, type Container, type Texture } from 'pixi.js'
 import type { ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { ExploredMemory } from '../atlas/pixi/lighting/ExploredMemory';
 import { exploredShapes, type ExploredShapes } from '../atlas/vision/exploredShapes';
+import { RevealedAreas } from './RevealedAreas';
 import { ShroudBarriers } from './ShroudBarriers';
 import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
@@ -21,8 +22,8 @@ import { computeSight, sightSources, SightCache, SEES_ALL, type AmbientLight, ty
 import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '../atlas/vision/tokenSightPolicy';
 import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
-import type { MapToken, SceneState, SceneStore } from './sceneStore';
-import { doorsInSight } from '../atlas/vision/doorSight';
+import type { MapPin, MapToken, SceneState, SceneStore } from './sceneStore';
+import { doorsInSight, mapShownAt } from '../atlas/vision/doorSight';
 import { blockingWalls, isDecor, lightingBarriers } from './decor';
 import { wallSegments } from './wallSegments';
 
@@ -61,6 +62,7 @@ export interface LightingDeps {
   onDoors(ids: ReadonlySet<string> | null): void;
   /** Los tokens que quien mira no ve ahora: están en lo que no ve o en lo que solo recuerda. */
   onHidden(ids: ReadonlySet<string>): void;
+  onSight?(visible: (point: { x: number; y: number }) => boolean, seesPin: (pin: MapPin) => boolean): void;
 }
 
 /** Si `point` está en lo que los tokens ven ahora mismo (`shapes`: lo que se grabaría en la memoria). */
@@ -127,9 +129,12 @@ export class Lighting {
   private readonly reaches = new LightReaches();
   private readonly shroudBarriers = new ShroudBarriers();
   private readonly memory: ExploredMemory;
+  private readonly revealed: RevealedAreas;
+  private manualOnly = false;
   private hidden: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
-  /** Tokens que se están arrastrando: ven desde donde van, no desde donde están guardados. */
+  private confirmedSight = false;
+  /** Posiciones transitorias que participan de la visión fuera de exploración. */
   private readonly held = new Map<string, { x: number; y: number }>();
   private lights: { from: SceneState['lights']; tokens: Record<string, TokenEntity>; grid: SceneState['grid']; ambient: AmbientLight; list: EngineLight[] } | null = null;
   /** Los tokens como los lee Atlas, con los que se arrastran por donde van; el mismo objeto mientras no cambien. */
@@ -159,15 +164,19 @@ export class Lighting {
 
   constructor(private readonly deps: LightingDeps) {
     this.engine = new LightingEngine(deps.app.renderer);
+    this.revealed = new RevealedAreas(deps.app.renderer, texture => {
+      this.engine.setExplored(texture);
+      requestRender(deps.app);
+    });
     this.memory = new ExploredMemory({
       renderer: deps.app.renderer,
       store: deps.store,
       onTexture: (texture) => {
-        if (texture) this.engine.setExplored(texture);
+        this.revealed.setPersonal(texture);
         deps.onExploredTexture(texture);
       },
       onTravel: () => undefined,
-      onChange: () => requestRender(deps.app),
+      onChange: () => { this.revealed.changed(); requestRender(deps.app); },
       guard: (work) => work(),
       stampEveryMs: EXPLORED_STAMP_MS,
     });
@@ -193,11 +202,33 @@ export class Lighting {
     this.dirty = true;
   }
 
+  /** En exploración, tanto los ojos como la luz y la memoria parten de la posición
+   * guardada. Un arrastre recibido de otra pantalla tampoco revela el recorrido. */
+  setConfirmedSight(enabled: boolean): void {
+    if (enabled === this.confirmedSight) return;
+    this.confirmedSight = enabled;
+    this.held.clear();
+    this.refresh();
+  }
+
   /** El token `id` se arrastra por `point`; null cuando se soltó. */
   hold(id: string, point: { x: number; y: number } | null): void {
+    if (this.confirmedSight) return;
     if (point) this.held.set(id, point);
     else if (!this.held.delete(id)) return;
     this.dirty = true;
+  }
+
+  /** La mesa del narrador solo publica trazos explícitos, incluso en previsualización. */
+  setSceneMemory(narrator: boolean, manual: string | null): void {
+    this.manualOnly = narrator;
+    void this.revealed.setOverlay(narrator ? null : manual);
+    this.refresh();
+  }
+
+  /** En la mesa, la base son los trazos manuales. La memoria ajena solo se superpone al dibujar. */
+  setPreviewMemory(mask: string | null): void {
+    if (this.manualOnly) void this.revealed.setOverlay(mask);
   }
 
   /** Edita la memoria a mano: un trazo que revela u olvida, o el mapa entero. Devuelve si cambió algo. */
@@ -207,7 +238,12 @@ export class Lighting {
 
   /** Olvida todo lo explorado. */
   resetExplored(): void {
-    if (this.deps.store.getState().lighting.enabled) this.memory.reset();
+    // Un reinicio de la mesa invalida también las pinceladas pendientes y su historial.
+    this.memory.cancelSaves();
+    this.memory.beforeMapUnload();
+    this.memory.take(null, true);
+    void this.revealed.setOverlay(null);
+    this.refresh();
   }
 
   /** Toma una memoria guardada en otra pantalla: la reemplaza (`replace`) o se suma a lo visto acá. */
@@ -224,6 +260,7 @@ export class Lighting {
     this.unsubscribe();
     this.deps.app.ticker.remove(this.tick);
     this.memory.destroy();
+    this.revealed.destroy();
     this.engine.destroy();
   }
 
@@ -234,7 +271,8 @@ export class Lighting {
       requestRender(this.deps.app);
     }
     // Lo que un arrastre vio y esperaba su turno entra en la memoria.
-    if (this.memory.stampDue(this.held.size > 0 ? performance.now() : undefined)) requestRender(this.deps.app);
+    if (this.memory.stampDue(this.held.size > 0 ? performance.now() : undefined)) this.revealed.changed();
+    this.revealed.update();
     if (!this.engine.layer.visible || !this.engine.busy()) return;
     const camera = cameraBox(this.deps.viewport);
     const view = camera ? grownBox(camera, FLICKER_MARGIN) : undefined;
@@ -255,6 +293,10 @@ export class Lighting {
       }
       if (this.deps.playerView()) this.deps.onDoors(state.lighting.enabled ? new Set() : null);
       this.hide(hidden);
+      if (this.deps.playerView()) {
+        const clear = !dynamic && !hasDarkness;
+        this.deps.onSight?.(() => clear, clear ? this.pinSight(state) : () => false);
+      }
       return;
     }
     this.engine.setEnabled(true);
@@ -312,8 +354,25 @@ export class Lighting {
     if (playerView) this.deps.onDoors(doorsInSight(segments, sight, ambient, reaches));
     if (dynamic) this.memory.sync(bounds, state.exploredMask);
     const explored = exploredShapes(sight, ambient, reaches);
-    if (dynamic && explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
-    this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored, ambient, reaches) : new Set());
+    if (dynamic && explored && !this.manualOnly && playerView && state.lighting.exploredMemory !== false) {
+      this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
+      this.revealed.changed();
+    }
+    // Usar la misma visión actual para los retratos y los puntos de interés.
+    // La máscara de lo recordado nunca dispara un descubrimiento.
+    const visible = (point: { x: number; y: number }): boolean => {
+      if (this.shrouds.length && lightLevelAt(point, ambient, reaches) === 'magical-dark' &&
+          !explored?.except?.unless.some(p => pointInPolygon(point, p))) return false;
+      return sight.all || !!(explored && seenNow(point, explored));
+    };
+    const hidden = new Set<string>();
+    if (playerView) {
+      for (const token of placedTokens(state.tokens, this.held)) {
+        if (token.hidden || (!isDecor(token) && !this.deps.seesFor(token) && !visible(token))) hidden.add(token.id);
+      }
+    }
+    this.hide(hidden);
+    if (playerView && !this.held.size) this.deps.onSight?.(visible, this.pinSight(state, sight, ambient, reaches));
 
     this.engine.update({
       bounds,
@@ -326,22 +385,37 @@ export class Lighting {
       ambient: level,
       zones: dynamic ? this.zones.list : NO_ZONES,
       ...(dynamic && state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
-      exploredMemory: dynamic,
+      exploredMemory: dynamic && state.lighting.exploredMemory !== false,
     });
   }
 
-  /** Los tokens que un jugador no ve ahora: los ocultos, y los ajenos fuera de lo que ven los suyos. */
-  private unseen(tokens: readonly MapToken[], sight: Sight, explored: ExploredShapes | null,
-    ambient: AmbientLight, lights: readonly LightReach[]): Set<string> {
-    // La máscara de Atlas oscurece el suelo. Ocultar también el retrato y sus
-    // indicadores de interfaz si el token queda dentro de la oscuridad mágica.
-    return new Set(tokens.filter(token => {
-      if (token.hidden) return true;
-      if (isDecor(token) || this.deps.seesFor(token)) return false;
-      if (this.shrouds.length && lightLevelAt(token, ambient, lights) === 'magical-dark' &&
-          !explored?.except?.unless.some(p => pointInPolygon(token, p))) return true;
-      return !sight.all && !(explored && seenNow(token, explored));
-    }).map(token => token.id));
+  /** La distancia y la línea de visión deben corresponder al mismo personaje o
+   * seguidor. Un aliado cercano detrás de un muro no presta su alcance a otro. */
+  private pinSight(
+    state: SceneState,
+    sight: Sight = SEES_ALL,
+    ambient: AmbientLight = { ambient: 1 },
+    reaches: readonly LightReach[] = [],
+  ): (pin: MapPin) => boolean {
+    const pixelsPerMeter = state.grid.size / state.grid.metersPerCell;
+    const visible = mapShownAt(sight, ambient, reaches);
+    const observers = Object.values(state.tokens).filter(t => !t.hidden && !isDecor(t) && this.deps.seesFor(t));
+    const byToken = new Map<string, typeof visible>();
+    return pin => {
+      if (!pin.revealMeters) return visible(pin);
+      const radius = pin.revealMeters * pixelsPerMeter;
+      return observers.some(token => {
+        if (Math.hypot(token.x - pin.x, token.y - pin.y) > radius) return false;
+        if (sight.all) return visible(pin);
+        let sees = byToken.get(token.id);
+        if (!sees) {
+          const regions = sight.regions.filter(region => region.tokenId === token.id);
+          sees = mapShownAt({ all: false, regions }, ambient, reaches);
+          byToken.set(token.id, sees);
+        }
+        return sees(pin);
+      });
+    };
   }
 
   /** El token de Atlas `token` es de quien mira. */

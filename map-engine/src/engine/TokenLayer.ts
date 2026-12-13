@@ -43,6 +43,7 @@ export interface TokenLayerDeps {
   /** Si quien mira puede mover este token. */
   canMove(token: MapToken): boolean;
   /** El token se está arrastrando acá y va por `x`, `y`. */
+  limitDrag?(id: string, point: { x: number; y: number }): { at: { x: number; y: number }; drop: { x: number; y: number } } | undefined;
   onDrag(id: string, x: number, y: number): void;
   /** El token se soltó acá y quedó en `x`, `y`. */
   onDrop(id: string, x: number, y: number): void;
@@ -100,6 +101,7 @@ interface Drag {
   /** Los que se llevan juntos, y dónde estaba cada uno al empezar. */
   starts: Map<string, { x: number; y: number }>;
   moved: boolean;
+  limitedDrop?: { x: number; y: number } | undefined;
   /** Un clic en el lugar elige el token, o lo saca de lo elegido. */
   selectsOnRelease: boolean;
   deselectsOnRelease: boolean;
@@ -583,7 +585,10 @@ export class TokenLayer {
       const other = this.views.get(each);
       if (!other) continue;
       // La visión, la regla y el arrastre remoto reciben solo el punto alcanzado.
-      const at = dragPosition(limits, first ? from : other.target, { x: from.x + dx, y: from.y + dy });
+      const target = dragPosition(limits, first ? from : other.target, { x: from.x + dx, y: from.y + dy });
+      const limited = !this.deps.canEdit() && each === drag.id ? this.deps.limitDrag?.(each, target) : undefined;
+      if (each === drag.id) drag.limitedDrop = limited?.drop;
+      const at = limited?.at ?? target;
       this.place(other, at.x, at.y);
       other.target = at;
       holdDecor(this.deps.store, each, at);
@@ -627,11 +632,14 @@ export class TokenLayer {
     for (const each of drag.starts.keys()) {
       const other = this.views.get(each);
       if (!other) continue;
-      const snapped = isDecor(other.drawn) ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
+      const snapped = each === drag.id && drag.limitedDrop ? drag.limitedDrop
+        : isDecor(other.drawn) ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
       other.target = snapped;
       positions.push({ id: each, x: snapped.x, y: snapped.y });
     }
-    this.deps.store.getState().moveTokens(positions);
+    // El arrastre limitado es una propuesta de exploración. El retrato puede
+    // anticipar el destino, pero la escena solo cambia al confirmar los metros.
+    if (!drag.limitedDrop) this.deps.store.getState().moveTokens(positions);
     for (const { id, x, y } of positions) {
       holdDecor(this.deps.store, id, null);
       this.deps.onDrop(id, x, y);

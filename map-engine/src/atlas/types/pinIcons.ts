@@ -1,3 +1,4 @@
+import { poiPlaces } from '../../engine/poiIcons';
 import { PIN_ICON_PATHS, type PinIconId } from './pinIconPaths';
 import { isPinLabelKind, type PinLabelKind } from '../tools/pinLabels';
 import { t } from '../i18n';
@@ -47,7 +48,7 @@ const icon = (id: PinIconId, name: string, tone: PinTone): PinIconDefinition => 
 export const LOCATION_PIN_ICON = icon('location', t('pin.icon.location'), TONES.vert);
 
 /** Places offered by the palette's location slot, grouped as the picker shows them: from the scale of a world map down to a room. */
-export const PIN_PLACE_GROUPS: PinPlaceGroup[] = [
+const ATLAS_PLACE_GROUPS: PinPlaceGroup[] = [
   {
     name: t('pin.group.realm'),
     places: [
@@ -146,6 +147,8 @@ export type PinPaletteSlot =
   | { kind: 'places' }
   | { kind: 'label'; id: PinLabelKind; name: string; sample: string };
 
+export const PIN_PLACE_GROUPS = poiPlaces(ATLAS_PLACE_GROUPS, TONES);
+
 export const PIN_PALETTE: PinPaletteSlot[] = [
   { kind: 'icon', icon: icon('pin', t('pin.icon.pin'), TONES.gules) },
   { kind: 'icon', icon: icon('note', t('pin.icon.note'), TONES.azure) },
@@ -159,6 +162,7 @@ export const PIN_PALETTE: PinPaletteSlot[] = [
   { kind: 'icon', icon: icon('important', t('pin.icon.important'), TONES.amber) },
   { kind: 'icon', icon: icon('npc', t('pin.icon.npc'), TONES.rose) },
   { kind: 'icon', icon: icon('secret', t('pin.icon.secret'), TONES.stone) },
+  { kind: 'icon', icon: icon('clue', 'Pista', TONES.sea) },
   // Enumerated pins: the store assigns the next free label of the sequence on placement
   { kind: 'label', id: 'number', name: t('pin.label.number'), sample: '1' },
   { kind: 'label', id: 'letter', name: t('pin.label.letter'), sample: 'A' },
@@ -169,7 +173,7 @@ export const PIN_PALETTE: PinPaletteSlot[] = [
  * offers that has no palette row beside it (the Draw tool's stamps).
  */
 export const PIN_ICON_GROUPS: PinPlaceGroup[] = [
-  { name: t('pin.group.marks'), places: PIN_PALETTE.flatMap((slot) => (slot.kind === 'icon' ? [slot.icon] : [])) },
+  { name: 'Íconos', places: PIN_PALETTE.flatMap((slot) => (slot.kind === 'icon' ? [slot.icon] : [])) },
   ...PIN_PLACE_GROUPS,
 ];
 
@@ -192,6 +196,7 @@ const LEGACY_PIN_ICONS: Record<string, PinIconId> = {
 
 const DEFINITIONS = new Map<PinIconId, PinIconDefinition>(
   [
+    ...ATLAS_PLACE_GROUPS.flatMap((group) => group.places),
     ...PIN_PLACE_GROUPS.flatMap((group) => group.places),
     ...PIN_PALETTE.flatMap((slot) => (slot.kind === 'icon' ? [slot.icon] : [])),
   ].map((definition) => [definition.id, definition]),

@@ -27,12 +27,32 @@ Para probar el arrastre de tokens en Chrome, compilar el motor y ejecutar desde 
 ```sh
 npm --prefix map-engine run build
 npm install --prefix "$pruebas" --ignore-scripts playwright@1.65.1
-cp tests/map-encounters/group-drag.mjs tests/map-encounters/shrouds.mjs "$pruebas/"
+cp tests/map-encounters/group-drag.mjs tests/map-encounters/shrouds.mjs tests/map-encounters/exploration-sight.mjs tests/map-encounters/player-memory.mjs "$pruebas/"
 node "$pruebas/group-drag.mjs"
 node "$pruebas/shrouds.mjs"
+node "$pruebas/exploration-sight.mjs"
+node "$pruebas/player-memory.mjs"
 ```
 
+La prueba de visión coloca un enemigo detrás de una cortina. Simula arrastrar el PJ en dos pantallas, volver al origen, esperar la respuesta de la mesa y recibir un rechazo. El enemigo solo aparece al confirmar el cruce con el gasto de metros. Al cambiar a combate se comprueba que la visión vuelva a acompañar el arrastre.
+
+La prueba `player-memory.mjs` compara las imágenes guardadas en una escena de cuatro salas con dos jugadores, un ghoul con visión y un PNJ oculto. Comprueba la recarga tras perder el control del ghoul y la separación de las revelaciones manuales. `database.mjs` verifica los permisos de cada cuenta y la restricción de la memoria histórica.
+
+Para probar **Ver como**, seleccionar un PJ y activar el ojo de la barra. Comparar con la ficha del jugador en otra ventana, cambiar de PJ sin salir de la vista y comprobar la visión de sus seguidores. Probar Esc y D. El modo de previsualización no debe mover fichas ni publicar la memoria privada como una revelación manual.
+
+### Olvidar todo
+
+Actualizar `sql/map_explored.sql` antes de servir el motor nuevo. En Iluminación, usar **Marcar todo como explorado** y luego **Olvidar todo**. Cancelar debe conservar el mapa. Al confirmar, verificar en dos sesiones que cada jugador conserve solo la visión actual. Recargar y comprobar que no vuelvan las áreas anteriores. Repetir desde Ajustes de iluminación. Las dos acciones requieren confirmación y afectan solo a la escena abierta. La niebla manual, los disparadores y los turnos permanecen intactos.
+
+### Pausa y descubrimientos
+
+Con dos jugadores en exploración, pausar desde la iniciativa plegada. Comprobar que ambos vean «Exploración pausada» en la barra sin cartel flotante, que los seguidores no puedan moverse y que al continuar se conserven metros y marcas de grupo. Configurar un PNJ con **Avisar y pausar** y un POI privado con **Avisar al Narrador**. Desde **Ver como** comprobar que no se activen. Hacer que un jugador vea el punto, verificar que la nota siga privada y descartar el aviso. Al descubrir el PNJ debe haber una sola pausa compartida. Centrar y elegir **Dejar en pausa**. Recargar como narrador y verificar que el aviso siga cerrado y la mesa pausada. Desde la barra plegada, pasar a combate y volver a exploración. Comprobar que el disparador siga consumido hasta elegir **Volver a activar**.
+
 ## Antes de publicar
+
+Actualizar `sql/map_movement.sql` y aplicar `sql/map_discovery.sql` con `sql/map_pins.sql` ya instalado. El estado de pausa y los avisos viajan por el canal de iniciativa.
+
+Aplicar `sql/map_explored.sql` después de `sql/map_scenes.sql`. La migración conserva la memoria común anterior sin copiarla a los jugadores.
 
 Aplicar `sql/map_grid_scale.sql` y `sql/map_grid_opacity.sql` después de `sql/map_scenes.sql`. La visibilidad inicial es del 67 %. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.
 
@@ -55,11 +75,31 @@ En Encuentros, cambiar entre Listado, Arquetipos y Decorados. Editar una imagen 
 
 Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo con la rueda y con el gesto de pinza. Repetir por debajo de 980 px de ancho, donde aparece la navegación inferior. El mapa debe cambiar de escala alrededor del puntero. El encabezado de la ficha, la iniciativa y el marco del mapa deben quedarse quietos, incluso al llegar a los límites de zoom. Cambiar el ancho de la ventana debe conservar el centro de la cámara. Cerrar y volver a desplegar el encuentro debe conservar la vista.
 
+### Barra del jugador
+
+Con la hoja desplegada, centrar en el PJ y medir con M a partir del token. Verificar el ajuste a la grilla y el modo libre con Alt. Soltar con Mayús, pulsar K y comprobar que no aparezcan botones para fijar medidas ni registros en `map_measures`. La ubicación y los metros disponibles del PJ deben seguir iguales. Volver con V, probar el ping y mover el token. En escritorio y móvil, comprobar que la barra deje libre **Terminar turno** y el contador de metros. En **Ver como**, elegir un PJ, centrar y medir. Al volver al Narrador, la regla completa debe permitir conservar mediciones.
+
+### Ping compartido
+
+Con la escena en juego, abrir la mesa como narrador y desde las hojas de dos jugadores. Hacer doble clic en distintos puntos con **Mover**. Comprobar que las tres pantallas muestren las mismas señales, cada una con su color y el nombre del personaje o «Narrador». Mover la cámara y cambiar el zoom. La señal sigue el punto o indica su dirección desde el borde hasta desaparecer. Probar también con la regla y con **Ver como** para comprobar que no envíen señales.
+
 ## Fichas e iniciativa
+
+Agregar un PNJ y un arquetipo al mapa. Comprobar que ambos estén fuera de la lista y que sus estados sigan disponibles. Con clic derecho, elegir **Agregar** y comprobar que aparezca **Seguir en iniciativa**. Vincularlos, retirar al líder y volver a incorporarlo. Probar con el líder oculto y con un seguidor activo. Un PJ siempre queda dentro. En combate iniciado, probar **Tirar iniciativa** y **Al final** con otro participante en 0. Verificar desde la hoja que solo se vean participantes visibles.
+
+En combate, plegar la iniciativa y avanzar varios turnos sin volver a abrirla. Solo queda visible la fila activa, con el foco al pasar el puntero y el centrado al pulsar el retrato. Probar un seguidor, una acción adicional y un PNJ oculto. El jugador no debe ver la fila del oculto ni la de otro participante en su lugar. Desplegar recupera el orden completo y al volver a exploración la barra plegada solo muestra el encabezado.
 
 `database.mjs` aplica dos veces `sql/map_initiative.sql` y comprueba la sincronización de participantes, los permisos de tirada, la preservación de resultados, los cambios de turno y el rechazo de una versión desactualizada. `interface.mjs` cubre el mensaje de la ficha, la iniciativa cero, los datos de salud, las disciplinas, la visibilidad, Celeridad y el gasto por ronda.
 
-Para probar con dos sesiones locales, abrir el encuentro **En juego** como narrador y la hoja de un PJ que tenga un token. Con el mapa plegado, tirar iniciativa en la ficha. El resultado debe aparecer en el panel sin recargar. Verificar que los PNJ ocultos sólo figuren para el narrador. Tirar por los PNJ, mostrar uno e iniciar combate. Pasar de turno y comprobar el aviso de la hoja. Cada vez que el ciclo vuelve al primer personaje aumenta la ronda. La flecha circular restablece la iniciativa tras confirmar. Todavía se puede mover fuera de turno.
+Para probar con dos sesiones locales, abrir el encuentro **En juego** como narrador y la hoja de un PJ que tenga un token. Seleccionar **Combate** en la cabecera del panel. Con el mapa plegado, tirar iniciativa en la ficha. El resultado debe aparecer en el panel sin recargar. Verificar que los PNJ ocultos sólo figuren para el narrador. Tirar por los PNJ, mostrar uno e iniciar combate. Pasar de turno y comprobar el aviso de la hoja. Cada vez que el ciclo vuelve al primer personaje aumenta la ronda. En combate el jugador solo puede mover el token al que le toca actuar. La flecha de la cabecera avanza incluso con la lista plegada. Seleccionar **Exploración** y confirmar para terminar el combate.
+
+## Exploración simultánea
+
+Con dos PJ visibles y un seguidor del primero, mover al primer PJ hasta el límite, después mover a su seguidor y pulsar **Terminar turno**. Debe haber una única marca para ambos. Recargar la ficha y comprobar que siguen esperando. Reabrir desde el narrador, comprobar que los metros gastados se mantienen y volver a terminar. Al agotar los metros del segundo PJ se abre otra ronda sin esperar a los PNJ. Probar también un pedido de puerta en verde y en naranja, y una acción de Celeridad sin renovar el cupo de sangre.
+
+`database.mjs` comprueba los permisos, el cambio de modo, los recorridos independientes, los límites y los envíos de rondas anteriores. `interface.mjs` verifica la selección del seguidor, los controles de grupo y la disponibilidad de pedidos de puerta. `node scripts/atlas-online.mjs` desde `map-engine` cubre el límite con ajuste a la grilla.
+
+Para comprobar el gasto de sangre, aplicar `sql/map_initiative.sql` y usar un PJ de generación 12 con Celeridad 2 que actúe segundo. Gastar un punto normal y activar dos puntos de Celeridad. La reserva baja tres puntos y el indicador sigue en **Máximo alcanzado**. Intentar un gasto común en las dos acciones extra y al empezar la ronda siguiente con el otro PJ. Debe seguir bloqueado, incluso al recargar. Cuando empieza el turno normal del PJ, el indicador vuelve a **0 / 1** y se puede gastar otro punto.
 
 ## Estados y poderes en la mesa local
 
@@ -73,3 +113,13 @@ Aplicar `sql/map_magic.sql` después de `sql/map_initiative.sql`. La prueba de b
 6. En el turno de un personaje con Extinción 1, activar **Poderes → Esfera de Silencio**. El círculo de 6 m de radio debe seguir al personaje al moverlo y hacer zoom. Comprobar que un token visible tenga el ícono de silencio cuando su centro esté dentro o justo en el borde y lo pierda al salir. Si hay dos esferas superpuestas, la marca debe durar hasta salir de ambas. El audio de la mesa se mantiene sin cambios.
 
 Para comprobar **Retirar invocación**, invocar tres brazos y retirar el segundo con clic derecho desde la ficha de su invocador mientras está activo. Deben quedar el 1 y el 3 en el mapa y en la iniciativa. Al pulsar **Siguiente turno** debe actuar el 3. Repetir como narrador y comprobar que **Retirar brazos** en el invocador siga quitando todos los suyos. Un seguidor común no debe ofrecer el retiro.
+
+## Movimiento durante el combate
+
+Aplicar `sql/map_initiative.sql` y luego `sql/map_movement.sql` en la base local. Cada avance de iniciativa genera un identificador de movimiento independiente, incluso en las acciones de Celeridad. La reserva de sangre conserva su ciclo propio.
+
+1. Entrar con un narrador y dos jugadores. Seleccionar el PJ activo con Destreza 4 y sin heridas. El dueño y el narrador pueden ver los radios de 16 y 32 m. Al arrastrar aparece la barra. Hacer varios tramos con cambio de dirección y comprobar que los metros se suman según la escala de la grilla.
+2. Pasar de 16 m y después de 32 m. Todos los que ven el PJ deben ver **Acción utilizada** y luego **Velocidad superada**. El segundo jugador sigue sin ver la barra ni la opción de deshacer. La distancia nunca impide mover ni tirar.
+3. Recargar y deshacer. Comprobar la posición inicial y el contador. Si el narrador desplazó al PJ, volver hasta ese punto y conservar los metros gastados antes de ese desplazamiento.
+4. Avanzar a un PNJ visible y superar la velocidad. Solo el narrador ve los radios, el contador y los avisos. Repetir con un PNJ delegado. Las invocaciones dan la ayuda a quien las controla durante su propia acción.
+5. Cambiar la salud y comprobar que los límites se ajustan. Desde Herido la zona verde desaparece. Terminar el turno y comprobar que todo se limpia.

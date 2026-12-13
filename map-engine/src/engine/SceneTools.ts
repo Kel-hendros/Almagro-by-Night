@@ -82,6 +82,7 @@ export interface SceneToolsDeps {
   canEdit(): boolean;
   tokenActions?(id: string): MapMenuEntry[];
   canMove(token: MapToken): boolean;
+  canAskDoor(token: MapToken): boolean;
   askDoor(doorId: string, tokenId: string): void;
   /** Los tokens se pueden tomar con el puntero (solo con la herramienta de mover). */
   setTokensInteractive(on: boolean): void;
@@ -282,7 +283,7 @@ export class SceneTools {
   }
 
   setTool(tool: SceneTool): void {
-    if (tool !== 'move' && !this.deps.canEdit()) tool = 'move';
+    if (tool !== 'move' && tool !== 'measure' && !this.deps.canEdit()) tool = 'move';
     const { atlas } = this.deps;
     this.current = tool;
     // Muros, luces, salas y zonas exploradas son, como en Atlas, modos de la herramienta de iluminación (`wall`).
@@ -468,7 +469,7 @@ export class SceneTools {
   showPlayerDoors(seen: ReadonlySet<string> | null): void {
     if (this.deps.canEdit()) return;
     const fog = this.fog.getCommittedCoverage();
-    this.nearby = doorTargets(this.deps.store.getState(), this.deps.canMove, seen, (p) => !!fog?.covers(p));
+    this.nearby = doorTargets(this.deps.store.getState(), this.deps.canAskDoor, seen, (p) => !!fog?.covers(p));
     if (this.doorIds.size === this.nearby.size && [...this.nearby.keys()].every((id) => this.doorIds.has(id))) return;
     this.doorIds = new Set(this.nearby.keys());
     this.doors.refreshPlayers();

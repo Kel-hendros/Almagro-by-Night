@@ -433,6 +433,7 @@ if (sheetLoaderModule) {
       currentAvatarPosition = normalizeAvatarPosition(sheet?.data?.avatarPosition);
       persistenceModule?.watchHealth(id, sheet.data);
       loadCharacterFromJSON(sheet.data);
+      window.ABNEncounterBloodTracker?.sheetLoaded?.();
       updateAll();
 
       // Inicializar revelaciones con la chronicle del personaje
@@ -1256,7 +1257,7 @@ healthBloodModule?.init();
 
 // Encounter blood-per-turn tracker (hooks into health-blood via setConsumeHooks)
 if (window.ABNEncounterBloodTracker?.init) {
-  window.ABNEncounterBloodTracker.init();
+  window.ABNEncounterBloodTracker.init({ waitForSheet: !!sheetLoaderModule });
 }
 
 ////////-------------------------------------------////////

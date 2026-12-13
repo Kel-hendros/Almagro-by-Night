@@ -82,6 +82,7 @@ export class Measuring {
       const before = this.wrap(previous);
       this.shown = null;
       this.tell(this.state(), before);
+      if (state.measurePopover !== previous.measurePopover) this.refresh();
       // Sin la herramienta, o con otro modo, los anillos y lo que se medía se van: se dibuja de nuevo.
       if (state.grid !== previous.grid || state.objects.measures !== previous.objects.measures || state.measureTool !== previous.measureTool || state.measurePopover !== previous.measurePopover
         || state.activeTool !== previous.activeTool) deps.requestRender();
@@ -104,6 +105,7 @@ export class Measuring {
 
   /** Saca todo lo que se conserva en el mapa, en un paso de deshacer. */
   clear(): void {
+    if (!this.works()) return;
     this.deps.atlas.store.getState().clearMeasures();
   }
 
@@ -124,6 +126,7 @@ export class Measuring {
 
   /** Cambió quién mira: lo que es solo del narrador se muestra o se esconde. */
   refresh(): void {
+    this.shown = null;
     for (const listener of this.audienceListeners) listener();
     this.deps.requestRender();
   }
@@ -180,6 +183,12 @@ export class Measuring {
 
   /** El estado con los tokens que se arrastran por donde van, y con ellos lo que los sigue. */
   private wrap(state: ViewAtlasState): ViewAtlasState {
+    // La regla momentánea de Atlas solo mide distancias. No consulta los
+    // alcances de tokens ni hereda Conservar de la vista del narrador.
+    if (!this.works() && state.activeTool === 'measure') {
+      state = { ...state, heldRulerFrom: 'move', addMeasure: () => null,
+        measureTool: { ...state.measureTool, players: true, keep: false } };
+    }
     if (this.held.size === 0) return state;
     const tokens = { ...state.objects.tokens };
     for (const [id, at] of this.held) if (tokens[id]) tokens[id] = { ...tokens[id]!, ...at };
@@ -195,7 +204,10 @@ export class Measuring {
   private playersView(): MeasurePlayersView {
     const visible = (id: string): boolean => !this.state().objects.tokens[id]?.isHidden;
     return {
+      selectedAura: () => this.works() ? this.state().measurePopover : null,
       footprints: () => {
+        // Una regla privada nunca desaparece al partir sobre un PNJ oculto.
+        if (!this.works()) return [];
         const state = this.state();
         return tokenFootprints(state.objects.tokens, {}, this.deps.grid.getOptions().size, state.tokenSettings.tokenRingSize);
       },

@@ -222,9 +222,16 @@
         if (snap.encounterName) label += ": " + snap.encounterName;
         statusEl.textContent = label;
       }
-      if (roundEl) roundEl.textContent = "Ronda " + (snap.round || 1);
+      const turn = snap.myInstance?.explore;
+      const group = turn && snap.instances?.find(i => i.id === turn.leader)?.explore;
+      const hasFollowers = turn && snap.instances?.some(i => i.id !== turn.leader &&
+        i.explore?.leader === turn.leader && !i.explore.exhausted);
+      if (roundEl) roundEl.textContent = turn ? "Exploración · Ronda " + turn.round : "Ronda " + (snap.round || 1);
       if (turnEl) {
-        if (snap.isMyTurn) {
+        if (turn) {
+          turnEl.textContent = turn.paused ? "Exploración pausada" : group?.done ? "Listo · Esperando" : turn.exhausted ? (hasFollowers ? "Podés mover seguidores" : "Sin movimiento") :
+            turn.used ? "Acción utilizada" : "Tu turno";
+        } else if (snap.isMyTurn) {
           turnEl.textContent = "Es tu turno";
         } else if (snap.followerTurn) {
           turnEl.textContent = "Te toca · " + snap.followerTurn;

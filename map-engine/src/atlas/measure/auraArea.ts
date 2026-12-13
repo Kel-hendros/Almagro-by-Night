@@ -223,5 +223,5 @@ export class AuraOnMapMemo {
  */
 export function keptAudience(measure: KeptMeasure): MeasureAudience {
   if (!isAura(measure)) return measure;
-  return { hidden: measure.hidden, origin: { tokenIds: [measure.follows], unseenAtStart: false } };
+  return { auraId: measure.id, hidden: measure.hidden, origin: { tokenIds: [measure.follows], unseenAtStart: false } };
 }

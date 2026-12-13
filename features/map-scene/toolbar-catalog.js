@@ -95,6 +95,14 @@
       memoryShape: "brush",
     },
 
+    // El jugador cambia de herramienta o de cámara sin editar la escena.
+    playerTools: [
+      { id: "move", icon: "hand", label: "Mover", key: "V", tip: "Doble clic para señalar en el mapa", ready: true },
+      { id: "measure", icon: "ruler", label: "Regla", key: "M", tip: "Solo vos ves la medida. Con Alt medís sin ajustar a la grilla.", ready: true },
+      { id: "center", icon: "locate-fixed", label: "Centrar en mi personaje", action: true, ready: true },
+      { id: "fit", icon: "maximize", label: "Ver mapa completo", action: true, ready: true },
+    ],
+
     tools: [
       {
         id: "move",
@@ -396,6 +404,7 @@
           {
             rows: [
               { item: "lighting.revealAll", icon: "eye", label: "Marcar todo como explorado", ready: true },
+              { item: "lighting.forgetAll", icon: "eye-off", label: "Olvidar todo", ready: true },
               { item: "lighting.settings", icon: "sliders-horizontal", label: "Ajustes de iluminación…", ready: true },
             ],
           },
@@ -485,13 +494,10 @@
       {
         id: "pin",
         icon: "map-pin",
-        label: "Herramienta de chincheta de nota",
+        label: "POI",
         key: "P",
-        tip: "Clic en el mapa pone una chincheta con su nota",
+        tip: "Hacé clic en el mapa para crear un punto de interés.",
         ready: true,
-        // En Atlas su menú elige entre chinchetas y escaleras, que unen pisos: acá hay uno solo.
-        menuLabel: "Opciones de chincheta",
-        menu: [{ rows: [{ toggle: "pin.snap", label: "Ajustar" }] }],
       },
       { id: "assets", icon: "library", label: "Recursos", key: "A", ready: true },
 

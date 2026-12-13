@@ -3,7 +3,7 @@
 Lo que ya está hecho en el mapa nuevo pero quedó con un cabo suelto, y cómo quedó preparado para
 atarlo. Se va sumando a medida que se trae cada parte de Atlas. Cuando algo se ata, se saca de acá.
 
-Última puesta al día: 2026-12-12.
+Última puesta al día: 2026-12-13.
 
 ## Movimiento
 
@@ -11,10 +11,10 @@ Los jugadores ya frenan ante paredes y puertas cerradas durante el arrastre y al
 
 | Falta | Cómo quedó listo |
 |---|---|
-| **Las fichas que ya existen no tienen velocidades guardadas.** Hasta que una ficha se guarde una vez, su token camina 7 m y no ofrece el submenú Movimiento. | La ficha las calcula y las guarda sola en cada guardado (`features/character-sheets/modules/movement.js` → `data.movement.speeds`). Falta decidir si se recorren las fichas una vez para llenarlas, o se espera a que cada jugador abra la suya. |
+| **Velocidades fuera de combate.** Las fichas antiguas pueden carecer de `movement.speeds`. | El movimiento en combate se calcula directamente a partir de Destreza, sus aumentos temporales y la salud. La regla general fuera de combate aún puede mostrar 7 m hasta el primer guardado de la ficha. |
 | **Probar ficha → token con una ficha real.** Se probó poniéndole las velocidades a mano a un token. | El trigger `map_tokens_follow_sheet_speeds` copia `data.movement.speeds` al token cuando cambian; `map_tokens_take_sheet_speeds` las pone al sumar el token (`sql/map_tokens_movement.sql`, aplicada). |
 | **La ficha no muestra sus velocidades**, solo las guarda. | `ABNSheetMovement.getMovementData()` devuelve la lista lista para dibujar. Falta el lugar en la ficha. |
-| **Celeridad no cuenta.** | La regla vive toda en `speedsFor(destreza, nivelDeSalud)` de `movement.js`: es el único lugar a tocar. El mapa no sabe de V20. |
+| **Celeridad.** | Cada acción extra empieza su propio recorrido. El gasto de sangre se conserva hasta el próximo turno normal del personaje. |
 | **Contar lo movido por turno.** Hoy cada arrastre se mide desde cero. | Atlas ya lo sabe hacer (`countPerTurn` en las reglas, `countDrop` de `DragRuler`). Acá está apagado: `MOVEMENT_RULES.countPerTurn = false`, y el estado dice `initiative: undefined` y `countTurnMove` no hace nada (`engine/atlasStore.ts`). Se prende cuando el mapa conozca los turnos del encuentro. |
 | **La regla del arrastre la ve solo quien arrastra.** | `DragRuler.path()` da el camino que se muestra; Atlas lo comparte con `online/gm/moveShare.ts`. Acá ya viaja el arrastre en vivo (`onTokenDrag` / `showRemoteDrag`): falta mandar el camino por ahí. |
 | **El color de la línea casi no se ve en una escena oscura.** | Está como en Atlas: debajo de la iluminación. La etiqueta con los metros sí se lee. A decidir si se sube de capa. |
@@ -60,7 +60,10 @@ conservado sin manijas.
 | **Sin probar:** Borrar (y deshacerlo), arrastrar y girar una medición por sus manijas, Suprimir sobre una manija, "Se detiene en los muros", "Visible para jugadores" de una sola medición vista por un jugador de verdad, el ancho de una línea, el color elegido en Aspecto, Ajustar, y "Nunca" en la distancia al mover. | Todo pasa por el código de Atlas (`MeasureHandles`, `PointedMeasures`, `RangeRings`) y por `atlasStore.ts` (`addMeasure`, `clearMeasures`, `patchObject('measures')`). Borrar no se probó porque en la escena de prueba había mediciones de Gabriel. |
 | **Sin ver con el mouse: una medición que sigue a un token mientras se lo arrastra**, y cuando el token gira. | Al soltar la escribe `followTokensWithMeasures` de Atlas (`MapView.create`). Durante el arrastre, `Measuring.wrap` le da a la regla la medición ya acomodada con `followerMoves`. Comprobado en el estado y forzando `hold`, no arrastrando a mano. |
 | **Un área que sigue a un token no queda centrada en él si se la empezó en su borde.** | Así es Atlas: el origen de un área se pega al centro, las esquinas o el medio de los lados de una celda (`snapAreaOrigin`), y "Sigue al token" la lleva como se dibujó. Centrada: empezarla en el centro del token, o usar un aura. |
-| **Lo que mide un jugador.** | En Atlas un jugador mide con la regla y los demás lo ven (`liveMeasure` en línea). Acá la regla solo la usa el narrador y lo que se mide sin conservar no se comparte. |
+
+La barra del jugador y **Ver como** ofrecen **Mover**, **Regla**, **Centrar en mi personaje** y **Ver mapa completo**. La regla es privada y temporal. Se activa con M, mide en metros incluso por tramos y con Alt permite medir sin ajuste a la grilla. V vuelve a Mover. Medir no mueve tokens, consume metros ni revela el mapa. El Narrador conserva las áreas, la edición y la opción de guardar mediciones.
+
+Con **Mover**, un doble clic en la imagen señala el punto a toda la mesa en juego. El ankh muestra el color del jugador y el nombre de la ficha, o «Narrador» en dorado. Viaja por el canal privado de la escena y desaparece a los 2,8 segundos. Si queda fuera de la cámara, aparece en el borde con una flecha.
 
 ## Iluminación
 
@@ -80,34 +83,43 @@ Se probó el trazado de dos salas y deshacer en un mapa sintético.
 | **Los ajustes del pincel y el cubo de las salas no se guardan al cerrar.** | En Atlas es de la escena y va en su archivo (`roomSizes`). Acá vive en `atlasStore` mientras la escena está abierta; después vuelve al que da la grilla (`roomSizesOf`). |
 | **Sin probar:** pintar una sala con el pincel más grande y con Estabilización, y un muro a mano alzada con curvas. | `MapView.setRoomBrush` y `setWallDraw` solo le pasan lo elegido a Atlas (`setRoomTool`, `setLightingTool({ drawMode })`). |
 
-## Chinchetas
+## Puntos de interés (POI)
 
-Las dibuja, las arrastra y les abre el menú la pieza de Atlas (`PinRenderer`), traída entera, con
-sus íconos y su nombre debajo. La herramienta de Atlas (`NotePinTool`) no se trajo: enlaza archivos
-de Obsidian. En su lugar está `engine/Pins.ts` (poner, abrir, editar) y la pantalla `pin-note.js`.
-Se guardan en `map_pins` (`sql/map_pins.sql`, aplicada el 2026-12-08). Probado como narrador en la
-escena de prueba: poner una con P y clic, nombre, ícono y nota; se dibuja con su nombre y queda
-guardada; clic la abre, arrastrarla la mueve, el menú de clic derecho, revelarla, verla y leerla en
-la vista de jugadores (tecla D), y eliminarla.
+El Narrador usa **POI** (P) y hace clic en el mapa para crear un punto de interés.
+Puede abrir la nota con un clic, mover el POI arrastrándolo o editarlo desde el menú de clic derecho.
 
-**Decisión de Gabriel, distinta de Atlas (2026-12-08):** la nota es de la chincheta y del
-encuentro, no un documento aparte: un texto (con Markdown) que puede nombrar documentos de la
+Al activar **Revelar a los jugadores**, **Distancia máxima** admite metros con coma o punto.
+Los POI nuevos proponen 10 m. El campo vacío y los POI anteriores quedan sin límite de distancia.
+Ocultar un POI conserva su valor. El radio se mide desde el centro de un personaje o seguidor
+con visión del punto, según la escala de la escena. La niebla y la visión actual siguen vigentes.
+Al salir de alcance desaparecen ícono y nombre, y se cierra la nota. La vista previa usa la misma regla.
+
+El cliente guarda `revealMeters` en `map_pins.data`. El alcance limita la presentación y los avisos
+de los POI revelados en la mesa. Supabase sigue entregando al jugador los POI publicados.
+Los disparadores privados siguen evaluando solo el punto, sin publicar la nota.
+La tecla D permite comprobar cómo se ve en la vista de jugador.
+Atlas aporta el dibujo, los íconos y el menú (`PinRenderer`). La edición y la lectura están en
+`engine/Pins.ts` y `pin-note.js`. Cada POI se guarda en `map_pins` (`sql/map_pins.sql`, aplicada el 2026-12-08).
+
+Los POI y los sellos del lápiz comparten **Íconos**, **Urbano**, **Gobierno**, **Mundo de Tinieblas** e **Interior**.
+Los POI también tienen **Secuencias**. Las siluetas nuevas están en `engine/poiIcons.ts`.
+Se conserva el id `signpost` para Cartel. Los símbolos retirados se siguen dibujando en las
+escenas guardadas y se pueden conservar al editar el POI. Verificar con `node scripts/poi-icons.mjs` desde `map-engine`.
+
+Según la decisión del 8 de diciembre de 2026, la nota pertenece al POI y al
+encuentro. Admite Markdown y enlaces a documentos de la
 crónica entre corchetes dobles, `[[Carta de Zarlanga]]`. Por ahora un enlace busca una Revelación
 con ese título en la crónica de la escena y la abre.
 
 | Falta | Cómo quedó listo |
 |---|---|
-| **Sin probar: una chincheta desde la pantalla de un jugador de verdad** (que le llegue al revelarla, que se le vaya al dejar de revelarla, que no reciba las demás). | Los permisos de `map_pins` solo le dan a un jugador las reveladas (`shown_to_players`). Como no le llega el aviso de la que deja de ver, el narrador se lo dice por el canal de la escena (`pins-hidden` en `sceneDb.ts`). Solo se probó con la vista previa del narrador. |
 | **Sin probar: un enlace que sí encuentra su revelación.** La crónica de prueba no tiene revelaciones. | `openLink` en `pin-note.js` busca en `revelations` por título (sin distinguir mayúsculas) y abre con `ABNShared.revelationScreen.showForPlayer`. Probado solo el aviso de que no existe. |
-| **Sin probar: que abrir el enlace le entregue la revelación a un jugador de verdad.** Decisión de Gabriel (2026-12-08): abrir el enlace desde una chincheta revelada le entrega esa revelación al jugador. `sql/map_pins_open_link.sql` está aplicada (2026-12-08); solo se comprobó que responde sin error a una chincheta que no existe. | La función `open_map_pin_link` la entrega solo si la chincheta está revelada y su nota nombra ese título; `openLink` en `pin-note.js` ya la llama, y sin ella busca entre lo que quien mira ya puede ver. Entregarla dispara el aviso de siempre de "nueva revelación". |
+| **Sin probar: que abrir el enlace le entregue la revelación a un jugador de verdad.** Decisión de Gabriel (2026-12-08): abrir el enlace desde un POI revelado le entrega esa revelación al jugador. `sql/map_pins_open_link.sql` está aplicada (2026-12-08); solo se comprobó que responde sin error a un POI que no existe. | La función `open_map_pin_link` la entrega solo si el POI está revelado y su nota nombra ese título; `openLink` en `pin-note.js` ya la llama, y sin ella busca entre lo que quien mira ya puede ver. Entregarla dispara el aviso de siempre de "nueva revelación". |
 | **Enlazar cualquier otro documento de la crónica** (pedido de Gabriel, 2026-12-08). | Hoy solo Revelaciones. Los otros tipos que existen están en `features/shared/document-types/`: notas, recuentos, objetos (`character_objects`) y contactos. Cada uno tiene su propio acceso: hay que ver qué significa "entregar" en cada caso. |
 | **Enlazar con autocompletado, guardando el id y no el título** (pedido de Gabriel, 2026-12-08): al escribir `[[` se elige el documento de una lista, y por los cables viaja solo su id, para no enlazar por nombre algo no revelado. | Hoy el enlace es el título escrito a mano: `openLink` en `pin-note.js` y `open_map_pin_link` buscan por título, y la función comprueba que la nota lo nombre. Con ids, la nota guardaría algo como `[[rev:<id>|Carta de Zarlanga]]` y la función recibiría el id; un título repetido o cambiado dejaría de ser un problema. |
-| **Adaptar los íconos a la modernidad y al Mundo de Tinieblas** (pedido de Gabriel, 2026-12-08). Vale para las chinchetas y para los sellos del lápiz: son los mismos. | Hoy son los 76 íconos de pines de Atlas, de fantasía (`PIN_ICON_GROUPS`, `PIN_ICON_PATHS`). Ver también "Revisar los símbolos del sello" en Lápiz. |
-| **Lo que ve un jugador cuenta solo la niebla.** En Atlas una chincheta revelada se ve donde los jugadores ven el mapa (niebla y visión de sus tokens). | `Pins.ts` le da a `setPlayerSight` lo que la niebla no tapa (`getCommittedCoverage`). Falta sumarle lo que ven los tokens con la iluminación dinámica. |
-| **Distancia a la que se ve cada chincheta** (decisión de Gabriel, 2026-12-08, distinta de Atlas). Cada chincheta define desde qué distancia se la ve: un post-it en una computadora, de cerca; un cartel de "Bienvenidos a Castelar", desde lejos. La distancia decide cuándo se ve el ícono, y por lo tanto quién la ve: un jugador ve una chincheta revelada solo si alguno de sus tokens está a esa distancia. Al abrirla, lo que enlaza se le revela solo al personaje de quien la abrió, y en la misma ventana elige a mano si lo comparte y con qué PJs de la crónica; nada se comparte solo. Más adelante: un botón para llevarse algunas cosas (la chincheta desaparece para los demás, sin aviso). Detalles (decision-6): se mide desde el centro del token; los tokens ocultos de un PJ cuentan; el editor propone 10 m; filtra la base; una chincheta que no se ve no se puede abrir. | La distancia va en metros (1 unidad = 1,5 m, sin grilla: ver `CLAUDE.md`). Hoy la chincheta revelada se ve en todo el mapa salvo donde tapa la niebla. Se suma a la fila anterior (niebla y visión) y a ABN-29; el revelado de bloques es de Entidades de la crónica (ABN-38). |
-| **"Ajustar"** del menú de la herramienta. | Está en el menú sin conectar. Una chincheta se pone donde se hace clic, sin grilla. |
+| **Compartir y retirar objetos de los POI** (decisión del 8 de diciembre de 2026, `decision-6`). | Pendiente elegir con qué otros PJ compartir una revelación y retirar objetos para que desaparezcan para los demás. También queda pendiente validar en la base el alcance al abrir enlaces. |
 | **Escaleras.** | Unen pisos, que el mapa nuevo no tiene: se sacaron del menú. |
-| **Mover una chincheta no se deshace.** | Las chinchetas no están en el historial de la escena (`UNDO_DEPTHS`). En Atlas, sí. |
+| **Mover un POI no se deshace.** | Los POI no están en el historial de la escena (`UNDO_DEPTHS`). En Atlas, sí. |
 | **Vista previa de la nota** al pasar con Ctrl, **duplicar** y **renombrar** desde el menú. | En Atlas salen de `pinActions`, atado a Obsidian. Acá el menú es `atlas-shims/pixi/pinMenu.ts`: abrir, editar, revelar, mostrar nombre y eliminar. |
 | **Sin revisar:** la pantalla de la nota que se lee quedó más angosta después de la última prueba, y el color del ícono en el título. | `.map-scene__pin-modal--read` en `map-scene.css`. |
 
@@ -144,7 +156,6 @@ suprimir, deshacer y volver a abrir la escena.
 | Falta | Cómo quedó listo |
 |---|---|
 | **Revisar las fuentes de los textos.** Las de Atlas (Medieval, Ciencia ficción, Monoespaciada) no están: el texto sale con la letra del equipo. A decidir también si son esas u otras de la aplicación. | El texto ya guarda la fuente de Atlas (`Atlas Fantaisie Artistique`, `Atlas Oxanium`, `Atlas Courier Prime`). Faltan los `@font-face` de `styles/main.scss` de Atlas y sus `.ttf` (`src/app/assets/fonts/`): `scripts/lift_atlas.py` hoy no copia archivos que no sean código o estilos. |
-| **Revisar los símbolos del sello.** Hoy son los 76 íconos de pines de Atlas, con sus grupos y nombres (Marcas, etc.), pensados para fantasía. | Salen de `PIN_ICON_GROUPS` y `PIN_ICON_PATHS` de Atlas por `MapView.stampIcons`; el menú los arma `barMenu` en `features/map-scene/index.js`. A revisar junto con las fuentes: cuáles sirven para la crónica y si se suman propios. |
 | **Lo dibujado casi no se ve en la parte oscura del mapa**, tampoco para el narrador. | Está como en Atlas: debajo de la iluminación, que lo ilumina como al piso (`MAP_LAYER_Z.annotations`, `Drawing.place`). Es lo mismo que pasa con la línea del arrastre. A decidir junto con esa. |
 | **Sin probar: cómo lo ve un jugador**, y que un dibujo llegue en vivo a otra pantalla. | Los jugadores leen la tabla y reciben los avisos (`sceneDb.ts`); lo oculto (`hidden`) no se les dibuja (`audience.showsPlayers` en `Drawing.ts`). Ojo: lo oculto igual les llega, solo no se dibuja; si importa, el permiso de lectura de `map_annotations` tiene que mirar `data->>'hidden'`. |
 | **Los jugadores no dibujan.** | Los permisos de escritura son del narrador, y `Drawing.works()` pide `canEdit`. |
@@ -158,9 +169,19 @@ suprimir, deshacer y volver a abrir la escena.
 
 **En juego** permite abrir la mesa sobre la hoja. La iniciativa tiene su propio ciclo. Cada PJ queda vinculado por el identificador de su ficha, aunque haya varias copias del token. Los PNJ de Mundo y las copias de arquetipos participan por separado. Objetos y decorados no participan. Al colocar, ocultar, mostrar o retirar tokens se actualiza la lista de participantes en `encounters.data.instances`. La ficha envía su iniciativa directamente al encuentro activo. El resultado 0 es válido. La notificación de tirada sigue su recorrido habitual.
 
+Los PJ siempre están en iniciativa. Cada PNJ nuevo queda fuera hasta que el narrador hace clic derecho en su token y elige **Agregar**. En combate iniciado puede elegir **Tirar iniciativa** o **Al final** (0, detrás de los empates). **Seguir en iniciativa** aparece al entrar. Los seguidores acompañan a su líder. **Remover** retira al PNJ y su rama de la lista y avanza si les tocaba actuar. El token conserva sus datos, visibilidad y efectos. La selección de participantes se mantiene al volver a exploración.
+
 El panel flotante muestra la salud del personaje propio y de los participantes que controla el narrador. El puntero sobre una fila atenúa el mapa y destaca el token, y el clic en la identidad centra la cámara local sin cambiar el zoom. El aro y la flecha del turno comparten el color de la fila activa. Para Celeridad se sigue al personaje de origen. No se marca ni se centra un token fuera de la visión del jugador.
 
-La flecha abre acciones del narrador en vez de repetir la ficha. Permite ocultar o mostrar el token y tirar por un PNJ pendiente. El turno se avanza únicamente con «Siguiente turno» al pie del panel. Las tiradas de los PJ siguen saliendo de sus hojas. Los datos de ficha se consultan por separado. La vista de jugador y la previsualización ocultan a los participantes ocultos y sus acciones adicionales. El narrador puede corregir resultados, tirar por los PNJ pendientes, iniciar combate, pasar de turno y reiniciar la iniciativa. Los participantes con iniciativa y en condiciones de actuar siguen el mismo orden, visibles u ocultos. Ocultar o revelar conserva la tirada, el turno y la ronda. Si actúa alguien oculto, el jugador ve la ronda sin una fila activa. Las acciones de Celeridad caducan al cambiar la ronda. Reiniciar conserva los tokens y sus fichas. La ejecución de efectos de poderes y los límites de movimiento quedan pendientes.
+La flecha abre acciones del narrador en vez de repetir la ficha. Permite ocultar o mostrar el token y tirar por un PNJ pendiente. La flecha a la derecha de la ronda inicia el combate y avanza el turno incluso con la lista plegada. El dado permite tirar por los PNJ pendientes. Las tiradas de los PJ siguen saliendo de sus hojas. Los datos de ficha se consultan por separado. La vista de jugador y la previsualización ocultan a los participantes ocultos y sus acciones adicionales. El narrador puede corregir resultados, tirar por los PNJ pendientes, iniciar combate, pasar de turno y reiniciar la iniciativa. Los participantes con iniciativa y en condiciones de actuar siguen el mismo orden, visibles u ocultos. Ocultar o revelar conserva la tirada, el turno y la ronda. Si actúa alguien oculto, el jugador ve la ronda sin una fila activa. Las acciones de Celeridad caducan al cambiar la ronda. Reiniciar conserva los tokens y sus fichas.
+
+### Movimiento en combate
+
+Al seleccionar al participante activo se ven dos radios con los metros que le quedan. El verde llega hasta la mitad del máximo de carrera y el naranja hasta el máximo. Desde Herido desaparece el verde y se usan 7, 3, 1 y 0 m según el nivel. Cada vez que se suelta el token se suma un tramo hasta la casilla de destino. Corregir el puntero antes de soltarlo es gratis. Si una pared obliga a doblar, se descuenta el recorrido hasta el giro y los radios restantes se centran ahí. Tanto **Acción utilizada** como **Velocidad superada** son avisos informativos. Se mantienen las reglas de paredes y de turno.
+
+El jugador y el narrador tienen la barra del PJ con la distancia y la opción de deshacer. Los demás jugadores solo ven el aviso si ven al PJ. El recorrido, los radios y los avisos de un PNJ quedan reservados al narrador, incluso si delega el control. Las invocaciones tienen su propia acción y comparten la ayuda con su controlador.
+
+Cuando el narrador desplaza al PJ, se conserva el gasto y se fija un nuevo punto de retorno. La base guarda solo el último recorrido de cada encuentro en `map_combat.turn_travel`. La acción se identifica por `moveTurnId` y la lectura se filtra en `map_turn_travel`.
 
 ### Resistencia y salud desde la iniciativa
 
@@ -168,9 +189,37 @@ En la fila de un PNJ, **Resistir** usa Resistencia a dificultad 6. Si tiene Fort
 
 El narrador puede **Aplicar daño** y **Curar** por tipo y cantidad, sin objetivo de ataque ni automatismos. El ajuste manual no gasta sangre. El PJ guarda los siete casilleros de su hoja, el PNJ de Mundo usa sus propiedades y cada copia de arquetipo conserva su propia salud. Para datos anteriores sin desglose, cada casillero perdido se cuenta como contundente. La revisión de salud evita que una hoja abierta sobrescriba un ajuste nuevo con el autoguardado.
 
-### Exploración acordada, pendiente de implementar
+### Exploración y combate
 
-Fuera de combate se juega en **rondas simultáneas**. No hay un orden de iniciativa. Cada personaje puede actuar en cualquier momento de la ronda y recorrer, sumando todos sus desplazamientos, hasta **el doble de su velocidad**. Al agotar ese recorrido termina su turno. También puede terminar antes o pasar sin moverse. Quien termina espera al resto. La siguiente vuelta sólo empieza cuando todos los participantes de la ronda hayan terminado o pasado. El estado debe compartirse entre la mesa y la hoja y sobrevivir a recargas. Queda por definir cómo se resuelve una desconexión o una incorporación a mitad de ronda.
+Al poner una escena en juego se explora por **rondas simultáneas**. El narrador cambia de modo desde la cabecera. En **Combate**, el movimiento espera a que se inicie la iniciativa con la flecha. Volver a **Exploración** pide confirmación, limpia los resultados de iniciativa y las acciones extra y abre la primera ronda simultánea. Se conservan posiciones, salud y efectos.
+
+En exploración hay **un check por PJ principal**, con todos sus seguidores debajo. Cada token tiene su propio recorrido. Si Selene agota sus metros, todavía puede mover a su ghoul. **Terminar turno**, incluso con el ghoul seleccionado, cierra todo el grupo. El cierre también es automático cuando todos sus integrantes agotan sus recorridos. Los PNJ independientes se mueven a criterio del narrador y no cuentan para avanzar la ronda.
+
+En exploración, la visión, las luces del token y la memoria del mapa permanecen en la última posición confirmada durante el arrastre, incluso en otras pantallas. Al soltar, la mesa guarda el destino y los metros juntos. Recién entonces se revela lo que se ve desde la casilla de llegada. Volver requiere otro movimiento.
+
+El área verde indica hasta dónde se mantiene la acción. En naranja se puede seguir moviendo, pero ese token ya no puede pedir abrir una puerta. Pedir la apertura no gasta la acción. Al llegar al límite se frena al jugador. El narrador puede reubicar tokens libremente. Celeridad permite pasar al recorrido extra del mismo personaje sin renovar el gasto de sangre. El cupo se renueva al comenzar la ronda simultánea siguiente.
+
+La última marca abre la ronda siguiente para todos. Si alguien se desconecta, el narrador puede marcar su turno y también reabrirlo mientras la ronda siga en curso. Los PJ visibles incorporados durante una ronda participan desde ese momento. Los metros y el cierre se guardan en el encuentro y se recuperan al recargar.
+
+### Pausa y descubrimientos
+
+El botón junto a la ronda pausa o reanuda la exploración con la iniciativa plegada o abierta. Mientras dura la pausa se bloquean los movimientos de los jugadores, los pedidos de puerta, el cierre de grupos y el paso a la siguiente acción de Celeridad. El narrador puede reubicar tokens. Continuar conserva los metros, las acciones y la ronda.
+
+Con clic derecho sobre un PNJ o una copia de arquetipo, elegir **Al ser descubierto**. En un POI, elegir **Al ver este POI**. Si lo tapa un token, usar la herramienta **POI** (P). Cada objeto admite **Nada**, **Avisar al Narrador** o **Avisar y pausar**. La opción inicial es Nada. El disparador se consume una vez por encuentro para toda la mesa. **Volver a activar** lo habilita de nuevo, incluso si sigue a la vista.
+
+El cliente de cada jugador evalúa lo que ve ahora con sus personajes y seguidores. Cuentan las posiciones confirmadas y los cambios de iluminación o visibilidad. La memoria del mapa, el arrastre y la vista previa del narrador quedan fuera. Con iluminación desactivada se respetan la niebla y el alcance de los POI revelados. Los POI mantienen su estado de publicación independiente. Para un POI privado se comparte la posición del disparador, sin el nombre ni la nota.
+
+El aviso identifica al grupo y permite centrar el mapa, dejar la exploración en pausa, continuar o pasar a combate. Al elegir **Dejar en pausa**, el aviso se cierra y la iniciativa indica **En pausa**. Desde ahí el narrador puede reanudar con ▶ o elegir **Combate** en el selector. La pausa manual solo se indica en la barra. Un movimiento confirmado antes de recibirlo conserva su resultado, incluso si se hizo en otra ventana.
+
+### Memoria individual
+
+Aplicar `sql/map_explored.sql` después de `sql/map_scenes.sql` y antes de publicar el motor. La máscara común anterior queda conservada en `map_explored` y solo la puede consultar el narrador. No se puede distinguir qué parte descubrió cada jugador.
+
+Con iluminación dinámica y memoria activas, cada cuenta recuerda en `map_player_explored` las zonas vistas por sus PJ y los seguidores visibles que controla con visión habilitada. Perder el control de un seguidor conserva lo ya descubierto. Los personajes ajenos que queden fuera de vista no aparecen en las áreas recordadas.
+
+El ojo de la barra o la tecla **D** abre **Ver como**. Toma el PJ seleccionado, el último que se consultó o el primer PJ visible de la escena. Se puede cambiar de personaje sin mover la cámara. La previsualización usa la visión de las fichas de esa cuenta y sus seguidores, con su memoria personal y las revelaciones manuales. La X, Esc o D devuelven las herramientas al narrador. Sin PJ visibles se mantiene la vista general.
+
+El pincel del narrador y **Marcar todo como explorado** actúan sobre `map_revealed`. Solo se comparte esa capa manual. Al borrar una zona pintada se conserva lo que cada jugador descubrió por sí mismo.
 
 ## Biblioteca de recursos
 
@@ -233,5 +282,5 @@ Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 | Falta | Cómo quedó listo |
 |---|---|
 | **Aplicar y probar en Supabase** `sql/map_grid_scale.sql` (metros por casilla), `sql/map_grid_opacity.sql` (visibilidad) y `sql/map_encounters.sql` después de `sql/map_scenes.sql` y `encounter_bridge.sql`, antes de publicar el cliente. | Mesa crea juntos un encuentro y una escena. El encuentro controla el acceso. Los enlaces de la ficha también resuelven la escena por `encounter_id`. Los encuentros sin escena quedan fuera de la aplicación y se conservan sus datos y archivos. Ver [pruebas y permisos](../tests/map-encounters/README.md). |
-| **Participantes e iniciativa.** | Después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`, aplicar `sql/map_initiative.sql` y luego `sql/map_health.sql` antes de publicar el cliente. La mesa local ya usa esta versión. |
+| **Participantes e iniciativa.** | Después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`, aplicar `sql/map_initiative.sql` y luego `sql/map_health.sql` y `sql/map_movement.sql` antes de publicar el cliente. La mesa local ya usa esta versión. |
 | **La regla "sin grilla en la lógica" de `CLAUDE.md`.** Los tokens se ajustan a la grilla al soltarlos, como en Atlas. | A revisar: o se cambia la regla para el mapa nuevo, o se apaga el ajuste. |

@@ -94,17 +94,27 @@
   function bindTurns(opening, narrator, notify) {
     const panel = el("map-turns");
     const list = el("map-turns-list");
+    const header = panel.querySelector(".turn-header");
+    const fold = el("map-turns-toggle");
     const round = el("map-turns-round");
     const empty = el("map-turns-empty");
     const controls = el("map-turns-controls");
     const npcs = el("map-turns-npcs");
     const next = el("map-turns-next");
-    const reset = el("map-turns-reset");
+    const mode = el("map-turns-mode");
+    const selectMode = el("map-turns-select");
+    const exploreButton = el("map-turns-explore");
+    const combatButton = el("map-turns-combat");
+    global.ABNMapEngine?.drawAtlasIcons?.(selectMode);
+    for (const button of [exploreButton, combatButton]) {
+      ns.atlasControls.tooltip(button, () => ({ label: button.getAttribute("aria-label") }));
+    }
+    selectMode.onclick = controls.onclick = event => event.stopPropagation();
+    for (const button of [npcs, next]) ns.atlasControls.tooltip(button, () => ({ label: button.title }));
     const turns = global.AEEncounterTurns;
     let disposed = false, preview = false, busy = false;
-    let data, error, expanded, rows = [], startedOnce = false;
+    let data, error, expanded, rows = [], showAll = false, firstSnapshot = true;
     panel.hidden = false;
-    panel.open = false;
     const gm = () => narrator && !preview;
     const participants = ns.participants.watch(opening, () => { if (data) render(); });
 
@@ -115,7 +125,7 @@
       return node;
     }
     // Los aros van encima del lienzo, sin alterar la luz, la selección ni el color del token.
-    function marker(className) {
+    function marker(className, onPlace) {
       const ring = element("span", className);
       ring.hidden = true;
       ring.setAttribute("aria-hidden", "true");
@@ -130,6 +140,7 @@
         ring.hidden = true;
         if (!id) return;
         stop = opening.view.followToken(id, (x, y, radius) => {
+          onPlace?.(x, y, radius);
           ring.hidden = !radius;
           if (!radius) return;
           ring.style.left = x + "px";
@@ -139,12 +150,12 @@
       }
       return { follow, remove() { stop?.(); ring.remove(); } };
     }
-    const activeRing = marker("turn-marker");
+    const activeRing = marker("turn-marker", (x, y, radius) => opening.movement?.place(x, y, radius));
     const spotlight = marker("turn-spotlight");
     const clearHover = () => spotlight.follow(null);
     let lastActiveId;
     function revealRow(row) {
-      if (!row || !panel.open) return;
+      if (!row || !showAll) return;
       // Desplazar sólo la lista. La hoja puede estar abierta detrás del mapa.
       const box = list.getBoundingClientRect();
       const rect = row.getBoundingClientRect();
@@ -170,17 +181,37 @@
         li.classList.toggle("turn-selected", selected);
       });
       if (reveal && firstNew) revealRow(firstNew);
+      if (reveal) {
+        opening.exploration?.selection();
+        opening.movement?.selection();
+      }
     }
     const stopSelection = narrator ? opening.view.onSelectionChange(() => syncSelection(true)) : null;
-    panel.ontoggle = () => {
-      if (panel.open) revealRow(list.querySelector(".turn-selected") || list.querySelector("[aria-current]"));
-      else clearHover();
-    };
+    // Una sola fila por participante. Plegar conserva el turno visible con sus
+    // controles, sin buscar al actor fuera de la lista filtrada para esta vista.
+    function syncFold() {
+      panel.classList.toggle("turns-compact", !showAll);
+      fold.setAttribute("aria-expanded", String(showAll));
+      fold.setAttribute("aria-label", showAll ? "Plegar iniciativa" : "Mostrar toda la iniciativa");
+      empty.hidden = !showAll || rows.length > 0;
+      const current = list.querySelector("[aria-current]");
+      list.hidden = showAll ? !rows.length : !current;
+      for (const row of list.children) row.hidden = !showAll && row !== current;
+    }
+    function setListOpen(open) {
+      firstSnapshot = false;
+      showAll = open;
+      clearHover();
+      syncFold();
+      if (showAll) revealRow(list.querySelector(".turn-selected") || list.querySelector("[aria-current]"));
+    }
+    header.onclick = () => setListOpen(!showAll);
+    syncFold();
     list.onpointerleave = clearHover;
     global.addEventListener("blur", clearHover);
 
-    function rollNpc(item) {
-      return save("score", item.id, turns.calculateInitiative({
+    function rollNpc(item, action = "score") {
+      return save(action, item.id, turns.calculateInitiative({
         stats: { Destreza: item.profile.dex, Astucia: item.profile.wits },
       }));
     }
@@ -219,7 +250,7 @@
         void opening.scene.updateTokens([item.token.id], { hidden: !hidden });
       });
       combat.append(item, box, add);
-      if (pendingNpc(item)) add("list-ordered", "Tirar iniciativa", () => rollNpc(item));
+      if (!data.exploreId && pendingNpc(item)) add("list-ordered", "Tirar iniciativa", () => rollNpc(item));
       return box;
     }
 
@@ -236,10 +267,13 @@
           })
           : await global.supabase.rpc("change_map_initiative", {
             p_encounter_id: opening.encounterId, p_action: action, p_target: target, p_value: value,
-            p_previous: action === "score" ? null : before,
+            p_previous: action === "score" ? null : action === "exclude" ? removalState(target) : before,
           });
         if (result.error) throw result.error;
-        if (!disposed && data === before) data = result.data;
+        if (!disposed && data === before) {
+          data = result.data;
+          participants.syncControl(data);
+        }
         return true;
       } catch (err) {
         if (!disposed) notify(err.code === "40001" ? "Cambió la iniciativa. Revisá el orden y volvé a intentar." :
@@ -253,12 +287,32 @@
       }
     }
 
-    function followerMenu(tokenId) {
-      if (!gm()) return null;
+    function initiativeMenu(tokenId) {
+      if (!gm()) return [];
       const token = opening.view.store.getState().tokens[tokenId];
-      const member = rows.find(r => !r.isExtraAction && (r.token?.id === tokenId ||
+      const member = data?.instances?.find(r => !r.isExtraAction && (r.mapTokenId === tokenId ||
         (token?.characterSheetId && r.characterSheetId === token.characterSheetId)));
-      if (!member || member.isSummon || !member.mapTokenId) return null;
+      if (!member || member.isSummon || !member.mapTokenId) return [];
+      const items = [];
+      if (!member.isPC && !token?.characterSheetId) {
+        if (!rows.some(r => r.id === member.id)) {
+          const add = { label: "Agregar", icon: "swords" };
+          if (!data.activeInstanceId) return [{ ...add, type: "item", onClick: () => save("include", member.id) }];
+          const item = { ...member, ...participants.get(member, false) };
+          return [{ ...add, type: "submenu", children: [
+            { type: "item", label: "Tirar iniciativa", icon: "list-ordered", disabled: !item.profile,
+              onClick: () => rollNpc(item, "include") },
+            { type: "item", label: "Al final", icon: "arrow-down-to-line", onClick: () => save("include", member.id, 0) },
+          ] }];
+        }
+        items.push({ type: "item", label: "Remover", icon: "swords", onClick: () => save("exclude", member.id) });
+      }
+      const follow = followerMenu(member);
+      if (follow) items.push(follow);
+      return items;
+    }
+
+    function followerMenu(member) {
       const byId = new Map(rows.map(r => [r.id, r]));
       const candidates = rows.filter(r => {
         if (!r.mapTokenId || r.isExtraAction || r.isSummon) return false;
@@ -294,6 +348,7 @@
         }
         return link;
       }
+      if (data.exploreId) return exploration.check(item) || element("span", "turn-score explore-npc", "·");
       const editable = gm() && !item.isExtraAction;
       const field = element(editable ? "input" : "span", "turn-score");
       const value = item.isExtraAction ? "⚡" : item.initiative;
@@ -371,6 +426,11 @@
       else if (item.isPC) tags.push(!narrator && item.canRead ? "Tu personaje" : "PJ");
       else if (item.token) tags.push("PNJ");
       if (item.profile?.down) tags.push("Fuera de acción");
+      if (item.explore?.done) tags.push("Listo");
+      else if (item.explore && (gm() || item.canRead && (item.isPC || item.isSummon))) {
+        if (item.explore.exhausted) tags.push("Sin movimiento");
+        else if (item.explore.used) tags.push("Acción utilizada");
+      }
       const meta = element("span", "turn-meta", tags.join(" · "));
       if (item.profile && !item.isExtraAction && !item.profile.down) {
         const { remaining, max } = item.profile;
@@ -397,7 +457,7 @@
             notify("El personaje está fuera de tu campo de visión.");
             return;
           }
-          if (panel.offsetWidth > panel.parentElement.clientWidth / 2) panel.open = false;
+          if (showAll && panel.offsetWidth > panel.parentElement.clientWidth / 2) setListOpen(false);
         };
         li.onpointerenter = (event) => {
           if (event.pointerType !== "touch") spotlight.follow(token.id);
@@ -429,25 +489,51 @@
     const eligible = (r) => !!r.profile && !r.profile.down;
     const pendingNpc = (r) => !r.isPC && !r.followsId && !r.isExtraAction && !!r.profile && !r.profile.down && r.initiative == null;
 
+    opening.centerCharacter = participants.centerCharacter;
+    opening.pings = ns.bindPings(opening, participants, element);
     const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants, numberBadge,
       preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
+    const movement = opening.movement = ns.turnMovement.bind({ opening, panel, gm, notify, preview: () => preview });
+    function apply(latest) { data = latest; participants.syncControl(data); render(); }
+    const discovery = opening.discovery = ns.discovery.bind({
+      opening, panel, gm, element, notify, apply, combat: () => save("prepare"),
+    });
+    const exploration = opening.exploration = ns.exploration.bind({
+      opening, panel, gm, preview: () => preview, movement, notify,
+      apply,
+    });
     opening.tokenActions = (id) => {
       const entries = magic.entries(id);
-      const menu = entries.length && followerMenu(id);
-      if (menu) entries.push(menu);
+      entries.push(...initiativeMenu(id));
+      entries.push(...discovery.menu("npc", id));
       return entries;
     };
     function render() {
       const all = Array.isArray(data?.instances) ? data.instances : [];
+      opening.playerPreview?.sync(all);
       const source = new Map(all.map((i) => [i.id, i]));
       rows = [];
+      const exploring = !!data?.exploreId;
+      const mapRows = [];
+      const included = new Set();
+      // Compatibilidad con grupos configurados antes de inInitiative.
+      const leaders = new Set(all.filter(i => i.followsId && !i.isSummon).map(i => i.followsId));
       for (const item of turns.turnOrder(all)) {
+        if (exploring && (item.isExtraAction || (!gm() && !item.explore))) continue;
         const owner = item.isExtraAction || item.extraActionSourceInstanceId ? source.get(item.extraActionSourceInstanceId) : item;
         if (!owner) continue;
+        // turnOrder visita al líder antes que a su rama. Resolver antes de filtrar
+        // ocultos para que la visibilidad nunca cambie la participación.
+        const parent = item.extraActionSourceInstanceId || item.followsId;
+        const participating = parent ? included.has(parent) : item.isPC || !item.mapTokenId ||
+          (item.inInitiative ?? (item.initiative != null || leaders.has(item.id)));
+        if (participating) included.add(item.id);
         const ref = participants.get(owner, preview);
         const concealed = item.visible === false || owner.visible === false || ref.token?.hidden;
         if (concealed && !gm()) continue;
-        rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, serial: serialOf(ref.token), concealed: !!concealed });
+        const row = { ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, serial: serialOf(ref.token), concealed: !!concealed };
+        mapRows.push(row);
+        if (participating) rows.push(row);
       }
       // Dibujar el árbol después de filtrar ocultos. Los números, retratos y
       // botones conservan sus columnas aunque haya varios niveles de seguidores.
@@ -458,8 +544,11 @@
           && !after.isExtraAction && after.followsId && visible.has(after.followsId);
       }
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
-      magic.render(rows);
+      magic.render(mapRows);
       const actor = source.get(activeRow?.extraActionSourceInstanceId || activeRow?.id);
+      discovery.render(data);
+      exploration.render(data, rows);
+      if (!exploring) movement.render(data, activeRow, actor);
       activeRing.follow(activeRow?.token?.id, Object.values(actor?.conditions || {}).some(Boolean));
       next.hidden = opening.scene.scene.status !== "in_game";
       next.disabled = !rows.some((r) => eligible(r) && !r.isExtraAction && r.turnInitiative != null);
@@ -485,24 +574,43 @@
         updated?.focus({ preventScroll: true });
         updated?.setSelectionRange(updated.value.length, updated.value.length);
       }
-      empty.hidden = rows.length > 0;
       empty.textContent = error ? "No se pudo leer la iniciativa." : "Todavía no hay participantes.";
       const active = !!data?.activeInstanceId;
-      round.textContent = !rows.length ? "" : active ? "Ronda " + (data.round || 1) : rows.length + (rows.length === 1 ? " participante" : " participantes");
-      if (activeRow && !startedOnce) panel.open = true;
-      if (activeRow) startedOnce = true;
+      round.textContent = active ? "Ronda " + (data.round || 1) : !rows.length ? "" : rows.length + (rows.length === 1 ? " participante" : " participantes");
+      // Al entrar a un combate en curso, abrir una vez. Después respetar la elección
+      // local incluso si un turno oculto o una invocación retirada deja la lista vacía.
+      if (firstSnapshot && data) {
+        showAll = !!activeRow;
+        firstSnapshot = false;
+      }
+      syncFold();
       if (activeRow?.id !== lastActiveId) revealRow(list.querySelector("[aria-current]"));
       lastActiveId = activeRow?.id;
-      if (!data?.activeInstanceId) startedOnce = false;
-      controls.hidden = !gm() || !rows.length;
+      const playing = opening.scene.scene.status === "in_game";
+      const combatMode = active || data?.combatReady;
+      const paused = exploring && !!data.explorePaused;
+      panel.dataset.mode = !playing ? "idle" : exploring ? "explore" : combatMode ? "combat" : "idle";
+      panel.classList.toggle("explore-paused", paused);
+      // La vista de jugador muestra el mismo modo de la mesa, sin poder cambiarlo.
+      selectMode.hidden = !playing || !data;
+      selectMode.setAttribute("aria-disabled", String(!gm()));
+      exploreButton.setAttribute("aria-pressed", String(exploring));
+      combatButton.setAttribute("aria-pressed", String(!exploring));
+      exploreButton.disabled = combatButton.disabled = !gm() || busy;
+      mode.hidden = !selectMode.hidden && !paused;
+      mode.textContent = paused ? "En pausa" : "Iniciativa";
+      controls.hidden = !gm() || !rows.length || exploring;
+      if (exploring) {
+        const groups = rows.filter(r => r.explore?.leader === r.id);
+        const done = groups.filter(r => r.explore.done).length;
+        round.textContent = "Ronda " + data.exploreRound + " · " + done + "/" + groups.length;
+        round.title = "Grupos que terminaron";
+      } else round.title = "";
       npcs.hidden = !rows.some(pendingNpc);
       npcs.title = "Tirar iniciativa de los PNJ sin resultado, incluidos los ocultos";
-      next.title = next.disabled ? "Hace falta un participante con iniciativa que pueda actuar." : "";
-      next.textContent = active ? "Siguiente turno" : "Iniciar combate";
+      next.title = next.disabled ? "Hace falta un participante con iniciativa." : active ? "Siguiente turno" : "Iniciar combate";
+      next.setAttribute("aria-label", active ? "Siguiente turno" : "Iniciar combate");
       if (gm() && data?.dismissedTurn) round.textContent += " · Invocación retirada";
-      reset.disabled = !active && !rows.some((r) => r.initiative != null);
-      reset.title = active ? "Finalizar combate" : "Reiniciar iniciativa";
-      reset.setAttribute("aria-label", reset.title);
     }
 
     npcs.onclick = async () => {
@@ -513,25 +621,43 @@
         if (!await rollNpc(current)) break;
       }
     };
-    function advanceTurn() {
+    function removalState(id) {
+      const leaving = new Set([id]);
+      for (const r of rows) {
+        if ((!r.isPC && leaving.has(r.followsId)) || leaving.has(r.extraActionSourceInstanceId)) leaving.add(r.id);
+      }
+      if (!leaving.has(data.activeInstanceId) && !leaving.has(data.dismissedTurn?.followsId)) return { snapshot: data };
+      const state = nextState(leaving);
+      return { snapshot: data, nextId: state.activeInstanceId, round: state.round };
+    }
+
+    function nextState(leaving = new Set()) {
       const state = {
         round: data.round || 1, activeInstanceId: data.activeInstanceId,
         instances: rows.filter((r) => r.turnInitiative != null).map((r) => ({
-          ...r, canAct: eligible(r), health: r.profile?.remaining ?? 0,
+          ...r, canAct: !leaving.has(r.id) && eligible(r), health: r.profile?.remaining ?? 0,
         })),
       };
       // Usar su posición al calcular el siguiente turno sin devolverla al mapa ni a la lista.
       if (data.dismissedTurn && data.dismissedTurn.id === state.activeInstanceId) {
         state.instances.push({ ...data.dismissedTurn, canAct: false });
       }
-      if (turns.nextTurn(state) && state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
+      if (!turns.nextTurn(state)) state.activeInstanceId = null;
+      return state;
+    }
+    function advanceTurn() {
+      const state = nextState();
+      if (state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
     }
     next.onclick = advanceTurn;
-    reset.onclick = () => {
-      if (global.confirm("¿Reiniciar la iniciativa y volver a la primera ronda? Se quitarán las acciones adicionales.")) {
-        void save("reset");
-      }
-    };
+    function changeMode(event) {
+      if (!gm() || busy || selectMode.hidden || event.currentTarget.getAttribute("aria-pressed") === "true") return;
+      const toCombat = event.currentTarget === combatButton;
+      if (!toCombat && !global.confirm("¿Finalizar el combate? Se limpian las iniciativas y las acciones extra y empieza una ronda de exploración.")) return;
+      exploreButton.disabled = combatButton.disabled = true;
+      void save(toCombat ? "prepare" : "reset");
+    }
+    exploreButton.onclick = combatButton.onclick = changeMode;
     opening.updateTurns = render;
     opening.turnsPreview = (enabled) => {
       combat.reset();
@@ -549,17 +675,27 @@
       disposed = true;
       stop();
       stopSelection?.();
+      discovery.stop();
+      delete opening.discovery;
+      exploration.stop();
+      delete opening.exploration;
+      movement.stop();
+      delete opening.movement;
       magic.stop();
+      opening.pings.stop();
+      delete opening.pings;
+      delete opening.centerCharacter;
       opening.tokenActions = null;
       participants.stop();
       global.removeEventListener("blur", clearHover);
-      panel.ontoggle = list.onpointerleave = null;
+      header.onclick = list.onpointerleave = null;
       activeRing.remove();
       spotlight.remove();
       panel.hidden = true;
       controls.inert = list.inert = false;
       opening.updateTurns = opening.turnsPreview = null;
-      npcs.onclick = next.onclick = reset.onclick = null;
+      exploreButton.onclick = combatButton.onclick = null;
+      npcs.onclick = next.onclick = selectMode.onclick = controls.onclick = null;
       list.replaceChildren();
       ns.atlasControls.dropStaleTooltip();
       round.textContent = "";

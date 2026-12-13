@@ -123,7 +123,7 @@ export class LiveMeasuring implements MeasureInputHost {
   finished(made: Measurement, shift: boolean): void {
     const measurement = this.sized(made);
     this.show(measurement);
-    if (measureToolInUse(this.deps.store.getState()).keep !== shift && this.keep(measurement)) this.clear();
+    if (this.deps.store.getState().heldRulerFrom === undefined && measureToolInUse(this.deps.store.getState()).keep !== shift && this.keep(measurement)) this.clear();
     else this.fade();
   }
 
@@ -210,8 +210,10 @@ export class LiveMeasuring implements MeasureInputHost {
   /** Leaves the released measurement on the map for a while, its pin beside its label, and lets it dissolve at the end; the pin keeps it until it is gone. */
   private fade(): void {
     this.stopFade();
-    this.deps.layer.placePin();
-    this.deps.parts.pinned(true);
+    if (this.deps.store.getState().heldRulerFrom === undefined) {
+      this.deps.layer.placePin();
+      this.deps.parts.pinned(true);
+    }
     this.fadeTimer = window.setTimeout(() => {
       this.deps.layer.dissolveLive(LIVE_DISSOLVE_MS);
       this.fadeTimer = window.setTimeout(() => {

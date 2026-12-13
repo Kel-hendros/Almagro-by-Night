@@ -4,6 +4,7 @@ import { setLayerVisibility, type HideableLayer, type LayerVisibility } from './
 
 /** What a measurement needs to know of the tokens to decide whether the players' picture shows it. */
 export interface MeasurePlayersView {
+  selectedAura(): string | null;
   /** Where every token stands now, hidden ones included. */
   footprints(): TokenFootprint[];
   /** Whether the players see each token in their frame now, whatever the canvas shows. */
@@ -228,7 +229,8 @@ export class MeasurePartsVisibility {
 
   private keptLayers(parts: MeasureParts, audience: MeasureAudience, viewer: Viewer, marks = true): LayerVisibility[] {
     const visible = shownBy(audience, viewer.seen);
-    return [{ layer: parts.shape, visible }, { layer: parts.label, visible }, ...(marks ? markLayers(parts.marks, audience, viewer, false) : [])];
+    const showLabel = !audience.auraId || (viewer.seen === null && !viewer.picture && this.view()?.selectedAura() === audience.auraId);
+    return [{ layer: parts.shape, visible }, { layer: parts.label, visible: visible && showLabel }, ...(marks ? markLayers(parts.marks, audience, viewer, false) : [])];
   }
 }
 

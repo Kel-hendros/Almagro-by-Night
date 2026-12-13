@@ -55,6 +55,7 @@ function mock(w) {
         },
         then(fn) {
           const rows =
+            table === "character_sheets" ? [{ id: "pc", status: "in_game" }] :
             table === "map_scenes"
               ? [{ id: "s", encounter_id: "e", status: "in_game", name: "Nuevo" }]
               : [
@@ -68,6 +69,7 @@ function mock(w) {
       };
     },
     async rpc(name, args) {
+      if (name === "map_turn_travel") return { data: { revision: 0, meters: 0 } };
       if (name === "rename_map_encounter") return { data: args.p_name };
       if (name === "map_scene_role") return { data: active ? "player" : null };
       if (name === "get_active_encounter_for_chronicle")
@@ -229,6 +231,78 @@ assert(!bridge.isMyTurn());
 assert.equal(followerTurn({ ...ghoul, visible: false }).followerTurn, null);
 assert.equal(followerTurn({ ...ghoul, followsId: "arm" }).followerTurn, null);
 
+// La ficha recibe el mensaje real del puente. Celeridad da control pero no renueva sangre.
+{
+  const frame = sheet.get("#acs-frame").contentWindow;
+  const post = frame.postMessage;
+  const start = (saved = "") => {
+    const tracker = world('<input id="turn-tracker-state"><div class="blood-card"></div>');
+    const input = tracker.get("#turn-tracker-state");
+    let hooks;
+    tracker.w.ABNSheetHealthBlood = { getBloodPerTurn: () => 1, setConsumeHooks: h => { hooks = h; } };
+    load(tracker.w, "features/character-sheets/modules/encounter-blood-tracker.js");
+    const api = tracker.w.ABNEncounterBloodTracker;
+    api.init({ waitForSheet: true });
+    frame.postMessage = data => tracker.w.dispatchEvent(new tracker.w.MessageEvent("message", { data }));
+    return {
+      ready() { input.value = saved; api.sheetLoaded(); },
+      spend() {
+        if (!hooks.beforeConsume(1)) return false;
+        hooks.afterConsume(1);
+        return true;
+      },
+      api,
+      close() { const value = input.value; tracker.w.close(); return value; },
+    };
+  };
+  function advance(round, activeInstanceId, normalTurnId) {
+    const instances = [{ ...own, normalTurnId }, ghoul, extra, { ...extra, id: "bonus2" }, { id: "other" }];
+    sheet.channels.get("sheet-encounter-bridge-e").notify({ new: {
+      id: "e", status: "in_game", data: { round, activeInstanceId, instances },
+    }});
+  }
+  let tracker = start();
+  tracker.ready();
+  advance(1, "pc", "first");
+  assert(tracker.spend());
+  advance(1, "pc", "first");
+  assert(!tracker.spend(), "Un aviso repetido no otorga otro gasto");
+  tracker.api.setCeleridadBypass(true);
+  assert(tracker.spend());
+  tracker.api.setCeleridadBypass(false);
+  assert.equal(tracker.api.getSpentThisRound(), 1);
+  for (const actor of ["ghoul", "bonus", "bonus2"]) {
+    advance(1, actor, "first");
+    assert(!tracker.spend());
+  }
+  advance(2, "other", "first");
+  assert(!tracker.spend(), "Cambiar de ronda no renueva el cupo");
+  tracker = start(tracker.close());
+  advance(2, "other", "first");
+  tracker.ready();
+  assert(!tracker.spend(), "Al recargar antes de actuar se conserva el gasto de la ronda anterior");
+  advance(2, "bonus", "first");
+  assert(!tracker.spend(), "Ni siquiera la primera acción propia si es adicional");
+  advance(2, "pc", "second");
+  assert(tracker.spend());
+  advance(2, "bonus", "second");
+  advance(3, "pc", "third");
+  assert(tracker.spend(), "Del último extra al primer turno normal");
+  advance(4, "pc", "fourth");
+  assert(tracker.spend(), "Turnos normales consecutivos");
+  tracker = start(tracker.close());
+  tracker.ready();
+  advance(4, "pc", "fourth");
+  assert(!tracker.spend(), "Recargar durante el mismo turno conserva el gasto");
+  tracker = start(tracker.close());
+  advance(5, "bonus", "fifth");
+  tracker.ready();
+  assert(tracker.spend(), "El turno normal comenzó con la ficha cerrada");
+  tracker.close();
+  frame.postMessage = post;
+  console.log("OK: gasto hasta el turno normal, recargas, seguidores y acciones extra de Celeridad");
+}
+
 const map = world(read("fragments/map-scene.html"), "#map-scene?id=s");
 const { w } = map;
 w.localStorage.setItem("currentChronicleId", "c");
@@ -238,12 +312,55 @@ w.ABNMapScene = {
   lightPanel: stub,
   tokenDialog: stub,
   lightingSettings: stub,
-  pinNote: stub,
-  toolbarCatalog: { defaults: { tool: "move" } },
-  createToolbar: () => ({ refresh: noop, destroy: noop }),
 };
 load(w, "features/map-scene/atlas-controls.js");
+load(w, "features/map-scene/pin-note.js");
+load(w, "features/map-scene/toolbar-catalog.js");
+load(w, "features/map-scene/toolbar.js");
 w.ABNMapScene.atlasControls.tooltip = noop;
+{
+  const editor = w.ABNMapScene.pinNote;
+  editor.init();
+  const host = map.get("#map-scene-pin-note");
+  let saved;
+  editor.show({
+    mode: "edit", isNew: false, name: "Capilla", maxName: 80, body: "", iconGroups: [],
+    showName: false, shown: true, revealMeters: 10, save: values => { saved = values; },
+  }, "c");
+  const [name, reveal] = host.querySelectorAll('[role="switch"]');
+  const states = () => [name, reveal].map(node => node.getAttribute("aria-checked"));
+  const range = host.querySelector(".map-scene__pin-range");
+  const meters = range.querySelector("input");
+  const setMeters = text => {
+    meters.value = text;
+    meters.dispatchEvent(new w.Event("input", { bubbles: true }));
+  };
+  assert(!range.hidden);
+  assert.equal(meters.value, "10");
+  setMeters("0");
+  host.querySelector(".atlas-modal-footer .btn--default").click();
+  assert(!saved);
+  setMeters("-1");
+  meters.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  assert(!meters.checkValidity() && !saved);
+  setMeters("");
+  host.querySelector(".atlas-modal-footer .btn--default").click();
+  assert.equal(saved.revealMeters, null);
+  setMeters("1,5");
+  assert.deepEqual(states(), ["false", "true"]);
+  name.click();
+  assert.deepEqual(states(), ["true", "true"]);
+  name.click();
+  reveal.dispatchEvent(new w.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  assert.deepEqual(states(), ["false", "false"]);
+  assert(range.hidden);
+  name.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.deepEqual(states(), ["true", "false"]);
+  host.querySelector(".atlas-modal-footer .btn--default").click();
+  assert.deepEqual([saved.showName, saved.shown, saved.revealMeters], [true, false, 1.5]);
+  editor.show(null);
+  console.log("OK: los interruptores del POI reflejan y guardan cada cambio de forma independiente");
+}
 const grid = { size: 70, offsetX: 0, offsetY: 0, alpha: 0.67 };
 const view = new Proxy(
   {
@@ -494,6 +611,155 @@ load(w, "features/map-scene/shrouds.js");
   console.log("OK: Mantos superpuestos, pérdida de captura, arrastres consecutivos, confirmaciones tardías y cambio de turno");
 }
 load(w, "features/map-scene/token-magic.js");
+load(w, "features/map-scene/turn-movement.js");
+load(w, "features/map-scene/exploration.js");
+load(w, "features/map-scene/discovery.js");
+{
+  const originalRpc = w.supabase.rpc;
+  const calls = [];
+  const scene = { role: "narrator" };
+  const view = { selectedTokens: [], refreshPermissions: noop };
+  const actor = (id, leader, canRead = true) => ({
+    id, name: id, canRead, token: { id: "t-" + id }, profile: { combatRange: { max: 20, free: 10 } },
+    explore: { key: "r1", round: 1, step: 0, meters: 0, leader, done: false },
+  });
+  const hero = actor("Selene", "Selene"), follower = actor("Ghoul", "Selene"), peer = actor("Bruno", "Bruno", false);
+  const rows = [hero, follower, peer];
+  const snapshot = { exploreId: "r1", instances: rows };
+  const ex = w.ABNMapScene.exploration.bind({
+    opening: { view, scene }, panel: map.get("#map-turns"), gm: () => scene.role === "narrator",
+    preview: () => false, movement: { render: noop }, notify: noop, apply: noop,
+  });
+  w.supabase.rpc = async (name, args) => { calls.push([name, args]); return {}; };
+  ex.render(snapshot, rows);
+  assert(map.get(".explore-footer").hidden);
+  assert.equal(ex.check(follower), null);
+  scene.role = "player";
+  ex.render(snapshot, rows);
+  assert(ex.canMove(hero.token) && ex.canMove(follower.token));
+  assert(!ex.canMove(peer.token));
+  assert(ex.canAct(hero.token.id));
+  ex.render({ ...snapshot, explorePaused: true }, rows);
+  assert(!ex.canMove(hero.token) && !ex.canMove(follower.token) && !ex.canAct(hero.token.id));
+  assert(ex.check(hero).disabled && map.get(".explore-footer").hidden);
+  ex.render(snapshot, rows);
+  hero.explore.used = true;
+  assert(!ex.canAct(hero.token.id) && ex.canMove(hero.token));
+  hero.explore.exhausted = true;
+  assert(!ex.canMove(hero.token) && ex.canMove(follower.token));
+  ex.pick(follower.token.id);
+  map.get(".explore-footer .btn--primary").click();
+  await tick();
+  assert.equal(calls[0][0], "map_explore");
+  assert.equal(calls[0][1].p_op, "finish");
+  assert.equal(calls[0][1].p_token_id, hero.token.id);
+  hero.explore.done = true;
+  ex.render(snapshot, rows);
+  assert(!ex.canAct(follower.token.id) && !ex.canMove(follower.token));
+  assert(map.get(".explore-footer .btn--primary").disabled);
+  scene.role = "narrator";
+  assert(ex.canMove(follower.token));
+  ex.check(hero).click();
+  await tick();
+  assert.equal(calls[1][1].p_op, "reopen");
+  scene.role = "player";
+  ex.render({ combatReady: true }, []);
+  assert(!ex.canMove(hero.token));
+  assert(map.get(".explore-footer").hidden);
+  ex.stop();
+  w.supabase.rpc = originalRpc;
+  console.log("OK: exploración, selección del seguidor, puertas, cierre de grupo y reapertura del narrador");
+}
+{
+  const { status } = w.ABNMapScene.turnMovement;
+  const range = w.ABNSheetMovement.combatRange;
+  const healthy = range(4, -1);
+  assert.equal(status(16, healthy), "free");
+  assert.equal(status(16.01, healthy), "used");
+  assert.equal(status(32, healthy), "used");
+  assert.equal(status(32.01, healthy), "over");
+  assert.equal(status(8, range(4, 2)), "free");
+  assert.equal(status(9, range(4, 2)), "used");
+  assert.equal(status(1, range(4, 3)), "used");
+  assert.equal(status(8, range(4, 3)), "over");
+  assert.equal(details.combatRange.max, 3);
+  assert.equal(status(2, range(4, 5)), "over");
+  assert.equal(status(1, range(4, 6)), "over");
+}
+{
+  // Al volver a seleccionar a Selene se descuentan los tramos confirmados una sola vez.
+  const originalRpc = w.supabase.rpc;
+  w.supabase.rpc = async () => ({ data: { meters: 14, revision: 1, undo: true } });
+  const token = { id: "selene", x: 14, y: 0, size: 1 };
+  let area;
+  const movement = w.ABNMapScene.turnMovement.bind({
+    opening: {
+      scene: {
+        scene: { status: "in_game" },
+        async dropToken(id, x, y, args) {
+          token.x = x;
+          return { meters: 14 + args.p_meters, revision: 2, undo: true };
+        },
+      },
+      view: {
+        store: { getState: () => ({ tokens: { selene: token } }) },
+        followArea(position) { area = position; return noop; },
+        travelLeg: ([origin], end) => ({ origin, before: 0, meters: Math.abs(end.x - origin.x) }),
+      },
+    },
+    panel: map.get("#map-turns"), notify: noop, gm: () => false, preview: () => false,
+  });
+  const profile = { combatRange: w.ABNSheetMovement.combatRange(3, -1) };
+  movement.render({ moveTurnId: "selene-6" }, { token, canRead: true, profile }, { isPC: true });
+  await tick();
+  movement.pick(token.id);
+  assert.equal(area.diameter / 2, 15);
+  assert.equal(area.x, 14);
+  movement.drag(token.id, 29, 0);
+  assert.equal(map.get(".travel-bar").dataset.level, "used");
+  movement.drag(token.id, 30, 0);
+  assert.equal(map.get(".travel-bar").dataset.level, "over");
+  movement.drag(token.id, 26, 0);
+  assert.equal(map.get(".travel-bar").dataset.level, "used");
+  assert.equal(map.get(".travel-count").textContent, "26 / 29 m");
+  assert(movement.drop(token.id, 26, 0));
+  assert.equal(area.diameter / 2, 3);
+  await tick();
+  movement.pick(token.id);
+  assert.equal(area.diameter / 2, 3);
+  assert.equal(area.x, 26);
+  assert.equal(map.get(".travel-count").textContent, "26 / 29 m");
+  movement.stop();
+  w.supabase.rpc = originalRpc;
+}
+{
+  // Un PNJ delegado puede moverse, sin exponer los avisos a quien lo maneja.
+  const token = { id: "guard", x: 0, y: 0 };
+  const moves = [];
+  const movement = w.ABNMapScene.turnMovement.bind({
+    opening: {
+      scene: {
+        scene: {status:"in_game"},
+        dropToken: async (...args) => { moves.push(args); return null; },
+      },
+      view: {
+        store: { getState: () => ({ tokens: { guard: token } }) },
+        travelLeg: path => ({ origin: path[0], before: 0, meters: 40 }),
+      },
+    },
+    panel: map.get("#map-turns"), notify: noop, gm: () => false, preview: () => false,
+  });
+  movement.render({moveTurnId:"test"}, {token, canRead:true, profile:guard}, {isPC:false});
+  movement.pick(token.id);
+  movement.place(50, 50, 10);
+  movement.drag(token.id, 200, 100);
+  assert(map.get(".travel-area").hidden && map.get(".travel-bar").hidden && map.get(".travel-warning").hidden);
+  assert(movement.drop(token.id, 200, 100));
+  await tick();
+  assert.equal(moves[0][3].p_meters, 40);
+  assert.equal(moves[0][3].p_notice, null);
+  movement.stop();
+}
 {
   const spell = w.AEEncounterPowers.getPowerById("power_quietus_silence_sphere");
   const profile = w.ABNMapScene.participants.describe({}, { stats: { Quietus: 1 } });
@@ -557,6 +823,97 @@ load(w, "features/map-scene/token-magic.js");
   magic.stop();
   console.log("OK: Extinción, turnos, vuelo, visibilidad, escala y superposición de esferas");
 }
+load(w, "features/map-scene/player-preview.js");
+{
+  const originalRpc = w.supabase.rpc;
+  const pending = [], masks = [];
+  w.supabase.rpc = (name, args) => new Promise(resolve => pending.push({ name, args, resolve }));
+  const roster = [
+    { id: "a", mapTokenId: "sa", characterSheetId: "selene", name: "Selene", isPC: true },
+    { id: "b", mapTokenId: "br", characterSheetId: "bruno", name: "Bruno", isPC: true },
+    { id: "g", mapTokenId: "gh", followsId: "a" },
+    { id: "h", mapTokenId: "hide", characterSheetId: "hidden", visible: false, isPC: true },
+  ];
+  const tokens = Object.fromEntries(roster.map(r => [r.mapTokenId, {
+    id: r.mapTokenId, characterSheetId: r.characterSheetId, name: r.name, hidden: r.visible === false,
+  }]));
+  const preview = w.ABNMapScene.bindPlayerPreview({
+    scene: { scene: { id: "scene" } }, view: { selectedTokens: ["br"], refreshPermissions: noop,
+      store: { getState: () => ({ tokens }) }, setPreviewMemory: m => masks.push(m) },
+    updateTurns: () => preview.sync(roster),
+  }, noop, noop);
+  const selector = map.get("#map-preview-player");
+  preview.sync(roster);
+  preview.set(true);
+  assert.equal(selector.value, "bruno");
+  assert.equal(selector.options.length, 2);
+  assert(preview.controls(tokens.br) && !preview.controls(tokens.gh));
+  selector.value = "selene";
+  selector.onchange();
+  assert(preview.controls(tokens.sa) && preview.controls(tokens.gh) && !preview.controls(tokens.br));
+  assert.equal(pending[1].args.p_sheet_id, "selene");
+  pending[1].resolve({ data: { sheets: ["selene"], mask: "A" } });
+  pending[0].resolve({ data: { sheets: ["bruno"], mask: "B" } });
+  await tick();
+  assert.equal(masks.at(-1), "A");
+  roster[2].followsId = "b";
+  preview.sync(roster);
+  assert(!preview.controls(tokens.gh));
+  preview.refresh();
+  preview.set(false);
+  pending[2].resolve({ data: { sheets: ["selene"], mask: "late" } });
+  await tick();
+  assert.equal(masks.at(-1), null);
+  assert(map.get("#map-preview").hidden);
+  preview.stop();
+  w.supabase.rpc = originalRpc;
+  console.log("OK: vista del PJ seleccionado, cambio de seguidor, memorias y respuestas tardías");
+}
+load(w, "features/map-scene/pings.js");
+{
+  const host = map.get("#map-scene-canvas");
+  const canvas = host.appendChild(w.document.createElement("canvas"));
+  const sent = [], tracked = new Set();
+  const session = {
+    scene: { role:"narrator", scene:{ status:"in_game" }, sendPing: p => sent.push(p) },
+    canPing: () => true,
+    view: {
+      tool:"measure", pingPosition: (x,y) => x > 0 ? { x:x * 2, y:y * 2 } : null,
+      followArea(p, place) {
+        tracked.add(p);
+        place(p.x,p.y);
+        return () => tracked.delete(p);
+      },
+    },
+  };
+  const markers = w.ABNMapScene.bindPings(session, { pingName: () => "Narrador" }, (tag, className, text="") =>
+    Object.assign(w.document.createElement(tag), { className, textContent:text }));
+  const signal = (x=15) => canvas.dispatchEvent(new w.MouseEvent("dblclick", { bubbles:true, clientX:x, clientY:20 }));
+  signal();
+  session.view.tool="move";
+  signal(-1);
+  session.canPing = () => false;
+  signal();
+  assert.equal(sent.length,0);
+  session.canPing = () => true;
+  signal();
+  signal();
+  assert.equal(sent.length,1);
+  assert.deepEqual({...sent[0]}, { x:30, y:40, hue:44, name:"Narrador" });
+  markers.show(null);
+  markers.show({ ...sent[0], x:Infinity });
+  markers.show({ ...sent[0], hue:"red" });
+  assert.equal(tracked.size,1);
+  markers.show({ ...sent[0], name:"<em>Selene</em>", hue:184 });
+  assert.equal(tracked.size,2);
+  assert(!map.get(".map-ping-name em"));
+  assert.equal(sent.length,1);
+  markers.stop();
+  assert.equal(tracked.size,0);
+  assert(!map.get(".map-ping"));
+  canvas.remove();
+  console.log("OK: ping local, coordenadas, herramientas, recepción, límite y limpieza");
+}
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();
@@ -570,14 +927,44 @@ openLibrary();
 assert(!library.open);
 assert.equal(map.get('#map-scene-grid-opacity [role="slider"]'), null);
 assert.equal(map.get("#map-scene-edit").disabled, true);
+{
+  const buttons = map.get("#map-scene-tools");
+  assert(!map.get("#map-scene-toolbar").classList.contains("hidden"));
+  assert.deepEqual(Array.from(buttons.querySelectorAll("button"), b => b.textContent),
+    ["Mover","Regla","Centrar en mi personaje","Ver mapa completo"]);
+  assert(map.get("#map-scene-end").parentElement.classList.contains("hidden"));
+  assert(!map.get("#map-scene-side button"));
+  const chosen = [], options = [];
+  view.setTool = tool => chosen.push(tool);
+  view.setMeasureTool = option => options.push(option);
+  const key = key => w.document.body.dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles:true }));
+  buttons.querySelector('[data-toolbar-item="measure"] button').click();
+  assert.equal(chosen.at(-1),"measure");
+  assert(!map.get("#map-scene-subbar button"));
+  for (const code of ["k", "b", "p", "d", "w", "f"]) key(code);
+  assert.deepEqual(chosen,["measure"]);
+  assert.deepEqual(options,[]);
+  key("m");
+  key("m");
+  key("Escape");
+  assert.deepEqual(chosen,["measure","move","measure","move"]);
+  console.log("OK: barra de jugador, regla temporal y atajos del narrador bloqueados");
+}
 assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
 assert.equal(map.get("#map-turns-list").children.length, 1);
 assert(map.get("#map-turns-controls").hidden);
+assert(!map.get("#map-turns-select").hidden);
+assert(map.get("#map-turns-explore").disabled && map.get("#map-turns-combat").disabled);
+assert.equal(map.get("#map-turns-combat").getAttribute("aria-pressed"),"true");
 assert(!map.get(".turn-score").matches("input"));
 assert.equal(map.get("#map-turns-list [aria-current]").textContent, "13Selene");
 assert.equal(map.get("#map-turns-round").textContent, "Ronda 2");
-assert.equal(map.get("#map-turns").open, true);
-map.get("#map-turns").open = false;
+const turnsOpen = () => map.get("#map-turns-toggle").getAttribute("aria-expanded") === "true";
+const visibleTurns = () => Array.from(map.get("#map-turns-list").children).filter(li => !li.hidden).map(li => li.dataset.id);
+const foldTurns = () => map.get("#map-turns-toggle").click();
+assert(turnsOpen());
+foldTurns();
+assert.deepEqual(visibleTurns(), ["v"]);
 map.channels.get("map-turns:e").notify({
   new: {
     data: {
@@ -592,7 +979,10 @@ map.channels.get("map-turns:e").notify({
 });
 assert.equal(map.get("#map-turns-list li").textContent, "17Jorge");
 assert.equal(map.get("#map-turns-round").textContent, "Ronda 3");
-assert.equal(map.get("#map-turns").open, false);
+assert(!turnsOpen());
+assert.deepEqual(visibleTurns(), ["v"]);
+foldTurns();
+assert.deepEqual(visibleTurns(), ["j","v"]);
 assert.equal(map.get("#mesa-back").getAttribute("href"), "#chronicle?id=c");
 active = false;
 await map.change();
@@ -632,6 +1022,7 @@ const opening = {
       return () => { selectionChanged = null; };
     },
     centerToken(id) { centered.push(id); return true; },
+    followArea() { return noop; },
     followToken(id, place) {
       const mark = { id, place };
       following.add(mark);
@@ -661,7 +1052,7 @@ assert(!map.get("#map-turns-controls").hidden);
 assert.equal(map.get("#map-turns-list").querySelectorAll("input").length, 2);
 const avatar = (id) => map.get(`#map-turns-list [data-id="${id}"] .turn-avatar`);
 const magic = opening.tokenActions("h");
-assert.equal(magic.map(e => e.label).join(","), "Estados,Poderes");
+assert.equal(magic.map(e => e.label).join(","), "Estados,Poderes,Al ser descubierto");
 assert.equal(magic[0].children().map(e => e.label).join(","), "Volando,Cegado,Escondido,Derribado");
 assert.equal(magic[1].children().map(e => e.label).join(","), "Ofuscación");
 assert.equal(magic[0].children().find(e => e.label === "Escondido").checked, false);
@@ -702,12 +1093,15 @@ selectTokens("h");
 assert.deepEqual(selectedRows(), ["h", "x"]);
 assert.equal(row("v").getAttribute("aria-current"), "step");
 selectTokens("h", "v");
+assert(!map.get(".travel-area").hidden);
+assert(map.get(".travel-bar").hidden);
 assert.deepEqual(selectedRows(), ["h", "v", "x"]);
 assert.equal(row("h").querySelector(".turn-actions button"), showButton);
 assert.deepEqual([...following].map(m => m.id), ["v"]);
 showButton.click();
 assert.deepEqual(changes, [["h", false]]);
 opening.turnsPreview(true);
+assert(map.get(".travel-area").hidden);
 assert.equal(opening.tokenActions("h").length, 0);
 assert(!row("h") && !row("x") && !map.get(".turn-toggle"));
 assert.deepEqual(selectedRows(), []);
@@ -803,6 +1197,54 @@ publishCombat();
 assert.deepEqual(turnOrder(), ["v", "h"]);
 combat.instances[0].mapTokenId="v";
 combat.instances[1].mapTokenId="h";
+combat.instances[0].isPC=true;
+combat.instances[0].characterSheetId="pc";
+{
+  const menuLabels = id => opening.tokenActions(id).map(e=>e.label);
+  const swords = () => opening.tokenActions("h").find(e=>e.icon==="swords");
+  const originalRpc = w.supabase.rpc;
+  let lastAction;
+  w.supabase.rpc = async (rpc,args) => {
+    if (rpc !== "change_map_initiative") return originalRpc(rpc,args);
+    lastAction = args;
+    return { data:combat };
+  };
+  delete combat.instances[1].initiative;
+  combat.instances[1].conditions={flying:true};
+  publishCombat();
+  assert.deepEqual(turnOrder(),["v"]);
+  assert(flyingTokens.includes("h"));
+  assert(!menuLabels("v").includes("Remover"));
+  assert(!menuLabels("h").includes("Seguir en iniciativa"));
+  assert.equal(swords().label,"Agregar");
+  assert.deepEqual(Array.from(swords().children,c=>c.label),["Tirar iniciativa","Al final"]);
+  await swords().children[1].onClick();
+  assert.equal(lastAction.p_action,"include");
+  assert.equal(lastAction.p_value,0);
+  await swords().children[0].onClick();
+  assert(lastAction.p_value>=1);
+  combat.activeInstanceId=null;
+  publishCombat();
+  await swords().onClick();
+  assert.equal(lastAction.p_value,null);
+  combat.instances[1].inInitiative=true;
+  publishCombat();
+  assert.deepEqual(turnOrder(),["v","h"]);
+  assert(menuLabels("h").includes("Seguir en iniciativa"));
+  combat.activeInstanceId="h";
+  combat.instances[1].initiative=3;
+  publishCombat();
+  assert.equal(swords().label,"Remover");
+  await swords().onClick();
+  assert.equal(lastAction.p_action,"exclude");
+  assert.equal(lastAction.p_previous.nextId,"v");
+  assert.equal(lastAction.p_previous.round,2);
+  w.supabase.rpc=originalRpc;
+}
+delete combat.instances[0].isPC;
+delete combat.instances[0].characterSheetId;
+delete combat.instances[1].conditions;
+combat.activeInstanceId="v";
 combat.instances[1].initiative=24;
 combat.instances[1].followsId="v";
 publishCombat();
@@ -827,6 +1269,9 @@ assert.equal(row("h").querySelector(".turn-branch-loose").title,"Seguidor");
 assert.deepEqual(flyingTokens, []);
 assert.equal(map.get("#map-turns-round").textContent, "Ronda 1");
 assert(!map.get("#map-turns-list [aria-current]"));
+if (turnsOpen()) foldTurns();
+assert.deepEqual(visibleTurns(), []);
+assert(map.get("#map-turns-list").hidden);
 assert(map.get(".turn-marker").hidden);
 opening.turnsPreview(false);
 assert.deepEqual(flyingTokens, ["v"]);
@@ -840,6 +1285,7 @@ assert(!map.get(".turn-marker").classList.contains("has-badges"));
 const prevRpc = w.supabase.rpc;
 let advanced;
 w.supabase.rpc = async (rpc, args) => {
+  if (rpc === "map_turn_travel") return prevRpc(rpc, args);
   assert.equal(rpc, "change_map_initiative");
   assert.equal(args.p_action, "advance");
   advanced = args.p_target;
@@ -848,10 +1294,20 @@ w.supabase.rpc = async (rpc, args) => {
 row("v").querySelector(".turn-toggle").click();
 assert.deepEqual(tokenActions("v").map(b => b.getAttribute("aria-label")), ["Ocultar"]);
 const nextTurnButton = map.get("#map-turns-controls #map-turns-next");
-assert.equal(nextTurnButton.textContent, "Siguiente turno");
+assert.equal(nextTurnButton.getAttribute("aria-label"), "Siguiente turno");
 nextTurnButton.click();
 await tick();
 assert.equal(advanced, "h");
+assert(!turnsOpen());
+assert.deepEqual(visibleTurns(), ["h"]);
+assert(!map.get("#map-turns-list").hidden);
+assert(row("h").querySelector(".turn-hidden"));
+row("h").querySelector(".turn-person").click();
+assert.equal(centered.at(-1),"h");
+assert(!turnsOpen());
+foldTurns();
+assert.deepEqual(visibleTurns(), ["v","h"]);
+foldTurns();
 delete combat.instances[1].followsId;
 combat.instances[1].initiative=5;
 assert.deepEqual([...following].map(m => m.id), ["h"]);
@@ -867,6 +1323,7 @@ combat.instances.push({ id:"extra", isExtraAction:true, extraActionSourceInstanc
 combat.activeInstanceId = "extra";
 publishCombat();
 assert.equal(row("extra").getAttribute("aria-current"), "step");
+assert.deepEqual(visibleTurns(), ["extra"]);
 assert(!row("extra").querySelector(".turn-toggle"));
 assert(!nextTurnButton.disabled);
 pointer("v", "pointerenter");
@@ -883,11 +1340,16 @@ combat.dismissedTurn = arms[1];
 combat.activeInstanceId = arms[1].id;
 publishCombat();
 assert(!turnOrder().includes("arm2"));
+assert.deepEqual(visibleTurns(), []);
 assert(map.get("#map-turns-round").textContent.includes("Invocación retirada"));
 const removeArm = opening.tokenActions("arm1").find(item=>item.label==="Retirar invocación");
 assert(removeArm.destructive && removeArm.replacesRemove);
 const requests = [];
-w.supabase.rpc = async (name,args) => { requests.push([name,args]); return { data:combat }; };
+w.supabase.rpc = async (name,args) => {
+  if (name === "map_turn_travel") return prevRpc(name,args);
+  requests.push([name,args]);
+  return { data:combat };
+};
 await removeArm.onClick();
 assert.equal(requests[0][0],"change_map_trait");
 assert.equal(requests[0][1].p_key,"dismiss_summon");
@@ -896,6 +1358,118 @@ nextTurnButton.click();
 await tick();
 assert.equal(requests[1][1].p_target,"arm3");
 w.supabase.rpc = prevRpc;
+{
+  const rpc = [];
+  let state = { exploreId: "cycle", exploreRound: 1, instances: [{ id: "v", name: "Selene", isPC: true,
+    mapTokenId: "v", visible: true, explore: { leader: "v", key: "cycle", round: 1 } }] };
+  const publish = () => map.channels.get("map-turns:e").notify({ new: { data: state } });
+  w.supabase.rpc = async (method,args) => {
+    if (method === "map_explore") return { data:{ free:10, max:20 } };
+    if (method !== "map_discovery") return prevRpc(method,args);
+    rpc.push(args.p_op);
+    if (args.p_op === "ack") {
+      const slot = args.p_kind + ":" + args.p_target;
+      assert.equal(state.discoveries[slot].key, args.p_key);
+      state = { ...state, discoveries: { ...state.discoveries, [slot]: { ...state.discoveries[slot], ack:true } } };
+    } else {
+      state = { ...state, explorePaused: args.p_op === "pause" };
+    }
+    return { data: state };
+  };
+  publish();
+  const pause = map.get("#map-turns-pause");
+  if (turnsOpen()) foldTurns();
+  assert(map.get("#map-turns-list").hidden);
+  assert(!pause.hidden);
+  pause.click();
+  await tick();
+  assert(!turnsOpen());
+  assert(map.get(".explore-alert").hidden);
+  const exploreMode = map.get("#map-turns-explore"), combatMode = map.get("#map-turns-combat");
+  assert.equal(map.get("#map-turns-mode").textContent, "En pausa");
+  assert.equal(map.get("#map-turns").dataset.mode, "explore");
+  assert.equal(exploreMode.getAttribute("aria-pressed"), "true");
+  assert.equal(combatMode.getAttribute("aria-pressed"), "false");
+  exploreMode.click();
+  assert(!turnsOpen());
+  assert.equal(pause.title, "Continuar exploración");
+  pause.click();
+  await tick();
+  assert.deepEqual(rpc, ["pause","resume"]);
+  const pinMenu = opening.discovery.menu("pin","chapel")[0];
+  assert.equal(pinMenu.label,"Al ver este POI");
+  assert.equal(pinMenu.children[2].label,"Avisar y pausar");
+  state = { ...state, explorePaused: true, discoveries: {
+    "npc:h": { kind:"npc", id:"h", mode:"pause", firedBy:"v", key:"k" },
+  }};
+  publish();
+  assert(map.get(".explore-alert-row").textContent.includes("Selene descubrió a"));
+  map.get(".explore-alert-row button").click();
+  assert.equal(centered.at(-1),"h");
+  opening.turnsPreview(true);
+  assert(map.get(".explore-alert").hidden && !map.get(".explore-alert").textContent);
+  assert.equal(map.get("#map-turns-mode").textContent, "En pausa");
+  assert.equal(map.get("#map-turns").dataset.mode, "explore");
+  assert(!map.get("#map-turns-select").hidden);
+  assert(exploreMode.disabled && combatMode.disabled);
+  assert.equal(exploreMode.getAttribute("aria-pressed"), "true");
+  combatMode.click();
+  assert(pause.hidden && !opening.discovery.menu("pin","chapel").length);
+  opening.discovery.checkSight(() => true);
+  assert.equal(rpc.length,2);
+  opening.turnsPreview(false);
+  assert(!exploreMode.disabled && !combatMode.disabled);
+  const decisions = () => [...map.get(".explore-alert-actions").querySelectorAll("button")];
+  assert.deepEqual(decisions().map(b => b.textContent), ["Dejar en pausa","Pasar a combate","Continuar"]);
+  decisions()[0].click();
+  await tick();
+  publish();
+  assert.deepEqual(rpc, ["pause","resume","ack"]);
+  assert(state.explorePaused && map.get(".explore-alert").hidden);
+  assert.equal(pause.title, "Continuar exploración");
+  assert(!map.get("#map-turns-select").hidden);
+  pause.click();
+  await tick();
+  assert(!state.explorePaused && map.get(".explore-alert").hidden);
+  assert(map.get("#map-turns-mode").hidden);
+  assert.equal(exploreMode.getAttribute("aria-pressed"), "true");
+  state = { ...state, discoveries: {
+    "npc:h": { kind:"npc", id:"h", mode:"notify", firedBy:"v", key:"next" },
+  }};
+  publish();
+  decisions()[0].click();
+  await tick();
+  assert.deepEqual(rpc.slice(-2), ["pause","ack"]);
+  assert(state.explorePaused && map.get(".explore-alert").hidden);
+  const actions = [];
+  w.supabase.rpc = async (name, args) => {
+    if (name === "map_explore") return { data:{ free:10, max:20 } };
+    assert.equal(name, "change_map_initiative");
+    actions.push(args.p_action);
+    return { data:args.p_action === "prepare" ? { combatReady:true, instances:[] } : snapshotForReset };
+  };
+  const snapshotForReset = { ...state, explorePaused:false };
+  const confirm = w.confirm;
+  w.confirm = () => false;
+  combatMode.click();
+  assert(combatMode.disabled && exploreMode.disabled);
+  await tick();
+  assert.equal(combatMode.getAttribute("aria-pressed"), "true");
+  assert.equal(map.get("#map-turns").dataset.mode, "combat");
+  assert(!turnsOpen());
+  combatMode.click();
+  exploreMode.click();
+  await tick();
+  assert.deepEqual(actions, ["prepare"]);
+  w.confirm = () => true;
+  exploreMode.click();
+  await tick();
+  assert.deepEqual(actions, ["prepare","reset"]);
+  assert.equal(map.get("#map-turns").dataset.mode, "explore");
+  assert.equal(exploreMode.getAttribute("aria-pressed"), "true");
+  w.confirm = confirm;
+  w.supabase.rpc = prevRpc;
+}
 stop();
 assert.equal(following.size, 0);
 assert.equal(selectionChanged, null);
@@ -928,6 +1502,12 @@ w.ABNMapEngine.openScene = async () => ({
 });
 w.location.hash = "#map-scene?id=s";
 await w.ABNMapScene.init();
+assert(!map.get("#map-scene-end").parentElement.classList.contains("hidden"));
+assert(map.get('#map-scene-tools [data-toolbar-item="lighting"]'));
+const poiTool = map.get('#map-scene-tools [data-toolbar-item="pin"]');
+assert.equal(poiTool.querySelectorAll("button").length, 1);
+assert.equal(poiTool.querySelector("button").textContent, "POI");
+assert(map.get("#map-scene-side button"));
 const opacity = map.get('#map-scene-grid-opacity [role="slider"]');
 assert.equal(opacity.getAttribute("aria-valuetext"), "67%");
 for (const [key, percent] of [["Home", 0], ["ArrowRight", 33], ["ArrowRight", 67], ["End", 100]]) {
@@ -1070,26 +1650,6 @@ assert(!changed);
 crop.clear();
 assert(picture.parentElement.hidden);
 console.log("OK: secciones del narrador, ajuste de transparencia, edición y restablecimiento del recorte");
-
-// Un PJ solo renueva el gasto cada ronda, también si repite el turno al cambiar de ronda.
-const tracker = world('<input id="turn-tracker-state">');
-let hooks;
-tracker.w.ABNSheetHealthBlood = { setConsumeHooks: (h) => { hooks = h; } };
-load(tracker.w, "features/character-sheets/modules/encounter-blood-tracker.js");
-tracker.w.ABNEncounterBloodTracker.init();
-const stateFor = (round,isMyTurn) => tracker.w.dispatchEvent(new tracker.w.MessageEvent("message", {data:{
-  type:"abn-encounter-state", encounterId:"e", connected:true, round,isMyTurn,
-}}));
-stateFor(1,false);
-stateFor(1,true);
-hooks.afterConsume(1);
-stateFor(1,false);
-stateFor(1,true);
-assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),1);
-stateFor(2,true);
-assert.equal(tracker.w.ABNEncounterBloodTracker.getSpentThisRound(),0);
-tracker.w.close();
-console.log("OK: ficha, iniciativa cero, poderes, Celeridad y gasto de sangre por ronda");
 
 // Un autoguardado con salud anterior no puede borrar el daño de la mesa.
 {

@@ -38,7 +38,7 @@ The bridge enables **bidirectional communication** between the active character 
 │                                                  │
 │  encounter-blood-tracker.js                      │
 │    ├─ listens for abn-encounter-state messages   │
-│    ├─ tracks bloodSpentThisRound per round       │
+│    ├─ tracks bloodSpent per regular turn         │
 │    ├─ hooks into health-blood beforeConsume/after │
 │    └─ shows indicator in .blood-card             │
 │                                                  │
@@ -86,6 +86,7 @@ The bridge enables **bidirectional communication** between the active character 
   sheetId: string | null,
   round: number,
   isMyTurn: boolean,
+  normalTurnId: string | null,
   activeInstanceId: string | null,
 }
 ```
@@ -125,10 +126,10 @@ Lightweight RPC returning `{ id, name, status, round, activeInstanceId, instance
 ## Blood-Per-Turn Enforcement
 
 The blood tracker hooks into `health-blood.js` via `setConsumeHooks()`:
-- **`beforeConsume(points)`** — returns `false` to block if `bloodSpentThisRound + points > limit`
-- **`afterConsume(points)`** — increments `bloodSpentThisRound`
+- **`beforeConsume(points)`** — returns `false` to block if `bloodSpent + points > limit`
+- **`afterConsume(points)`** — increments `bloodSpent`
 - **Celerity bypass** — `disciplines.js` sets `setCeleridadBypass(true)` before spending blood for Celerity, then `false` after. Both hooks skip tracking during bypass.
-- **Reset** — `bloodSpentThisRound` resets to 0 when the round changes or encounter disconnects.
+- **Reset** — Each PC receives a new `normalTurnId` on their regular turn. A round change, a follower's turn or a Celerity action leaves it intact. The sheet restores the saved spend for the same encounter and turn, even across reloads. `isMyTurn` includes extra actions and controls the turn indicator.
 
 Blood-per-turn limits by generation: Gen 10+ = 1, 9 = 2, 8 = 3, 7 = 4, 6 = 6, 5 = 8, 4 = 10, ≤3 = 99.
 

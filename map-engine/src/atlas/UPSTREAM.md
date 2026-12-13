@@ -36,6 +36,8 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `pixi/lighting/wallEdits.ts`
 - `pixi/lighting/wallJoints.ts`
 - `pixi/measure/AuraPlaces.ts`
+- `pixi/measure/LiveMeasuring.ts`
+- `pixi/measurePartsVisibility.ts`
 - `pixi/pinBadgeMarks.ts`
 - `pixi/pinFace.ts`
 - `pixi/vision/DoorPlacement.ts`
@@ -43,8 +45,11 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `styles/_main-rules.scss`
 - `styles/_tokens.scss`
 - `types.ts`
+- `types/pinIconPaths.ts`
+- `types/pinIcons.ts`
 - `types/wallTypes.ts`
 - `types/widgetIcons.ts`
+- `vision/measureOrigin.ts`
 
 ## Reemplazos
 

@@ -133,6 +133,21 @@ end;
 $$;
 revoke all on function map_combat.turn_leader(jsonb,text,text) from public, anon, authenticated;
 
+-- El mapa conserva a todos. La participación la decide la raíz de cada grupo.
+-- En mesas anteriores conservar las tiradas (incluido 0) y los grupos ya armados.
+create or replace function map_combat.in_initiative(roster jsonb, participant text)
+returns boolean language plpgsql immutable set search_path = '' as $$
+declare
+  leader jsonb := map_combat.turn_leader(roster,participant);
+begin
+  return leader->>'isPC' is not distinct from 'true' or leader->>'mapTokenId' is null
+    or coalesce((leader->>'inInitiative')::boolean, leader->>'initiative' is not null or exists (
+      select from jsonb_array_elements(roster) i where i->>'followsId'=leader->>'id'
+        and i->>'isSummon' is distinct from 'true'));
+end;
+$$;
+revoke all on function map_combat.in_initiative(jsonb,text) from public,anon,authenticated;
+
 create or replace function map_combat.set_map_follower(p_encounter_id uuid, p_target text, p_leader text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -148,7 +163,7 @@ begin
   select i,ord-1 into follower,idx from jsonb_array_elements(d->'instances') with ordinality a(i,ord)
     where i->>'id'=p_target and i->>'mapTokenId' is not null
       and i->>'isExtraAction' is distinct from 'true' and i->>'isSummon' is distinct from 'true';
-  if follower is null then raise invalid_parameter_value; end if;
+  if follower is null or not map_combat.in_initiative(d->'instances',p_target) then raise invalid_parameter_value; end if;
   if p_leader is null then
     follower := follower - 'followsId';
   else
@@ -157,10 +172,13 @@ begin
           and i->>'isExtraAction' is distinct from 'true' and i->>'isSummon' is distinct from 'true')
       then raise invalid_parameter_value; end if;
     perform map_combat.turn_leader(d->'instances',p_leader,p_target);
+    if not map_combat.in_initiative(d->'instances',p_leader) then raise invalid_parameter_value; end if;
     follower := jsonb_set(follower,'{followsId}',to_jsonb(p_leader));
   end if;
+  -- Si recupera su iniciativa propia, sigue participando.
+  follower := follower || '{"inInitiative":true}'::jsonb;
   d := jsonb_set(d,array['instances',idx::text],follower);
-  update public.encounters set data=d where id=p_encounter_id;
+  update public.encounters set data=d where id=p_encounter_id returning data into d;
   return d;
 end;
 $$;
@@ -216,6 +234,10 @@ begin
     select e.data into encounter_data from public.map_scenes s
       join public.encounters e on e.id=s.encounter_id
       where s.id=t.scene_id and e.status='in_game' for share of e;
+    -- Un PJ o seguidor que explora guarda posición y metros en la misma operación.
+    if encounter_data ? 'exploreId' or
+       (encounter_data->>'combatReady'='true' and encounter_data->>'activeInstanceId' is null)
+    then raise insufficient_privilege; end if;
     if encounter_data->>'activeInstanceId' is not null and not exists (
       select from jsonb_array_elements(encounter_data->'instances') a
         join jsonb_array_elements(encounter_data->'instances') i
@@ -248,6 +270,8 @@ declare
   roster jsonb;
   target jsonb;
   turn_round integer;
+  leaving text[];
+  next_id text;
 begin
   select e.data, s.id, e.status='in_game' into d, scene, playing
     from public.encounters e join public.map_scenes s on s.encounter_id=e.id
@@ -269,34 +293,112 @@ begin
   elsif not gm then raise insufficient_privilege;
   end if;
 
+  if p_action in ('include','exclude') then
+    if p_action='exclude' then
+      -- El cliente calcula el sucesor con las mismas reglas de salud y Celeridad
+      -- que la flecha. Validar la foto y cambiar ambos en una sola escritura.
+      next_id := p_previous->>'nextId';
+      p_value := (p_previous->>'round')::int;
+      p_previous := p_previous->'snapshot';
+    end if;
+    if d is distinct from p_previous then raise serialization_failure; end if;
+    select i into target from jsonb_array_elements(roster) i where i->>'id'=p_target
+      and i->>'mapTokenId' is not null and i->>'isPC'='false'
+      and i->>'isExtraAction' is distinct from 'true' and i->>'isSummon' is distinct from 'true';
+    if target is null or map_combat.in_initiative(roster,p_target)=(p_action='include')
+      then raise invalid_parameter_value; end if;
+
+    if p_action='include' then
+      if p_value not between 0 and 999 or (d->>'activeInstanceId' is not null and p_value is null)
+        then raise invalid_parameter_value; end if;
+      -- Al final usa 0 y queda detrás de los empates. Sigue siendo editable.
+      select jsonb_agg(case when i->>'id'=p_target then
+        (i-'followsId') || jsonb_build_object('inInitiative',true,'initiative',p_value)
+        else i end order by (i->>'id'=p_target and coalesce(p_value=0,false)),pos) into roster
+        from jsonb_array_elements(roster) with ordinality a(i,pos);
+    else
+      -- Retirar la rama, conservando los enlaces internos. Un PJ que seguía
+      -- a ese PNJ recupera su puesto propio junto con sus seguidores.
+      with recursive branch(id) as (
+        select p_target union
+        select i->>'id' from branch b join jsonb_array_elements(roster) i on i->>'followsId'=b.id
+          where i->>'isPC' is distinct from 'true'
+      ) select array_agg(id) into leaving from branch;
+      select jsonb_agg(case
+        when i->>'id'=p_target then (i-'initiative'-'followsId') || '{"inInitiative":false}'::jsonb
+        when i->>'isPC'='true' and i->>'followsId'=any(leaving) then
+          (i-'followsId') || jsonb_build_object('initiative',coalesce((i->>'initiative')::int,
+            (map_combat.turn_leader(roster,p_target)->>'initiative')::int))
+        else i end order by pos) into roster
+        from jsonb_array_elements(roster) with ordinality a(i,pos)
+        where coalesce(i->>'extraActionSourceInstanceId','')<>all(leaving);
+      if exists (select from jsonb_array_elements(d->'instances') i where i->>'id'=d->>'activeInstanceId'
+          and coalesce(i->>'extraActionSourceInstanceId',i->>'id')=any(leaving))
+        or d->'dismissedTurn'->>'followsId'=any(leaving) then
+        if next_id is null then
+          d := (d-'dismissedTurn'-'moveTurnId') || '{"activeInstanceId":null,"combatReady":true}'::jsonb;
+        else
+          p_action := 'advance';
+          p_target := next_id;
+        end if;
+      end if;
+    end if;
+  end if;
+
   if p_action in ('sheet','score') then
     if p_value not between 0 and 999 or not exists (
       select from jsonb_array_elements(roster) i where i->>'id'=p_target and i->>'isExtraAction' is distinct from 'true'
-        and i->>'followsId' is null
+        and i->>'followsId' is null and map_combat.in_initiative(roster,p_target)
     ) then raise invalid_parameter_value; end if;
-    select jsonb_agg(case when i->>'id'=p_target then i || jsonb_build_object('initiative',p_value) else i end order by pos)
+    select jsonb_agg(case when i->>'id'=p_target then
+      i || jsonb_build_object('initiative',p_value,'inInitiative',true) else i end order by pos)
       into roster from jsonb_array_elements(roster) with ordinality a(i,pos);
+  elsif p_action='prepare' then
+    if playing is not true or d is distinct from p_previous or d->>'activeInstanceId' is not null then
+      raise serialization_failure;
+    end if;
+    select coalesce(jsonb_agg(i order by pos),'[]') into roster
+      from jsonb_array_elements(roster) with ordinality a(i,pos) where i->>'isExtraAction' is distinct from 'true';
+    d := d || jsonb_build_object('combatReady',true,'round',1);
   elsif p_action in ('advance','reset') then
     if d is distinct from p_previous then raise serialization_failure; end if;
     if p_action='reset' then
-      select coalesce(jsonb_agg(i - 'initiative' order by pos),'[]'::jsonb) into roster
+      select coalesce(jsonb_agg(case when i->>'initiative' is not null and i->>'isPC'='false'
+        then (i-'initiative') || '{"inInitiative":true}'::jsonb else i-'initiative' end order by pos),'[]'::jsonb) into roster
         from jsonb_array_elements(roster) with ordinality a(i,pos) where i->>'isExtraAction' is distinct from 'true';
       p_target := null;
       turn_round := 1;
     else
       if playing is not true or p_value is null or p_value not in (turn_round,turn_round+1)
         or not exists (select from jsonb_array_elements(roster) i where i->>'id'=p_target
+            and map_combat.in_initiative(roster,coalesce(i->>'extraActionSourceInstanceId',p_target))
             and map_combat.turn_leader(roster,p_target)->>'initiative' is not null
             and coalesce((i->>'extraActionRound')::integer,p_value)>=p_value) then raise invalid_parameter_value; end if;
+      -- La ficha conserva el gasto incluso entre rondas. La marca perdura si
+      -- estaba cerrada y solo cambia al comenzar un turno normal de ese PJ.
+      select jsonb_agg(case
+        when i->>'id'=p_target and i->>'isPC'='true'
+          and i->>'isExtraAction' is distinct from 'true' and i->>'extraActionSourceInstanceId' is null
+          and (p_value<>turn_round or d->>'activeInstanceId' is distinct from p_target)
+        then i || jsonb_build_object('normalTurnId',gen_random_uuid())
+        else i end order by pos) into roster
+        from jsonb_array_elements(roster) with ordinality a(i,pos)
+        where i->>'isExtraAction' is distinct from 'true' or (i->>'extraActionRound')::integer>=p_value;
       turn_round := p_value;
-      select jsonb_agg(i order by pos) into roster from jsonb_array_elements(roster) with ordinality a(i,pos)
-        where i->>'isExtraAction' is distinct from 'true' or (i->>'extraActionRound')::integer>=turn_round;
+    end if;
+    -- También las acciones extra tienen su propio recorrido, independiente del cupo de sangre.
+    if p_target is null then
+      d := d - 'moveTurnId' - 'combatReady';
+    elsif d->>'activeInstanceId' is distinct from p_target or coalesce((d->>'round')::int,1)<>turn_round then
+      d := d || jsonb_build_object('moveTurnId',gen_random_uuid());
     end if;
     d := (d - 'dismissedTurn') || jsonb_build_object('activeInstanceId',p_target,'round',turn_round);
-  else raise invalid_parameter_value;
+  elsif p_action is null or p_action not in ('include','exclude') then raise invalid_parameter_value;
   end if;
   d := d || jsonb_build_object('instances',roster);
-  update public.encounters set data=d where id=p_encounter_id and data is distinct from d;
+  if exists (select from public.encounters where id=p_encounter_id and data is distinct from d) then
+    update public.encounters set data=d where id=p_encounter_id returning data into d;
+  end if;
   return d;
 end;
 $$;

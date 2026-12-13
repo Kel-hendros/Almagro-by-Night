@@ -9,9 +9,9 @@ import type { ViewAtlasState, ViewAtlasStore } from '../atlas/storeFactory';
 import { isPinLabelKind, nextPinLabel } from '../atlas/tools/pinLabels';
 import { MAX_PIN_NAME } from '../atlas/tools/pinNames';
 import { shownToPlayers } from '../atlas/tools/pinSharing';
-import { DEFAULT_PIN_ICON, PIN_ICON_GROUPS, PIN_ICON_PATHS, PIN_PALETTE, resolvePinIcon } from '../atlas/types/pinIcons';
+import { DEFAULT_PIN_ICON, PIN_ICON_GROUPS, PIN_ICON_PATHS, PIN_PALETTE, getPinIconDefinition, resolvePinIcon, type PinIconDefinition } from '../atlas/types/pinIcons';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
-import type { AtlasStore } from './atlasStore';
+import type { AtlasStore, MapMenuEntry } from './atlasStore';
 import type { MapPin, SceneStore } from './sceneStore';
 
 /** Un ícono que una chincheta puede llevar: uno de los de Atlas, o una secuencia (1, 2, 3… o A, B, C…). */
@@ -35,6 +35,7 @@ export interface PinNoteValues {
   showName: boolean;
   /** Los jugadores la ven en el mapa y pueden leer su nota. */
   shown: boolean;
+  revealMeters: number | null;
 }
 
 /** La pantalla de una chincheta: su nota para leer, o la chincheta para editarla. La dibuja quien usa el motor. */
@@ -66,6 +67,7 @@ export interface PinsDeps {
   bounds(): { width: number; height: number } | null;
   playerView(): boolean;
   canEdit(): boolean;
+  pinActions?(id: string): MapMenuEntry[];
   /** Lo que la niebla tapa: un jugador no ve la chincheta que está debajo. */
   fogCoverage(): FogCoverage | null;
   /** La pantalla de una chincheta a mostrar, o que ya no hay. */
@@ -78,16 +80,29 @@ type Listener = (state: ViewAtlasState, previous: ViewAtlasState) => void;
 /** Cuánto puede moverse el puntero, en píxeles de pantalla, para que un clic de jugador sobre una chincheta siga siendo un clic. */
 const CLICK_SLACK = 5;
 
+function iconChoice(icon: PinIconDefinition): PinIconChoice {
+  return { id: icon.id, name: icon.name, color: icon.tone.dark, path: PIN_ICON_PATHS[icon.id], sample: null };
+}
+
 const ICON_GROUPS: PinNote['iconGroups'] = [
   ...PIN_ICON_GROUPS.map((group) => ({
     name: group.name,
-    icons: group.places.map((icon) => ({ id: icon.id as string, name: icon.name, color: icon.tone.dark, path: PIN_ICON_PATHS[icon.id], sample: null })),
+    icons: group.places.map(iconChoice),
   })),
   {
-    name: 'Secuencia',
+    name: 'Secuencias',
     icons: PIN_PALETTE.flatMap((slot) => (slot.kind === 'label' ? [{ id: slot.id as string, name: slot.name, color: null, path: null, sample: slot.sample }] : [])),
   },
 ];
+
+const offered = new Set(ICON_GROUPS.flatMap((group) => group.icons.map(({ id }) => id)));
+
+// Un POI antiguo conserva su ícono en la nota y permite volver a elegirlo al editar.
+function groupsFor(icon: string): PinNote['iconGroups'] {
+  const id = resolvePinIcon(icon);
+  if (offered.has(id) || isPinLabelKind(id)) return ICON_GROUPS;
+  return [{ name: 'Ícono actual', icons: [iconChoice(getPinIconDefinition(id))] }, ...ICON_GROUPS];
+}
 
 /**
  * Las chinchetas del mapa. Las dibuja, las arrastra y les abre el menú la pieza de Atlas
@@ -95,7 +110,7 @@ const ICON_GROUPS: PinNote['iconGroups'] = [
  * `MapPointer` y `NotePinTool`:
  *
  * - Lee nuestra escena como el estado de Atlas, con quién mira dicho de verdad (`isGMView`): al
- *   narrador le muestra todas; a un jugador, solo las reveladas que la niebla no tapa.
+ *   narrador le muestra todas; a un jugador, solo las reveladas a la vista y dentro del alcance.
  * - El clic sobre una chincheta lo toma antes que las demás herramientas.
  * - En Atlas la nota de una chincheta es un archivo de Obsidian y la abre `NotePinTool`. Acá la
  *   nota es de la chincheta: se pone, se lee y se edita en una pantalla que dibuja quien usa el motor.
@@ -106,6 +121,7 @@ export class Pins {
   private readonly listeners = new Set<Listener>();
   private readonly view: ViewAtlasStore;
   private shown: { from: ViewAtlasState; gm: boolean; state: ViewAtlasState } | null = null;
+  private inSight: Record<string, MapPin> = {};
   private readonly unsubscribe: Array<() => void> = [];
   /** El ícono de la próxima chincheta: el de la última que se puso. */
   private nextIcon: string = DEFAULT_PIN_ICON;
@@ -124,7 +140,7 @@ export class Pins {
     this.view = this.viewStore();
     this.renderer = new PinRenderer(viewport, this.events, this.view, false);
     this.renderer.setMapSize(deps.bounds);
-    // Lo que ve un jugador de la iluminación no se cuenta todavía: solo la niebla.
+    // El conjunto en alcance ya viene filtrado en wrap. Atlas comprueba la niebla al dibujar.
     this.renderer.setPlayerSight((points) => {
       const fog = deps.fogCoverage();
       return fog ? points.map((point) => !fog.covers(point)) : null;
@@ -153,12 +169,36 @@ export class Pins {
 
   /** Cambió quién mira o qué puede hacer: las chinchetas del narrador se muestran o se esconden. */
   refresh(): void {
-    const before = this.view.getState();
+    const before = this.shown?.state ?? this.view.getState();
+    if (this.gm() !== before.isGMView) this.inSight = {};
     this.shown = null;
     const now = this.view.getState();
     if (now.isGMView !== before.isGMView) this.tell(now, before);
     this.toolChanged();
     this.deps.requestRender();
+  }
+
+  /** Solo la posición confirmada puede mostrar el ícono, su nombre o su nota. */
+  updateSight(sees: (pin: MapPin) => boolean): void {
+    const next: Record<string, MapPin> = {};
+    let changed = false;
+    for (const pin of Object.values(this.deps.scene.getState().pins)) {
+      if (!shownToPlayers(pin) || !sees(pin)) continue;
+      next[pin.id] = pin;
+      if (this.inSight[pin.id] !== pin) changed = true;
+    }
+    if (changed || Object.keys(next).length !== Object.keys(this.inSight).length) {
+      const before = this.view.getState();
+      this.inSight = next;
+      this.shown = null;
+      this.tell(this.view.getState(), before);
+    }
+    if (typeof this.open === 'string' && !this.isVisible(this.open)) this.close();
+  }
+
+  isVisible(id: string): boolean {
+    const pin = this.inSight[id];
+    return !!pin && this.deps.scene.getState().pins[id] === pin && this.deps.fogCoverage()?.covers(pin) === false;
   }
 
   /** El mapa cambió de imagen o de tamaño: las chinchetas se miden de nuevo. */
@@ -200,7 +240,8 @@ export class Pins {
   }
 
   private wrap(state: ViewAtlasState, gm: boolean): ViewAtlasState {
-    return state.isGMView === gm ? state : { ...state, isGMView: gm };
+    if (!gm) return { ...state, isGMView: false, objects: { ...state.objects, pins: this.inSight } };
+    return state.isGMView ? state : { ...state, isGMView: true };
   }
 
   private tell(state: ViewAtlasState, previous: ViewAtlasState): void {
@@ -236,19 +277,20 @@ export class Pins {
       if (options?.fireImmediately) listener(slice, slice);
       return () => this.listeners.delete(onChange);
     };
-    return { ...atlas.store, getState, subscribe, temporal: atlas.store.temporal } as unknown as ViewAtlasStore;
+    return { ...atlas.store, getState, subscribe, pinActions: this.deps.pinActions, temporal: atlas.store.temporal } as unknown as ViewAtlasStore;
   }
 
   /** La chincheta revelada que un jugador tiene bajo el puntero, o ninguna. */
   private playerPinAt(x: number, y: number): string | null {
+    if (this.deps.atlas.store.getState().activeTool !== 'move') return null;
     const zoom = this.deps.viewport.scale.x > 0 ? this.deps.viewport.scale.x : 1;
     const reach = Math.max(pinScreenDiameter(zoom, this.deps.bounds()), PIN_SCREEN.min) / 2 / zoom;
     const fog = this.deps.fogCoverage();
     if (!fog) return null;
     let found: string | null = null;
     let nearest = reach * reach;
-    for (const pin of Object.values(this.deps.scene.getState().pins)) {
-      if (!shownToPlayers(pin) || fog.covers(pin)) continue;
+    for (const pin of Object.values(this.inSight)) {
+      if (fog.covers(pin)) continue;
       const distance = (pin.x - x) ** 2 + (pin.y - y) ** 2;
       if (distance <= nearest) {
         nearest = distance;
@@ -318,19 +360,21 @@ export class Pins {
       body: pin?.body ?? '',
       showName: pin?.showName === true,
       shown: pin?.readable === true,
+      revealMeters: pin ? pin.revealMeters ?? null : 10,
     };
   }
 
   private note(mode: PinNote['mode'], id: string | null, at?: { x: number; y: number }): PinNote {
     const pin = id === null ? undefined : this.deps.scene.getState().pins[id];
+    const values = this.values(pin);
     return {
-      ...this.values(pin),
+      ...values,
       mode,
       id,
       canEdit: this.gm(),
       isNew: id === null,
       maxName: MAX_PIN_NAME,
-      iconGroups: ICON_GROUPS,
+      iconGroups: groupsFor(values.icon),
       edit: () => {
         if (id !== null && this.gm()) this.edit(id);
       },
@@ -348,7 +392,7 @@ export class Pins {
   }
 
   private read(id: string): void {
-    if (!this.deps.scene.getState().pins[id]) return;
+    if (!this.deps.scene.getState().pins[id] || (!this.gm() && !this.isVisible(id))) return;
     this.open = id;
     this.deps.show(this.note('read', id));
   }
@@ -367,7 +411,7 @@ export class Pins {
     const icon = resolvePinIcon(values.icon);
     // Una chincheta de secuencia lleva el número o la letra que sigue; la que ya tenía uno de esa secuencia lo conserva.
     const label = !isPinLabelKind(icon) ? undefined : before?.icon === icon && before.label ? before.label : nextPinLabel(scene.pins, icon);
-    const { name: _name, label: _label, showName: _showName, readable: _readable, body: _body, ...kept } = before ?? { id: crypto.randomUUID(), kind: 'pin' as const, x: at!.x, y: at!.y, notePath: '' };
+    const { name: _name, label: _label, showName: _showName, readable: _readable, revealMeters: _meters, body: _body, ...kept } = before ?? { id: crypto.randomUUID(), kind: 'pin' as const, x: at!.x, y: at!.y, notePath: '' };
     scene.putPin({
       ...kept,
       icon,
@@ -375,9 +419,11 @@ export class Pins {
       ...(label && { label }),
       ...(values.showName && { showName: true as const }),
       ...(values.shown && { readable: true as const }),
+      ...(values.revealMeters && values.revealMeters > 0 && Number.isFinite(values.revealMeters)
+        ? { revealMeters: values.revealMeters } : {}),
       ...(values.body.trim() && { body: values.body }),
     });
-    this.nextIcon = icon;
+    if (offered.has(icon)) this.nextIcon = icon;
     this.toolChanged();
   }
 }

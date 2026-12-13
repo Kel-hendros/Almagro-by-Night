@@ -13,7 +13,7 @@ import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
 import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
 import { createSceneStore, squareGrid, type MapToken, type SceneStore, type TokenChanges, type TokenCopy } from './sceneStore';
-import { isDecor } from './decor';
+import { blockingWalls, isDecor } from './decor';
 import { TokenClipboard } from './TokenClipboard';
 import { TokenDialogHost, type TokenDialog } from './TokenDialog';
 import { BADGE_SHARE } from '../atlas/pixi/lighting/DoorIcons';
@@ -24,6 +24,8 @@ import { LightPanelHost, type LightPanel } from './LightPanel';
 import { LightZonePanelHost } from './LightZonePanel';
 import { MeasurePanelHost } from './MeasurePanel';
 import { LightingSettingsHost, type LightingSettings } from './LightingSettings';
+import { dropPosition, explorationLeg, movementLimits, travelLeg } from './tokenMovement';
+import type { Point } from '../atlas/online/movement/wallCollision';
 import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
@@ -65,7 +67,12 @@ export interface MapViewOptions {
   /** El campo visual, los pedidos de puerta y el menú no cambian con el turno. */
   controlsToken?(token: MapToken): boolean;
   onDoorRequest?(doorId: string, tokenId: string): void;
+  limitDrag?(id: string, point: Point): { at: Point; drop: Point } | undefined;
+  canAskDoor?(token: MapToken): boolean;
   onTokenDrag?(id: string, x: number, y: number): void;
+  onPlayerPick?(id: string | undefined): void;
+  onTokenDragCancel?(id: string): void;
+  turnRuler?(id: string): { label: string; color: string } | null;
   onTokenDrop?(id: string, x: number, y: number): void;
   /** El puntero láser de quien mira, para contárselo a los demás (`showRemoteLaser` en sus pantallas). */
   onLaser?(state: LaserState): void;
@@ -79,6 +86,8 @@ export interface MapViewOptions {
   onNotice?(message: string): void;
   /** Acciones de partida para un participante individual, sin permisos de edición de escena. */
   tokenActions?(id: string): MapMenuEntry[];
+  pinActions?(id: string): MapMenuEntry[];
+  onSight?(visible: (point: { x: number; y: number }) => boolean): void;
   /**
    * Un menú de las herramientas de Atlas (el de la niebla, con clic derecho) para mostrar en un punto
    * de la pantalla. Hay que llamar a `closed` cuando se cierra, se haya elegido algo o no. Devuelve si se abrió.
@@ -88,6 +97,7 @@ export interface MapViewOptions {
   onLightPanel?(panel: LightPanel | null): void;
   /** La pantalla "Ajustes de iluminación" a mostrar, o que ya no hay. */
   onLightingSettings?(settings: LightingSettings | null): void;
+  onForgetExplored?(): void;
   /** La pantalla de una chincheta (su nota para leer, o la chincheta para editarla), o que ya no hay. */
   onPinNote?(note: PinNote | null): void;
   /** Hay que sacar estos tokens de la escena (se borraron los elegidos): lo hace quien la guarda. */
@@ -213,6 +223,7 @@ export class MapView {
     /** El marco de lo elegido se dibuja de nuevo: lo arma la vista, que todavía no existe. */
     const shown = { changed: (): void => undefined };
     /** La regla del arrastre se dibuja debajo de los tokens, cuya capa todavía no existe. */
+    let draggingId: string | null = null;
     const ruler: { current: DragRuler | null } = { current: null };
     const tokens = new TokenLayer({
       viewport,
@@ -225,12 +236,14 @@ export class MapView {
       canMove: (token) => isDecor(token)
         ? (options.canEdit?.() ?? true) && !options.playerView?.() && !token.resource.locked
         : (options.canMove?.(token) ?? true),
+      limitDrag: (id, point) => options.limitDrag?.(id, point),
       onDrag: (id, x, y) => {
         lighting.hold(id, { x, y });
         measuring.current?.hold(id, { x, y });
         options.onTokenDrag?.(id, x, y);
       },
       onCancelDrag: (id) => {
+        options.onTokenDragCancel?.(id);
         lighting.hold(id, null);
         measuring.current?.hold(id, null);
       },
@@ -244,14 +257,15 @@ export class MapView {
         ids: () => ((options.canEdit?.() ?? true) ? atlas.store.getState().selectedIds : []),
         set: (ids) => {
           if (options.canEdit?.() ?? true) atlas.store.getState().setSelection(ids);
+          else options.onPlayerPick?.(ids[0]);
         },
         more: (event) => picksMore(atlas.store.getState(), event),
       },
       onShownChange: () => shown.changed(),
       ruler: {
-        begin: (tokenId, origin) => ruler.current?.begin(tokenId, origin),
+        begin: (tokenId, origin) => { draggingId = tokenId; ruler.current?.begin(tokenId, origin); },
         update: (position) => ruler.current?.update(position),
-        end: () => ruler.current?.end(),
+        end: () => { draggingId = null; ruler.current?.end(); },
       },
       measurement: () => resolveMeasurementSettings(undefined, atlasGrid(store.getState().grid)),
       // Girar es editar la escena: lo guarda quien la edita.
@@ -277,6 +291,11 @@ export class MapView {
       seesFor: (token) => !playerView() || controlsToken(token),
       playerView,
       onExploredTexture: (texture) => tools.memory.setTexture(texture),
+      onSight: (visible, seesPin) => {
+        const fog = tools.fog.getCommittedCoverage();
+        pins.updateSight(seesPin);
+        options.onSight?.(point => !fog?.covers(point) && visible(point));
+      },
       onDoors: (ids) => tools.showPlayerDoors(ids),
       onHidden: (ids) => {
         tokens.setHidden(ids);
@@ -352,6 +371,7 @@ export class MapView {
     const tools = new SceneTools({
       tokenActions: (id) => options.tokenActions?.(id) ?? [],
       canMove: controlsToken,
+      canAskDoor: options.canAskDoor ?? controlsToken,
       askDoor: (doorId, tokenId) => options.onDoorRequest?.(doorId, tokenId),
       mapImage: () => map.imageSize ? map : null,
       app,
@@ -382,7 +402,7 @@ export class MapView {
       requestRender: () => scheduler.requestRender(),
       cancelMeasuring: () => measuring.current?.cancel() ?? false,
     });
-    // Las chinchetas, encima de todo: el narrador las ve siempre, y un jugador solo las reveladas que la niebla no tapa.
+    // El Narrador ve todos los POI. En vista de jugador los filtra la visión confirmada.
     const pins = new Pins({
       viewport,
       canvas: app.canvas,
@@ -391,6 +411,7 @@ export class MapView {
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       playerView,
       canEdit: options.canEdit ?? (() => true),
+      pinActions: id => options.pinActions?.(id) ?? [],
       fogCoverage: () => tools.fog.getCommittedCoverage(),
       show: (note) => options.onPinNote?.(note),
       requestRender: () => scheduler.requestRender(),
@@ -409,7 +430,14 @@ export class MapView {
     const weather = new Weather({ app, viewport, store, map, lightingLayer: lighting.layer });
     // Como en Atlas (`TokenRenderer`): mide con las reglas de movimiento del mapa y la velocidad del token.
     const dragDistance = { on: true };
-    ruler.current = new DragRuler(new DragRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => dragDistance.on, atlas.movement);
+    class TurnRulerView extends DragRulerView {
+      override draw(...args: Parameters<DragRulerView['draw']>): void {
+        const move = draggingId && options.turnRuler?.(draggingId);
+        if (move) { args[1] = move.label; args[4] = move.color; }
+        super.draw(...args);
+      }
+    }
+    ruler.current = new DragRuler(new TurnRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => dragDistance.on, atlas.movement);
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring.current, atlas, store, container);
     view.dragRuler = ruler.current;
     view.drawing = drawing;
@@ -431,7 +459,7 @@ export class MapView {
     view.lightPanel = new LightPanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('light', panel) });
     view.zonePanel = new LightZonePanelHost({ viewport, canvas: app.canvas, atlas, show: (panel) => showPanel('zone', panel) });
     const measures = measuring.current;
-    view.lightingSettings = new LightingSettingsHost({ store, forgetExplored: () => view.resetExplored(), show: (settings) => options.onLightingSettings?.(settings) });
+    view.lightingSettings = new LightingSettingsHost({ store, forgetExplored: () => options.onForgetExplored?.(), show: (settings) => options.onLightingSettings?.(settings) });
     view.dragDistance = dragDistance;
     // Una medición que sigue a un token se acomoda cuando el token se mueve o gira (`followTokensWithMeasures`
     // de Atlas). La escribe quien puede editar la escena, también cuando el token lo movió un jugador.
@@ -593,6 +621,14 @@ export class MapView {
   /** Hace olvidar todo lo explorado. */
   resetExplored(): void {
     this.lighting.resetExplored();
+  }
+
+  setPreviewMemory(mask: string | null): void {
+    this.lighting.setPreviewMemory(mask);
+  }
+
+  setSceneMemory(narrator: boolean, manual: string | null): void {
+    this.lighting.setSceneMemory(narrator, manual);
   }
 
   /** Toma lo explorado que se guardó desde otra pantalla: lo reemplaza (`replace`) o lo suma a lo visto acá. */
@@ -886,6 +922,18 @@ export class MapView {
     this.tokens.setFlyingTokens(ids);
   }
 
+  /** Visibilidad actual para el disparador de un POI revelado. */
+  pinVisible(id: string): boolean {
+    return this.pins?.isVisible(id) ?? false;
+  }
+
+  centerPin(id: string): void {
+    const pin = this.store.getState().pins[id];
+    if (!pin) return;
+    this.viewport.moveCenter(pin.x, pin.y);
+    this.scheduler.requestRender();
+  }
+
   /** La iniciativa sólo mueve la cámara local. No selecciona ni mueve al personaje. */
   centerToken(id: string): boolean {
     const token = this.tokens.visibleToken(id);
@@ -931,17 +979,42 @@ export class MapView {
     this.lighting.setShrouds(lights);
   }
 
+  private worldPoint(clientX: number, clientY: number): Point {
+    const rect = this.app.canvas.getBoundingClientRect();
+    return this.viewport.toWorld((clientX - rect.left) * this.app.screen.width / rect.width,
+      (clientY - rect.top) * this.app.screen.height / rect.height);
+  }
+
+  /** Ignorar el margen exterior en vez de señalar el borde de la imagen. */
+  pingPosition(clientX: number, clientY: number): Point | null {
+    const { x, y } = this.worldPoint(clientX, clientY);
+    const bounds = this.map.worldRect;
+    return bounds && x >= 0 && x <= bounds.width && y >= 0 && y <= bounds.height ? { x, y } : null;
+  }
+
   /** Centro de una fuente libre en coordenadas del mapa, limitado a la imagen. */
   lightPosition(clientX: number, clientY: number): { x: number; y: number } {
-    const rect = this.app.canvas.getBoundingClientRect();
-    const point = this.viewport.toWorld((clientX - rect.left) * this.app.screen.width / rect.width,
-      (clientY - rect.top) * this.app.screen.height / rect.height);
+    const point = this.worldPoint(clientX, clientY);
     const bounds = this.map.worldRect;
     return { x: Math.max(0, Math.min(point.x, bounds?.width ?? Infinity)),
       y: Math.max(0, Math.min(point.y, bounds?.height ?? Infinity)) };
   }
 
+  /** Durante el arrastre medir hasta la misma casilla que se confirmaría al soltar. */
+  travelLeg(path: Point[], point: Point, previewSize?: number, remaining?: number) {
+    const state = this.store.getState();
+    const { size, metersPerCell } = state.grid;
+    const limits = movementLimits(this.canEdit(), blockingWalls(state), this.map.worldRect);
+    const end = previewSize === undefined ? point : dropPosition(limits, point, previewSize, this.grid);
+    if (remaining !== undefined) return explorationLeg(limits, path, point, end, metersPerCell / size, remaining);
+    return travelLeg(limits, path, point, end, metersPerCell / size);
+  }
+
   followLight(light: ShroudLight, place: (x: number, y: number, diameter: number) => void): () => void {
+    return this.followArea(light, place);
+  }
+
+  followArea(light: { x: number; y: number; diameter: number }, place: (x: number, y: number, diameter: number) => void): () => void {
     let lastX = NaN, lastY = NaN, lastSize = NaN;
     const update = () => {
       const { x, y } = this.viewport.toScreen(light.x, light.y);
@@ -1051,6 +1124,11 @@ export class MapView {
 
   setSelectSnap(on: boolean): void {
     this.atlas.setToolSwitch('selectSnap', on);
+  }
+
+  /** Mostrar el arrastre sin desplazar la visión hasta la confirmación de la mesa. */
+  setConfirmedSight(enabled: boolean): void {
+    this.lighting.setConfirmedSight(enabled);
   }
 
   showRemoteDrag(id: string, x: number, y: number): void {

@@ -39,6 +39,27 @@ DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 # Se comprueba cada cambio: si cambia el original, revisar antes de regenerar.
 PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
 MAP_EDITS = {
+    # El catálogo de POI y sellos se mantiene en el motor. Registrar también los
+    # lugares retirados para que las escenas guardadas conserven sus siluetas.
+    'types/pinIconPaths.ts': [
+        (r'^import \{ WIDGET_ICON_PATHS \}', "import { POI_PATHS } from '../../engine/poiIcons';\nimport { WIDGET_ICON_PATHS }"),
+        (r'^export const PIN_ICON_PATHS = \{', 'export const PIN_ICON_PATHS = {\n  ...POI_PATHS,'),
+    ],
+    'types/pinIcons.ts': [
+        (r'^import \{ PIN_ICON_PATHS,', "import { poiPlaces } from '../../engine/poiIcons';\nimport { PIN_ICON_PATHS,"),
+        (r'^export const PIN_PLACE_GROUPS:', 'const ATLAS_PLACE_GROUPS:'),
+        (r'^export const PIN_PALETTE:', 'export const PIN_PLACE_GROUPS = poiPlaces(ATLAS_PLACE_GROUPS, TONES);\n\nexport const PIN_PALETTE:'),
+        (r"^  \{ kind: 'icon', icon: icon\('secret', [^\n]+$", r"\g<0>\n  { kind: 'icon', icon: icon('clue', 'Pista', TONES.sea) },"),
+        (r"t\('pin\.group\.marks'\)", "'Íconos'"),
+        (r'^    \.\.\.PIN_PLACE_GROUPS\.flatMap', '    ...ATLAS_PLACE_GROUPS.flatMap((group) => group.places),\n    ...PIN_PLACE_GROUPS.flatMap'),
+    ],
+    # Una regla momentánea no deja una chincheta ni conserva nada con Mayús.
+    'pixi/measure/LiveMeasuring.ts': [
+        (r'if \(measureToolInUse\(this.deps.store.getState\(\)\).keep !== shift',
+         'if (this.deps.store.getState().heldRulerFrom === undefined && measureToolInUse(this.deps.store.getState()).keep !== shift'),
+        (r'    this\.deps\.layer\.placePin\(\);\n    this\.deps\.parts\.pinned\(true\);',
+         '    if (this.deps.store.getState().heldRulerFrom === undefined) {\n      this.deps.layer.placePin();\n      this.deps.parts.pinned(true);\n    }'),
+    ],
     # Las auras siguen el centro real del token y se ajustan en forma radial,
     # incluso cuando los tokens se mueven con ajuste a la grilla.
     'pixi/measure/AuraPlaces.ts': [
@@ -48,7 +69,18 @@ MAP_EDITS = {
     ],
     # El relleno y la selección de tokens usan el mismo círculo recortado por los muros.
     'measure/auraArea.ts': [
+        (r'return \{ hidden: measure\.hidden, origin: \{ tokenIds: \[measure\.follows\]', 'return { auraId: measure.id, hidden: measure.hidden, origin: { tokenIds: [measure.follows]'),
         (r'shapeOnMap\(placed\.shaped, map, stopsAtWalls\)', 'shapeOnMap(placed.shaped, { ...map, cells: false }, stopsAtWalls)'),
+    ],
+    # Conservar el círculo y mostrar el radio solo al Narrador que edita esa aura.
+    'vision/measureOrigin.ts': [
+        (r'export interface MeasureAudience \{', 'export interface MeasureAudience {\n  readonly auraId?: string;'),
+    ],
+    'pixi/measurePartsVisibility.ts': [
+        (r'export interface MeasurePlayersView \{', 'export interface MeasurePlayersView {\n  selectedAura(): string | null;'),
+        (r'    return \[\{ layer: parts\.shape, visible \}, \{ layer: parts\.label, visible \},',
+         '    const showLabel = !audience.auraId || (viewer.seen === null && !viewer.picture && this.view()?.selectedAura() === audience.auraId);\n'
+         '    return [{ layer: parts.shape, visible }, { layer: parts.label, visible: visible && showLabel },'),
     ],
     # Con el catálogo reducido puede no haber ni una sola variante táctil o móvil.
     'i18n/index.ts': [
@@ -160,8 +192,21 @@ for language in ('en', 'es'):
          f"  'wall.blocksMovement': '{passage}',\n  'wall.blocksSight': '{sight}',\n  'wall.blocksLight': '{light}',"),
         (r"^  'wall\.placeSecretDoor': .*$", r"\g<0>" + f"\n  'wall.placeWindow': '{place}',\n  'wall.removeWindow': '{remove}',"),
     ]
-    MAP_EDITS[f'i18n/locales/{language}/pin.ts'] = PIN_TEXT
+    MAP_EDITS[f'i18n/locales/{language}/pin.ts'] = PIN_TEXT.copy()
     MAP_EDITS[f'i18n/locales/{language}/pinMenu.ts'] = [(r"^  'pinMenu\.rollEncounter': [^\n]*\n", '')]
+
+
+# En la mesa, los NotePin de Atlas son puntos de interés (POI).
+MAP_EDITS['i18n/locales/es/pin.ts'] += [
+    (r"^  'pin\.icon\.pin': .*$", "  'pin.icon.pin': 'Punto de interés',"),
+    (r"^  'pin\.crossCollection': .*$", "  'pin.crossCollection': 'Este POI enlaza a una escena de otra colección. Elegí una escena de esta colección.',"),
+    (r"^  'pin\.needsGmView': .*$", "  'pin.needsGmView': 'Cambiá a la vista del Narrador ({key}) para colocar POI',"),
+    (r"^  'pin\.iconGroup': .*$", "  'pin.iconGroup': 'Ícono del POI',"),
+]
+MAP_EDITS['i18n/locales/es/pinMenu.ts'] += [
+    (r"^  'pinMenu\.edit': .*$", "  'pinMenu.edit': 'Editar POI',"),
+    (r"^  'pinMenu\.renameTitle': .*$", "  'pinMenu.renameTitle': 'Nombre del POI',"),
+]
 
 
 def map_source(relative, source):

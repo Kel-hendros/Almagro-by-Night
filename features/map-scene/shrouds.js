@@ -181,7 +181,7 @@
         if (row.isExtraAction || row.extraActionSourceInstanceId || !center?.id || !(diameter > 0)) continue;
         const token = tokens[row.mapTokenId];
         const mine = !preview() && scene.role === "player" && token && scene.controlsToken(token);
-        const current = { ...center, diameter, name: row.name, casterId: row.mapTokenId, exempt: !!mine,
+        const current = { ...center, diameter, name: row.name, casterId: row.mapTokenId, exempt: !!mine || (preview() && !!opening.playerPreview?.controls(token)),
           movable: gm() || (!!mine && (!turn || actor === row.id)) };
         if (!gm() && !mine) {
           lights.push(current);

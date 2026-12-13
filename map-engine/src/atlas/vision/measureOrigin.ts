@@ -83,6 +83,7 @@ export function measureShownToPlayers(origin: MeasureOrigin, seen: TokenSeen): b
 
 /** What says who sees a measurement: the GM's own choice, and where it started. */
 export interface MeasureAudience {
+  readonly auraId?: string;
   /** Only the GM sees it. */
   readonly hidden?: boolean | undefined;
   /** The tokens it started on; unset or null: none, as far as anyone knows. */

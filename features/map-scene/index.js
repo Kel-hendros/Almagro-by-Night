@@ -33,7 +33,7 @@
     drawStamp: "Clic para poner el símbolo elegido.",
     drawCells: "Arrastrá sobre las casillas para colorearlas.",
     drawEraser: "Pasá la goma por lo que quieras borrar.",
-    pin: "Clic en el mapa pone una chincheta y abre su nota. Con Mover o con esta herramienta: clic en una chincheta abre su nota, arrastrala para moverla y clic derecho abre su menú.",
+    pin: "Hacé clic en el mapa para crear un punto de interés (POI). Hacé clic en un POI para leer su nota, arrastralo para moverlo o usá el clic derecho para abrir su menú.",
     memoryNeeded: "Las zonas exploradas necesitan la iluminación dinámica: prendela en el menú de Iluminación.",
   };
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
@@ -413,7 +413,7 @@
     current.view.setLightingSnap(lightingSnap);
     if (tool === "fog") current.view.setFogChoice(fogChoice());
     if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
-    if (tool === "measure") current.view.setMeasureMode(picked.measureMode);
+    if (tool === "measure" && !playerPreview) current.view.setMeasureMode(picked.measureMode);
     if (tool === "draw") current.view.setDrawTool({ mode: picked.drawMode });
     current.view.setTool(tool || "move");
     toolbar?.refresh();
@@ -558,7 +558,11 @@
   }
 
   function choose(changes) {
-    if (!current?.scene || current.scene.role !== "narrator") return;
+    if (!current?.scene) return;
+    if (playerPreview || current.scene.role !== "narrator") {
+      if (!["move", "measure"].includes(changes.tool)) return;
+      changes = { tool: changes.tool, moveMode: "move", measureMode: "ruler" };
+    }
     if (changes.roomShape === "bucket" && !current.view.hasBackground) {
       setMessage("Cargá una imagen de fondo para detectar los muros con el cubo.", true);
       return;
@@ -733,7 +737,33 @@
     else if (id === "lighting.weatherDensity") changeWeather({ density: value / 100 });
   }
 
+  async function forgetAll() {
+    const open = current;
+    if (open?.scene?.role !== "narrator" || playerPreview || open.forgetting || !lighting()?.enabled) return;
+    open.forgetting = true;
+    try {
+      const ok = await global.ABNShared.modal.confirm(
+        "¿Olvidar todo lo explorado en este mapa? Cada jugador conservará solo lo que ve ahora. También se borrarán las zonas que revelaste a mano. No se puede deshacer.",
+        { confirmLabel: "Olvidar todo", danger: true },
+      );
+      if (!ok || open !== current || playerPreview) return;
+      await open.scene.forgetAllExplored();
+      if (open === current) setMessage("Se borró la memoria del mapa.");
+    } catch {
+      if (open === current) setMessage("No se pudo borrar la memoria del mapa. Volvé a intentar.", true);
+    } finally {
+      open.forgetting = false;
+    }
+  }
+
   function menuAction(id) {
+    if (playerPreview || current?.scene?.role !== "narrator") {
+      if (id === "fit") current?.view.fit();
+      if (id === "center" && !current?.centerCharacter?.(playerPreview ? el("map-preview-player").value : undefined)) {
+        setMessage("El personaje no está visible en este mapa.");
+      }
+      return;
+    }
     if (id === "help") return openPanel("help");
     if (id.startsWith("draw.")) pickDraw(id);
     else if (id === "move.select") choose({ tool: "move", moveMode: "move" });
@@ -751,6 +781,7 @@
     else if (id === "fog.deleteAll") current?.view.clearFog();
     else if (id === "fog.hideRooms") hideRooms();
     else if (id === "lighting.revealAll") current?.view.revealAllExplored();
+    else if (id === "lighting.forgetAll") void forgetAll();
     else if (id === "lighting.settings") current?.view.openLightingSettings();
     else if (id === "undo") current?.view.undo();
     else if (id === "redo") current?.view.redo();
@@ -769,7 +800,7 @@
     if (id === "rooms.bucketRadius" || id === "rooms.bucketSensitivity") return picked.roomShape === "bucket" && picked.roomAction !== "door";
     if (id === "fog.tileSize") return fogLook().kind === "picture";
     if (id === "fog.hideRooms") return !!current?.view.hasRoomWalls;
-    if (id === "lighting.revealAll") return !!lighting()?.enabled;
+    if (id === "lighting.revealAll" || id === "lighting.forgetAll") return !!lighting()?.enabled;
     // Como en Atlas, sin clima sus deslizadores quedan en su lugar, apagados.
     if (WEATHER_ROWS.includes(id)) return !!current?.view.store.getState().weather;
     return true;
@@ -1025,9 +1056,19 @@
   }
 
   function onKey(event) {
-    if (!current || !el("map-scene-toolbar") || el("map-library")?.open) return;
+    if (!current || current.forgetting || !el("map-scene-toolbar") || el("map-library")?.open) return;
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
     if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen() || ns.pinNote.isOpen()) return;
+    if (playerPreview) {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== "escape" && event.target.tagName === "SELECT") return;
+      if (key === "d" || (key === "escape" && picked.tool === "move")) {
+        event.preventDefault();
+        setPlayerPreview(false);
+      } else toolKey(key);
+      return;
+    }
     if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
     const key = event.key.toLowerCase();
     if (el("mesa-panel")?.matches(":popover-open") && key === "escape") return;
@@ -1082,6 +1123,11 @@
 
   /** Las teclas de la barra, las de Atlas (keyboard/mapHotkeys.ts, toolbar/useToolbarHotkeys.ts). */
   function toolKey(key) {
+    if (playerPreview || current?.scene?.role !== "narrator") {
+      if (key === "m") choose({ tool: picked.tool === "measure" ? "move" : "measure" });
+      else if (key === "v" || key === "escape") choose({ tool: "move" });
+      return;
+    }
     const toolSpec = (id) => ns.toolbarCatalog.tools.find((tool) => tool.id === id);
     if (key === "escape") choose({ tool: "move", moveMode: "move" });
     // Otra vez la tecla de mover pasa de la mano al láser y de vuelta (`MOVE_TOOLS` de Atlas).
@@ -1116,12 +1162,22 @@
   }
 
   function setPlayerPreview(value) {
+    if (!current?.playerPreview || playerPreview === value) return;
+    current.playerPreview.set(value);
     playerPreview = value;
+    closeSceneMenu();
+    closeContextMenu();
+    choose({ tool: "move", moveMode: "move" });
+    if (value) {
+      current.view.clearSelection();
+      ns.lightPanel.show(null);
+    }
+    bindToolbar(value);
+    showBars(true);
     current.closeDoorCard?.();
     current.doorPrompts?.forEach(({ mark }) => { mark.hidden = value; });
     current.turnsPreview?.(value);
     current.view.refreshPermissions();
-    toolbar?.refresh();
   }
 
   // La marca cubre el control de la puerta. Consultar un pedido nunca cambia el muro.
@@ -1240,6 +1296,8 @@
     open.closeLibrary?.();
     open.doorPrompts?.forEach((prompt) => prompt.remove());
     open.stopWatching?.();
+    open.playerPreview?.stop();
+    playerPreview = false;
     open.stopEncounter?.();
     el("mesa-panel")?.hidePopover?.();
     try {
@@ -1267,21 +1325,37 @@
     el("map-scene-empty").classList.add("hidden");
     canvas.classList.remove("hidden");
 
-    const opening = { view: null, scene: null };
+    const opening = { view: null, scene: null, canPing: () => !alignment && !playerPreview };
     opening.view = await engine.MapView.create({
       container: canvas,
-      canMove: (token) => !!opening.scene && opening.scene.canMove(token),
-      controlsToken: (token) => !!opening.scene && opening.scene.controlsToken(token),
-      onDoorRequest: (doorId, tokenId) => opening.scene?.requestDoor(doorId, tokenId),
-      onTokenDrag: (id, x, y) => opening.scene?.sendDrag(id, x, y),
+      canMove: token => !playerPreview && !!opening.scene && opening.scene.canMove(token) && (opening.exploration?.canMove(token) ?? true),
+      canAskDoor: token => playerPreview ? !!opening.playerPreview?.controls(token)
+        : !!opening.scene?.controlsToken(token) && (opening.exploration?.canAct(token.id) ?? true),
+      limitDrag: (id, point) => opening.exploration?.limit(id, point),
+      controlsToken: token => playerPreview ? !!opening.playerPreview?.controls(token) : !!opening.scene?.controlsToken(token),
+      onDoorRequest: (doorId, tokenId) => {
+        if (!playerPreview && opening.exploration?.canAct(tokenId) !== false) opening.scene?.requestDoor(doorId, tokenId);
+      },
+      onTokenDrag: (id, x, y) => {
+        opening.movement?.drag(id, x, y);
+        opening.scene?.sendDrag(id, x, y);
+      },
+      onPlayerPick: id => { opening.exploration?.pick(id); opening.movement?.pick(id); },
+      onTokenDragCancel: (id) => opening.movement?.cancel(id),
+      turnRuler: (id) => opening.movement?.ruler(id),
       onLaser: (state) => opening.scene?.sendLaser(state),
       fogPictureUrl,
-      onTokenDrop: (id, x, y) => opening.scene?.dropToken(id, x, y),
+      onTokenDrop: (id, x, y) => {
+        if (opening.exploration?.drop(id, x, y)) return;
+        if (!opening.movement?.drop(id, x, y)) opening.scene?.dropToken(id, x, y);
+      },
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
-      canEdit: () => opening.scene?.role === "narrator",
+      canEdit: () => !playerPreview && opening.scene?.role === "narrator",
       onNotice: (text) => setMessage(text),
       onMenu: openContextMenu,
       tokenActions: (id) => opening.tokenActions?.(id) || [],
+      pinActions: id => opening.discovery?.menu("pin", id) || [],
+      onSight: visible => opening.discovery?.checkSight(visible),
       onLightPanel: (panel) => ns.lightPanel.show(panel),
       onTokensRemove: (ids) => removeTokens(opening, ids),
       onTokensChange: (ids, changes) => {
@@ -1293,6 +1367,7 @@
         return (await opening.scene.addTokens(copies)).map((token) => token.id);
       },
       onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
+      onForgetExplored: forgetAll,
       onLightingSettings: (settings) => ns.lightingSettings.show(settings),
       // Los enlaces de la nota se buscan en la crónica de la escena.
       onPinNote: (note) => ns.pinNote.show(note, opening.scene?.scene?.chronicleId ?? localStorage.getItem("currentChronicleId")),
@@ -1307,6 +1382,9 @@
           setMessage(message, true);
         },
         onDoorPrompt: (doorId, prompt) => showDoorPrompt(opening, doorId, prompt),
+        onPlayerMemory: () => opening.playerPreview?.refresh(),
+        onPing: ping => opening.pings?.show(ping),
+        onTokenSaved: (id) => opening.movement?.saved(id),
         onDoorNotice: (message) => { if (current === opening) setMessage(message); },
         onSceneChange: (scene) => {
           if (current !== opening) return;
@@ -1337,6 +1415,9 @@
     }
     current = opening;
     opening.encounterId = sceneRow.encounter_id;
+    if (opening.scene.role === "narrator") {
+      opening.playerPreview = ns.bindPlayerPreview(opening, () => setPlayerPreview(false), setMessage);
+    }
     opening.stopEncounter = ns.bindEncounter(opening, setMessage);
     if (opening.encounterId && opening.scene.role === "player") {
       opening.stopWatching = global.ABNShared.mapEncounters.watch(opening.scene.scene.chronicleId, async () => {
@@ -1359,7 +1440,8 @@
     status.classList.toggle("hidden", opening.scene.role !== "narrator");
     playerPreview = false;
     resetTools();
-    showBars(opening.scene.role === "narrator");
+    bindToolbar(opening.scene.role !== "narrator");
+    showBars(true);
     if (opening.scene.role === "narrator") bindGridOpacity(opening);
     showGrid();
     // Otro narrador puede cambiar la iluminación o la grilla desde su pantalla.
@@ -1416,7 +1498,7 @@
       ["F", "Niebla"],
       ["B", "Lápiz"],
       ["M", "Regla"],
-      ["P", "Chincheta"],
+      ["P", "POI · Punto de interés"],
       ["A", "Recursos"],
     ]) {
       const row = document.createElement("div");
@@ -1426,6 +1508,34 @@
       row.append(k);
       body.append(row);
     }
+  }
+
+  function bindToolbar(player) {
+    el("map-scene-dock").classList.toggle("player-dock", player);
+    el("map-scene-end").parentElement.classList.toggle("hidden", player);
+    toolbar?.destroy();
+    toolbar = ns.createToolbar({
+      player,
+      main: el("map-scene-tools"),
+      side: el("map-scene-side"),
+      end: el("map-scene-end"),
+      sub: el("map-scene-subbar"),
+      state: picked,
+      choose: (key, value) => value === "assets" ? openPanel("assets") : choose({ [key]: value }),
+      act: menuAction,
+      enabled: actionEnabled,
+      value: menuValue,
+      change: changeMenu,
+      menu: barMenu,
+      picture: (id, value) => (id === "fog.texture" ? fogTextureUrl(value) : ""),
+      hint: menuHint,
+      format: menuFormat,
+      narratorView: () => !playerPreview,
+      setNarratorView: (on) => {
+        if (!current) return;
+        setPlayerPreview(!on);
+      },
+    });
   }
 
   function bindControls(chronicleId) {
@@ -1459,29 +1569,6 @@
       } finally {
         select.disabled = false;
       }
-    });
-    toolbar?.destroy();
-    Object.assign(picked, ns.toolbarCatalog.defaults);
-    toolbar = ns.createToolbar({
-      main: el("map-scene-tools"),
-      side: el("map-scene-side"),
-      end: el("map-scene-end"),
-      sub: el("map-scene-subbar"),
-      state: picked,
-      choose: (key, value) => value === "assets" ? openPanel("assets") : choose({ [key]: value }),
-      act: menuAction,
-      enabled: actionEnabled,
-      value: menuValue,
-      change: changeMenu,
-      menu: barMenu,
-      picture: (id, value) => (id === "fog.texture" ? fogTextureUrl(value) : ""),
-      hint: menuHint,
-      format: menuFormat,
-      narratorView: () => !playerPreview,
-      setNarratorView: (on) => {
-        if (!current) return;
-        setPlayerPreview(!on);
-      },
     });
     el("map-scene-scene-button").addEventListener("click", (event) => {
       const open = el("map-scene-scene-menu").classList.toggle("hidden") === false;
