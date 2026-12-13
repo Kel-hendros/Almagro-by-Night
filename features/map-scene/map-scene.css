@@ -2220,3 +2220,96 @@ button.turn-person:hover {
     .travel-bar > svg { display: none; }
     .travel-state { font-size: 12px; padding-left: 7px; }
 }
+
+/* El extremo del ankh apunta al centro de las ondas, incluso al cambiar el zoom. */
+.map-ping {
+    --signal: hsl(var(--ping-hue) 98% 68%);
+    --glow: hsl(var(--ping-hue) 100% 57% / 55%);
+    position: absolute;
+    z-index: 3;
+    inset: 0 auto auto 0;
+    width: 0;
+    height: 0;
+    color: var(--signal);
+    pointer-events: none;
+    user-select: none;
+    animation: ping-life 2.8s both;
+}
+.map-ping-halo, .map-ping-halo::before, .map-ping-halo::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+}
+.map-ping-halo {
+    inset: -46px;
+    background: radial-gradient(closest-side, white 0 5%, var(--signal) 7%, var(--glow) 14%, transparent 100%);
+}
+.map-ping-halo::before, .map-ping-halo::after {
+    inset: -12px;
+    border: 2px solid;
+    box-shadow: 0 0 8px var(--glow), inset 0 0 9px var(--glow), 0 1px 3px #0009;
+    animation: ping-wave 1.2s ease-out 2 both;
+}
+.map-ping-halo::after { animation-delay: .36s; }
+.map-ping-ankh {
+    position: absolute;
+    width: 26px;
+    height: 56px;
+    left: -13px;
+    bottom: 6px;
+    filter: drop-shadow(0 1px 2px black) drop-shadow(0 0 6px var(--glow));
+    animation: ping-arrive .42s ease-out both, ping-float 1s .42s ease-in-out infinite alternate;
+}
+.map-ping-ankh::before {
+    content: "";
+    display: block;
+    height: 100%;
+    mask: url("./Ankh.svg") center / contain no-repeat;
+    background: linear-gradient(135deg, white 2%, var(--signal) 50%, white 140%);
+}
+.map-ping-name {
+    position: absolute;
+    top: 15px;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(200px, 65vw);
+    padding: 4px 12px;
+    border-radius: 14px;
+    border: 1px solid currentColor;
+    background: color-mix(in srgb, var(--signal) 9%, #0a090ef5);
+    box-shadow: 0 2px 7px #000a, 0 0 10px var(--glow);
+    font: 700 14px/1.2 var(--app-font-body);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.map-ping.is-low .map-ping-name { top: -100px; }
+.map-ping.is-high .map-ping-ankh { top: 8px; bottom: auto; }
+.map-ping.is-high .map-ping-name { top: 74px; }
+.map-ping.is-away::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%);
+    transform: rotate(var(--direction)) translateX(26px);
+    background: currentColor;
+}
+@keyframes ping-life {
+    0%, 100% { opacity: 0; }
+    5%, 80% { opacity: 1; }
+}
+@keyframes ping-wave {
+    from { transform: scale(.12); opacity: 1; }
+    to { transform: scale(1.1); opacity: 0; }
+}
+@keyframes ping-arrive {
+    from { transform: translateY(-22px) scale(.75); }
+    70% { transform: translateY(3px) scale(1.06); }
+    to { transform: none; }
+}
+@keyframes ping-float { to { transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) {
+    .map-ping, .map-ping-ankh, .map-ping-halo::before, .map-ping-halo::after { animation: none; }
+    .map-ping-halo::before { inset: 15px; }
+    .map-ping-halo::after { opacity: .45; }
+}

@@ -61,7 +61,8 @@ conservado sin manijas.
 | **Sin ver con el mouse: una medición que sigue a un token mientras se lo arrastra**, y cuando el token gira. | Al soltar la escribe `followTokensWithMeasures` de Atlas (`MapView.create`). Durante el arrastre, `Measuring.wrap` le da a la regla la medición ya acomodada con `followerMoves`. Comprobado en el estado y forzando `hold`, no arrastrando a mano. |
 | **Un área que sigue a un token no queda centrada en él si se la empezó en su borde.** | Así es Atlas: el origen de un área se pega al centro, las esquinas o el medio de los lados de una celda (`snapAreaOrigin`), y "Sigue al token" la lleva como se dibujó. Centrada: empezarla en el centro del token, o usar un aura. |
 | **Regla para jugadores.** | Habilitar la regla también en la vista de jugador. Hoy solo puede usarla el narrador. Atlas ofrece `liveMeasure` para compartir mediciones. |
-| **Ping compartido.** | Señalar un punto del mapa para toda la mesa con una animación breve, por ejemplo un ankh, y el nombre del jugador o «Narrador». Probar doble clic o pulsación larga y evitar conflictos con el arrastre y el menú contextual. |
+
+Con **Mover**, un doble clic en la imagen señala el punto a toda la mesa en juego. El ankh muestra el color del jugador y el nombre de la ficha, o «Narrador» en dorado. Viaja por el canal privado de la escena y desaparece a los 2,8 segundos. Si queda fuera de la cámara, aparece en el borde con una flecha.
 
 ## Iluminación
 

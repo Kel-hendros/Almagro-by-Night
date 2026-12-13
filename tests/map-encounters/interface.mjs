@@ -826,6 +826,51 @@ load(w, "features/map-scene/player-preview.js");
   w.supabase.rpc = originalRpc;
   console.log("OK: vista del PJ seleccionado, cambio de seguidor, memorias y respuestas tardías");
 }
+load(w, "features/map-scene/pings.js");
+{
+  const host = map.get("#map-scene-canvas");
+  const canvas = host.appendChild(w.document.createElement("canvas"));
+  const sent = [], tracked = new Set();
+  const session = {
+    scene: { role:"narrator", scene:{ status:"in_game" }, sendPing: p => sent.push(p) },
+    canPing: () => true,
+    view: {
+      tool:"measure", pingPosition: (x,y) => x > 0 ? { x:x * 2, y:y * 2 } : null,
+      followArea(p, place) {
+        tracked.add(p);
+        place(p.x,p.y);
+        return () => tracked.delete(p);
+      },
+    },
+  };
+  const markers = w.ABNMapScene.bindPings(session, { pingName: () => "Narrador" }, (tag, className, text="") =>
+    Object.assign(w.document.createElement(tag), { className, textContent:text }));
+  const signal = (x=15) => canvas.dispatchEvent(new w.MouseEvent("dblclick", { bubbles:true, clientX:x, clientY:20 }));
+  signal();
+  session.view.tool="move";
+  signal(-1);
+  session.canPing = () => false;
+  signal();
+  assert.equal(sent.length,0);
+  session.canPing = () => true;
+  signal();
+  signal();
+  assert.equal(sent.length,1);
+  assert.deepEqual({...sent[0]}, { x:30, y:40, hue:44, name:"Narrador" });
+  markers.show(null);
+  markers.show({ ...sent[0], x:Infinity });
+  markers.show({ ...sent[0], hue:"red" });
+  assert.equal(tracked.size,1);
+  markers.show({ ...sent[0], name:"<em>Selene</em>", hue:184 });
+  assert.equal(tracked.size,2);
+  assert(!map.get(".map-ping-name em"));
+  assert.equal(sent.length,1);
+  markers.stop();
+  assert.equal(tracked.size,0);
+  assert(!map.get(".map-ping"));
+  canvas.remove();
+  console.log("OK: ping local, coordenadas, herramientas, recepción, límite y limpieza");
+}
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();

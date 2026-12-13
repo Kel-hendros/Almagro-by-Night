@@ -75,6 +75,10 @@ En Encuentros, cambiar entre Listado, Arquetipos y Decorados. Editar una imagen 
 
 Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo con la rueda y con el gesto de pinza. Repetir por debajo de 980 px de ancho, donde aparece la navegación inferior. El mapa debe cambiar de escala alrededor del puntero. El encabezado de la ficha, la iniciativa y el marco del mapa deben quedarse quietos, incluso al llegar a los límites de zoom. Cambiar el ancho de la ventana debe conservar el centro de la cámara. Cerrar y volver a desplegar el encuentro debe conservar la vista.
 
+### Ping compartido
+
+Con la escena en juego, abrir la mesa como narrador y desde las hojas de dos jugadores. Hacer doble clic en distintos puntos con **Mover**. Comprobar que las tres pantallas muestren las mismas señales, cada una con su color y el nombre del personaje o «Narrador». Mover la cámara y cambiar el zoom. La señal sigue el punto o indica su dirección desde el borde hasta desaparecer. Probar también con la regla y con **Ver como** para comprobar que no envíen señales.
+
 ## Fichas e iniciativa
 
 Agregar un PNJ y un arquetipo al mapa. Comprobar que ambos estén fuera de la lista y que sus estados sigan disponibles. Con clic derecho, elegir **Agregar** y comprobar que aparezca **Seguir en iniciativa**. Vincularlos, retirar al líder y volver a incorporarlo. Probar con el líder oculto y con un seguidor activo. Un PJ siempre queda dentro. En combate iniciado, probar **Tirar iniciativa** y **Al final** con otro participante en 0. Verificar desde la hoja que solo se vean participantes visibles.

@@ -69,6 +69,13 @@ export class SceneUnavailableError extends Error {
   }
 }
 
+export interface ScenePing {
+  x: number;
+  y: number;
+  name: string;
+  hue: number;
+}
+
 export interface OpenSceneOptions {
   client: SupabaseClient;
   sceneId: string;
@@ -83,6 +90,7 @@ export interface OpenSceneOptions {
   onDoorNotice?(message: string): void;
   onTokenSaved?(id: string): void;
   onPlayerMemory?(): void;
+  onPing?(ping: ScenePing): void;
 }
 
 export interface OpenScene {
@@ -97,6 +105,7 @@ export interface OpenScene {
   canMove(token: MapToken): boolean;
   /** Contar a los demás cómo está el puntero láser de quien mira. */
   sendLaser(state: LaserState): void;
+  sendPing(ping: ScenePing): void;
   /** Pide al narrador abrir la puerta, sin modificar la escena desde el jugador. */
   requestDoor(doorId: string, tokenId: string): void;
   /** Avisar a los demás que el token `id` se arrastra por `x`, `y`. */
@@ -1034,6 +1043,9 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
         remoteDragTimers.set(id, window.setTimeout(() => endRemoteDrag(id), REMOTE_DRAG_TIMEOUT_MS));
       }
     })
+    .on('broadcast', { event: 'ping' }, ({ payload }) => {
+      if (!closed && scene.status === 'in_game') options.onPing?.(payload);
+    })
     .on('broadcast', { event: 'laser' }, ({ payload }) => {
       const laser = readRemoteLaser(payload);
       if (laser) view.showRemoteLaser(laser);
@@ -1184,6 +1196,9 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     requestDoor: doors.request,
     sendLaser(state) {
       send('laser', { who: laserId, ...state });
+    },
+    sendPing(ping) {
+      if (!closed && scene.status === 'in_game') send('ping', ping);
     },
     sendDrag: drags.queue,
     async dropToken(id, x, y, travel) {

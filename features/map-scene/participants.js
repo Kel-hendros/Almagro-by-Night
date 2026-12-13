@@ -4,7 +4,7 @@
   const health = ["Magullado", "Lastimado", "Lesionado", "Herido", "Malherido", "Tullido", "Incapacitado"];
   const fields = ["destreza-value", "astucia-value", "tempDestreza", "disciplines", "movement",
     ...health.map((name) => name.toLowerCase() + "-value")];
-  const select = ["id", ...fields.map((key, i) => 'f' + i + ':data->"' + key + '"')].join(",");
+  const select = ["id", "name", ...fields.map((key, i) => 'f' + i + ':data->"' + key + '"')].join(",");
   const number = (n) => parseInt(n, 10) || 0;
 
   function describe(token, row, sheet, entity) {
@@ -46,6 +46,14 @@
     const db = global.supabase;
     const gm = scene.role === "narrator";
     let sheets = new Map(), entities = new Map();
+    // En la persiana puede estar abierta otra ficha propia, incluso sin token.
+    let embeddedSheet;
+    if (!gm && global.parent !== global) {
+      try {
+        const id = global.parent.ABNActiveCharacterSheet?.service?.getSheetIdFromHash();
+        if (id && scene.ownsSheet(id)) embeddedSheet = id;
+      } catch { /* Un marco externo no comparte su ruta. */ }
+    }
     let channel, disposed = false, revision = 0, signature = "", previous = new Map();
     const getTokens = () => view?.store.getState().tokens || {};
     const allowed = (t) => gm || (!t.hidden && scene.controlsToken(t));
@@ -63,7 +71,9 @@
       ]);
       if (disposed || mine !== revision) return;
       powers = actions.data || {};
-      sheets = new Map((people.data || []).map((r) => [r.id, Object.fromEntries(fields.map((key, i) => [key, r["f" + i]]))]));
+      sheets = new Map((people.data || []).map((r) => [r.id, {
+        name: r.name, ...Object.fromEntries(fields.map((key, i) => [key, r["f" + i]])),
+      }]));
       entities = new Map((world.data || []).map((r) => [r.id, r.props]));
       onChange();
     }
@@ -78,6 +88,7 @@
       previous = new Map(tokens.map((t) => [t.id, t]));
       const permitted = tokens.filter(allowed);
       ids = [...new Set(permitted.filter(ownSheet).map((t) => t.characterSheetId))].sort();
+      if (embeddedSheet && !ids.includes(embeddedSheet)) ids.push(embeddedSheet);
       npcs = gm ? permitted.filter((t) => t.resource?.kind === "npc").map((t) => t.resource.entityId).sort() : [];
       // Una delegación permite actuar, no consultar fichas ajenas ni las notas de Mundo.
       delegated = gm ? [] : permitted.filter(t => !ownSheet(t) && (t.characterSheetId || t.resource?.kind === "npc"))
@@ -104,6 +115,12 @@
     update();
     global.addEventListener("focus", refresh);
     return {
+      pingName() {
+        if (gm) return "Narrador";
+        const id = embeddedSheet || ids.find(s => scene.ownsSheet(s));
+        const token = id && Object.values(getTokens()).find(t => t.characterSheetId === id);
+        return sheets.get(id)?.name?.trim() || token?.name || "Jugador";
+      },
       syncControl(data) {
         if (gm || !scene.setControl) return;
         const instances = data?.instances || [];

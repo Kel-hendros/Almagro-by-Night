@@ -973,11 +973,22 @@ export class MapView {
     this.lighting.setShrouds(lights);
   }
 
+  private worldPoint(clientX: number, clientY: number): Point {
+    const rect = this.app.canvas.getBoundingClientRect();
+    return this.viewport.toWorld((clientX - rect.left) * this.app.screen.width / rect.width,
+      (clientY - rect.top) * this.app.screen.height / rect.height);
+  }
+
+  /** Ignorar el margen exterior en vez de señalar el borde de la imagen. */
+  pingPosition(clientX: number, clientY: number): Point | null {
+    const { x, y } = this.worldPoint(clientX, clientY);
+    const bounds = this.map.worldRect;
+    return bounds && x >= 0 && x <= bounds.width && y >= 0 && y <= bounds.height ? { x, y } : null;
+  }
+
   /** Centro de una fuente libre en coordenadas del mapa, limitado a la imagen. */
   lightPosition(clientX: number, clientY: number): { x: number; y: number } {
-    const rect = this.app.canvas.getBoundingClientRect();
-    const point = this.viewport.toWorld((clientX - rect.left) * this.app.screen.width / rect.width,
-      (clientY - rect.top) * this.app.screen.height / rect.height);
+    const point = this.worldPoint(clientX, clientY);
     const bounds = this.map.worldRect;
     return { x: Math.max(0, Math.min(point.x, bounds?.width ?? Infinity)),
       y: Math.max(0, Math.min(point.y, bounds?.height ?? Infinity)) };

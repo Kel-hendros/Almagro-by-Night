@@ -489,6 +489,7 @@
     const eligible = (r) => !!r.profile && !r.profile.down;
     const pendingNpc = (r) => !r.isPC && !r.followsId && !r.isExtraAction && !!r.profile && !r.profile.down && r.initiative == null;
 
+    opening.pings = ns.bindPings(opening, participants, element);
     const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants, numberBadge,
       preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
     const movement = opening.movement = ns.turnMovement.bind({ opening, panel, gm, notify, preview: () => preview });
@@ -680,6 +681,8 @@
       movement.stop();
       delete opening.movement;
       magic.stop();
+      opening.pings.stop();
+      delete opening.pings;
       opening.tokenActions = null;
       participants.stop();
       global.removeEventListener("blur", clearHover);

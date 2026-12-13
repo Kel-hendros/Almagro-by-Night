@@ -1306,7 +1306,7 @@
     el("map-scene-empty").classList.add("hidden");
     canvas.classList.remove("hidden");
 
-    const opening = { view: null, scene: null };
+    const opening = { view: null, scene: null, canPing: () => !alignment && !playerPreview };
     opening.view = await engine.MapView.create({
       container: canvas,
       canMove: token => !playerPreview && !!opening.scene && opening.scene.canMove(token) && (opening.exploration?.canMove(token) ?? true),
@@ -1364,6 +1364,7 @@
         },
         onDoorPrompt: (doorId, prompt) => showDoorPrompt(opening, doorId, prompt),
         onPlayerMemory: () => opening.playerPreview?.refresh(),
+        onPing: ping => opening.pings?.show(ping),
         onTokenSaved: (id) => opening.movement?.saved(id),
         onDoorNotice: (message) => { if (current === opening) setMessage(message); },
         onSceneChange: (scene) => {
