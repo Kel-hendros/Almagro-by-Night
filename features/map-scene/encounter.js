@@ -536,20 +536,14 @@
       const paused = exploring && !!data.explorePaused;
       panel.dataset.mode = !playing ? "idle" : exploring ? "explore" : combatMode ? "combat" : "idle";
       panel.classList.toggle("explore-paused", paused);
-      selectMode.hidden = !gm() || !playing || !data;
+      // La vista de jugador muestra el mismo modo de la mesa, sin poder cambiarlo.
+      selectMode.hidden = !playing || !data;
+      selectMode.setAttribute("aria-disabled", String(!gm()));
       exploreButton.setAttribute("aria-pressed", String(exploring));
       combatButton.setAttribute("aria-pressed", String(!exploring));
-      exploreButton.disabled = combatButton.disabled = busy;
+      exploreButton.disabled = combatButton.disabled = !gm() || busy;
       mode.hidden = !selectMode.hidden && !paused;
-      const label = mode.hidden ? "" : paused ? (selectMode.hidden ? "Exploración pausada" : "En pausa")
-        : exploring ? "Exploración" : combatMode ? "Combate" : "Iniciativa";
-      if (mode.textContent !== label) {
-        mode.textContent = label;
-        if (selectMode.hidden && (exploring || combatMode)) {
-          mode.prepend(ns.atlasControls.icon(exploring ? "footprints" : "swords"));
-          global.ABNMapEngine?.drawAtlasIcons?.(mode);
-        }
-      }
+      mode.textContent = paused ? "En pausa" : "Iniciativa";
       controls.hidden = !gm() || !rows.length || exploring;
       if (exploring) {
         const groups = rows.filter(r => r.explore?.leader === r.id);

@@ -1398,7 +1398,11 @@ button.turn-person:hover {
     background: transparent;
     color: var(--color-text-secondary);
 }
-#map-turns-select .btn-icon:hover {
+#map-turns-select[aria-disabled="true"] .btn-icon {
+    opacity: 1;
+    cursor: default;
+}
+#map-turns-select .btn-icon:enabled:hover {
     background: var(--color-bg-surface);
     color: var(--color-text-primary);
 }
@@ -1407,12 +1411,11 @@ button.turn-person:hover {
     background: color-mix(in srgb, var(--mode-color) 19%, var(--color-bg-surface));
     border-color: color-mix(in srgb, var(--mode-color) 62%, transparent);
 }
-#map-turns summary :is(#map-turns-select, #map-turns-mode) svg {
+#map-turns summary #map-turns-select svg {
     width: 17px;
     height: 17px;
     color: inherit;
 }
-#map-turns-mode:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
 #map-turns.explore-paused #map-turns-mode {
     color: color-mix(in srgb, var(--color-warning) 72%, var(--color-text-primary));
     font-size: 13px;
