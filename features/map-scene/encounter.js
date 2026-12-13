@@ -534,6 +534,7 @@
       const playing = opening.scene.scene.status === "in_game";
       const combatMode = active || data?.combatReady;
       const paused = exploring && !!data.explorePaused;
+      panel.dataset.mode = !playing ? "idle" : exploring ? "explore" : combatMode ? "combat" : "idle";
       panel.classList.toggle("explore-paused", paused);
       selectMode.hidden = !gm() || !playing || !data;
       exploreButton.setAttribute("aria-pressed", String(exploring));
