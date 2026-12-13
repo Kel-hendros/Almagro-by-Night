@@ -49,6 +49,7 @@ MAP_EDITS = {
         (r'^import \{ PIN_ICON_PATHS,', "import { poiPlaces } from '../../engine/poiIcons';\nimport { PIN_ICON_PATHS,"),
         (r'^export const PIN_PLACE_GROUPS:', 'const ATLAS_PLACE_GROUPS:'),
         (r'^export const PIN_PALETTE:', 'export const PIN_PLACE_GROUPS = poiPlaces(ATLAS_PLACE_GROUPS, TONES);\n\nexport const PIN_PALETTE:'),
+        (r"^  \{ kind: 'icon', icon: icon\('secret', [^\n]+$", r"\g<0>\n  { kind: 'icon', icon: icon('clue', 'Pista', TONES.sea) },"),
         (r"t\('pin\.group\.marks'\)", "'Íconos'"),
         (r'^    \.\.\.PIN_PLACE_GROUPS\.flatMap', '    ...ATLAS_PLACE_GROUPS.flatMap((group) => group.places),\n    ...PIN_PLACE_GROUPS.flatMap'),
     ],

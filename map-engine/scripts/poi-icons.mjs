@@ -19,6 +19,8 @@ try {
 
   assert.deepEqual(PIN_ICON_GROUPS.map(group => group.name), ['Íconos', 'Urbano', 'Gobierno', 'Mundo de Tinieblas', 'Interior']);
   assert.deepEqual(PIN_PALETTE.filter(slot => slot.kind === 'label').map(slot => slot.id), ['number', 'letter']);
+  assert.equal(PIN_ICON_GROUPS[0].places.find(icon => icon.id === 'clue')?.name, 'Pista');
+  assert(PIN_ICON_PATHS.clue);
   const visible = PIN_ICON_GROUPS.flatMap(group => group.places.map(icon => icon.id));
   assert.equal(new Set(visible).size, visible.length);
   assert.deepEqual(PIN_ICON_GROUPS[1].places.map(icon => icon.id), [

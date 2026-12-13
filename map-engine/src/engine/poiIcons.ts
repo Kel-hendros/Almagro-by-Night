@@ -3,6 +3,9 @@ import type { PIN_TONES, PinPlaceGroup } from '../atlas/types/pinIcons';
 // Siluetas originales de la crónica. Un solo path de 512 × 512 para el selector,
 // las texturas de Pixi y los sellos. Los huecos usan el sentido inverso (nonzero).
 export const POI_PATHS = {
+  clue:
+    'M202 22a180 180 0 1 1 0 360a180 180 0 1 1 0 -360Z M202 80a122 122 0 1 0 0 244a122 122 0 1 0 0 -244Z ' +
+    'M108 202a94 94 0 0 1 94 -94v34a60 60 0 0 0 -60 60Z M282 344L344 282L478 416a44 44 0 0 1 -62 62Z',
   'street-sign':
     'M232 24H280V61H472V196H280V225H424V360H280V488H232V360H40V225H232V196H88V61H232Z ' +
     'M132 111V146H351V174L429 128L351 82V111Z M380 275H161V246L83 292L161 338V309H380Z',

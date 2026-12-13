@@ -162,6 +162,7 @@ export const PIN_PALETTE: PinPaletteSlot[] = [
   { kind: 'icon', icon: icon('important', t('pin.icon.important'), TONES.amber) },
   { kind: 'icon', icon: icon('npc', t('pin.icon.npc'), TONES.rose) },
   { kind: 'icon', icon: icon('secret', t('pin.icon.secret'), TONES.stone) },
+  { kind: 'icon', icon: icon('clue', 'Pista', TONES.sea) },
   // Enumerated pins: the store assigns the next free label of the sequence on placement
   { kind: 'label', id: 'number', name: t('pin.label.number'), sample: '1' },
   { kind: 'label', id: 'letter', name: t('pin.label.letter'), sample: 'A' },
