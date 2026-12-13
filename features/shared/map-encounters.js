@@ -110,5 +110,28 @@
     };
   }
 
-  shared.mapEncounters = { create, rename, setStatus, watchTurns, resolveRoute, statusError, watch };
+  // Quien dirige una ficha controla también sus seguidores visibles. Las acciones
+  // extra no agregan dueños. No atravesar un vínculo oculto ni seguir un ciclo.
+  function controlledFollowers(instances, ownsSheet) {
+    const children = new Map(), stack = [], visited = new Set(), controlled = new Set();
+    for (const item of instances) {
+      if (item.visible === false || item.isExtraAction || item.extraActionSourceInstanceId) continue;
+      if (item.isPC && item.characterSheetId && ownsSheet(item.characterSheetId)) stack.push(item);
+      if (!item.followsId) continue;
+      if (!children.has(item.followsId)) children.set(item.followsId, []);
+      children.get(item.followsId).push(item);
+    }
+    while (stack.length) {
+      const item = stack.pop();
+      if (visited.has(item.id)) continue;
+      visited.add(item.id);
+      for (const follower of children.get(item.id) || []) {
+        controlled.add(follower.id);
+        stack.push(follower);
+      }
+    }
+    return controlled;
+  }
+
+  shared.mapEncounters = { controlledFollowers, create, rename, setStatus, watchTurns, resolveRoute, statusError, watch };
 })(window);

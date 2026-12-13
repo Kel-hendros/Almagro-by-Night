@@ -160,6 +160,59 @@ $$;
 revoke all on function map_combat.set_map_follower(uuid,text,text),public.set_map_follower(uuid,text,text) from public,anon;
 grant execute on function map_combat.set_map_follower(uuid,text,text),public.set_map_follower(uuid,text,text) to authenticated;
 
+-- El control se deriva de la cadena actual, sin copiar dueños ni permisos a los tokens.
+-- La función solo se invoca desde las operaciones que validan la escena y el rol.
+create or replace function map_combat.controls_actor(roster jsonb, participant text)
+returns boolean language plpgsql stable set search_path = '' as $$
+declare
+  member jsonb;
+  visited text[] := '{}';
+begin
+  while participant is not null and not participant=any(visited) loop
+    visited := array_append(visited, participant);
+    select i into member from jsonb_array_elements(roster) i
+      where i->>'id'=participant and i->>'isExtraAction' is distinct from 'true';
+    if member is null or member->>'visible' is distinct from 'true' then return false; end if;
+    if member->>'isPC'='true' and exists (
+      select from public.get_my_character_sheet_ids() sid where sid::text=member->>'characterSheetId'
+    ) then return true; end if;
+    participant := member->>'followsId';
+  end loop;
+  return false;
+end;
+$$;
+revoke all on function map_combat.controls_actor(jsonb,text) from public,anon,authenticated;
+
+-- Extiende move_map_token de map_scenes.sql una vez que existe el roster de los encuentros.
+create or replace function public.move_map_token(p_token_id uuid,p_x double precision,p_y double precision)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  t public.map_tokens%rowtype;
+  actor_role text;
+begin
+  if auth.uid() is null then raise insufficient_privilege; end if;
+  if p_x is null or p_y is null or p_x in ('NaN','Infinity','-Infinity') or p_y in ('NaN','Infinity','-Infinity')
+    then raise invalid_parameter_value; end if;
+  select * into t from public.map_tokens where id=p_token_id for update;
+  if not found then raise insufficient_privilege; end if;
+  actor_role := public.map_scene_role(t.scene_id);
+  if actor_role is null then raise insufficient_privilege; end if;
+  if actor_role <> 'narrator' then
+    if t.hidden then raise insufficient_privilege; end if;
+    if not exists (select from public.get_my_character_sheet_ids() sid where sid=t.character_sheet_id)
+      and not exists (
+        select from public.map_scenes s join public.encounters e on e.id=s.encounter_id
+          cross join lateral jsonb_array_elements(e.data->'instances') i
+        where s.id=t.scene_id and e.status='in_game' and i->>'mapTokenId'=t.id::text
+          and i->>'followsId' is not null and map_combat.controls_actor(e.data->'instances',i->>'id')
+      ) then raise insufficient_privilege; end if;
+  end if;
+  update public.map_tokens set x=p_x,y=p_y where id=t.id;
+end;
+$$;
+revoke all on function public.move_map_token(uuid,double precision,double precision) from public,anon;
+grant execute on function public.move_map_token(uuid,double precision,double precision) to authenticated;
+
 -- Actualizar bajo bloqueo de fila. Dos fichas que tiran juntas no se pisan.
 -- El cliente nunca reemplaza el documento del encuentro.
 create or replace function map_combat.change_map_initiative(

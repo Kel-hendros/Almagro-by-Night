@@ -215,6 +215,20 @@ sheet.channels.get("sheet-encounter-bridge-e").notify({new: {
   id:"e", status:"in_game", data:{ instances:[own,extra], round:2, activeInstanceId:"bonus" },
 }});
 assert(bridge.isMyTurn());
+// Un seguidor puede actuar sin iniciar otro turno de sangre para su invocador.
+const ghoul = { id: "ghoul", name: "Ghoul", followsId: "pc", mapTokenId: "npc" };
+const summon = { id: "arm", name: "Tentáculo 1", followsId: "ghoul", mapTokenId: "arm-token" };
+function followerTurn(leader) {
+  sheet.channels.get("sheet-encounter-bridge-e").notify({new: {
+    id: "e", status: "in_game", data: { instances: [own, leader, summon], round: 2, activeInstanceId: "arm" },
+  }});
+  return bridge.snapshot();
+}
+assert.equal(followerTurn(ghoul).followerTurn, "Tentáculo 1");
+assert(!bridge.isMyTurn());
+assert.equal(followerTurn({ ...ghoul, visible: false }).followerTurn, null);
+assert.equal(followerTurn({ ...ghoul, followsId: "arm" }).followerTurn, null);
+
 const map = world(read("fragments/map-scene.html"), "#map-scene?id=s");
 const { w } = map;
 w.localStorage.setItem("currentChronicleId", "c");
@@ -265,6 +279,38 @@ load(w, "features/character-sheets/disciplineRepository.js");
 load(w, "features/character-sheets/modules/dice-system.js");
 load(w, "features/map-scene/participants.js");
 load(w, "features/map-scene/combat-actions.js");
+{
+  const originalRpc = w.supabase.rpc;
+  w.supabase.rpc = async (name, args) => {
+    assert.equal(name, "follower_powers");
+    assert.equal(args.p_encounter_id, "e");
+    return { data: { npc: ["power_fly"] } };
+  };
+  let controlled = new Set();
+  const tokens = {
+    npc: { id: "npc", resource: { kind: "npc", entityId: "private" } },
+    "arm-token": { id: "arm-token", resource: { kind: "archetype", health: 4, maxHealth: 4 } },
+  };
+  const participants = w.ABNMapScene.participants.watch({
+    encounterId: "e",
+    scene: {
+      role: "player", ownsSheet: id => id === "sheet", canMove: t => controlled.has(t.id),
+      setFollowers(ids) { controlled = new Set(ids); return true; },
+    },
+    view: { store: { getState: () => ({ tokens }), subscribe: noop } },
+  }, noop);
+  participants.syncControl([own, ghoul, summon]);
+  await tick();
+  const delegated = participants.get(ghoul);
+  assert.equal(delegated.profile, null);
+  assert.equal(delegated.delegatedPowers[0], w.AEEncounterPowers.getPowerById("power_fly"));
+  assert.equal(participants.get(summon).profile.remaining, 4);
+  participants.syncControl([own, { ...ghoul, followsId: null }, summon]);
+  assert(!participants.get(ghoul).canRead);
+  assert(!participants.get(summon).canRead);
+  participants.stop();
+  w.supabase.rpc = originalRpc;
+}
 const details = w.ABNMapScene.participants.describe({}, {}, {
   "destreza-value": 3, tempDestreza: 1, "astucia-value": 2,
   "magullado-value": 1, "malherido-value": 2,

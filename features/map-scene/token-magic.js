@@ -69,7 +69,7 @@
         const wait = !gm() && active && active.id !== item.id && active.extraActionSourceInstanceId !== item.id;
         const effects = item.effects || {};
         const rows = [];
-        const known = new Set(item.profile?.availablePowers || []);
+        const known = new Set(item.profile?.availablePowers || item.delegatedPowers || []);
         for (const power of global.AEEncounterPowers.MAP_POWERS) {
           const action = power.mapAction;
           const kind = action.effectType || action.type;

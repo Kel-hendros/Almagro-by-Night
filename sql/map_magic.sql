@@ -1,5 +1,90 @@
 -- Después de map_initiative.sql. Estados por participante, independientes de map_tokens.hidden.
 begin;
+-- Obtener las disciplinas del actor, nunca las de su líder.
+create or replace function map_combat.actor_levels(t public.map_tokens)
+returns jsonb language plpgsql stable set search_path = '' as $$
+declare
+  profile jsonb;
+  levels jsonb;
+begin
+  if t.character_sheet_id is not null then
+    select data into profile from public.character_sheets where id=t.character_sheet_id;
+    select jsonb_object_agg(id,lvl) into levels from (
+      select item->>'id' as id, max((item->>'level')::int) lvl
+      from jsonb_array_elements(profile->'disciplines') item
+      where item->>'id' in ('10','11','27','29','44','5') and item->>'level' ~ '^[0-9]{1,2}$'
+      group by 1
+    ) levels_by_id;
+  else
+    profile := t.resource;
+    if profile->>'kind'='npc' then
+      select props into profile from public.chronicle_entities where id=(t.resource->>'entityId')::uuid
+        and kind='npc' and archived_at is null
+        and chronicle_id=(select chronicle_id from public.map_scenes where id=t.scene_id);
+    end if;
+    with traits as (
+      select f->>'name' as label, f->>'value' as val
+        from jsonb_array_elements(profile->'groups') g, jsonb_array_elements(g->'fields') f
+      union all select key,value from jsonb_each_text(profile->'stats')
+    ), normalized as (
+      select case translate(lower(trim(label)),'óÓ','oo')
+        when 'obtenebracion' then '27' when 'obtenebration' then '27'
+        when 'fortaleza' then '11' when 'fortitude' then '11'
+        when 'celeridad' then '5' when 'celerity' then '5'
+        when 'ofuscacion' then '29' when 'obfuscate' then '29'
+        when 'extincion' then '10' when 'quietus' then '10'
+        when 'vuelo' then '44' when 'flight' then '44'
+      end as id, val
+      from traits where val ~ '^[0-9]{1,2}$'
+    )
+    select jsonb_object_agg(id,lvl) into levels from (
+      select id,max(val::int) lvl from normalized where id is not null group by id
+    ) levels_by_id;
+  end if;
+  return coalesce(levels,'{}'::jsonb);
+end;
+$$;
+revoke all on function map_combat.actor_levels(public.map_tokens) from public,anon,authenticated;
+
+-- Para una ficha ajena o un PNJ de Mundo, exponer únicamente los poderes utilizables.
+create or replace function map_combat.follower_powers(p_encounter_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  roster jsonb;
+  scene uuid;
+  token public.map_tokens%rowtype;
+  levels jsonb;
+  result jsonb := '{}';
+  powers jsonb;
+begin
+  select e.data->'instances',s.id into roster,scene
+    from public.encounters e join public.map_scenes s on s.encounter_id=e.id
+    where e.id=p_encounter_id and e.status='in_game';
+  if auth.uid() is null or scene is null or public.map_scene_role(scene) is distinct from 'player'
+    then raise insufficient_privilege; end if;
+  for token in select t.* from public.map_tokens t
+    join jsonb_array_elements(roster) i on i->>'mapTokenId'=t.id::text
+    where t.scene_id=scene and not t.hidden and i->>'followsId' is not null
+      and (t.character_sheet_id is not null or t.resource->>'kind'='npc')
+      and map_combat.controls_actor(roster,i->>'id')
+  loop
+    levels := map_combat.actor_levels(token);
+    select coalesce(jsonb_agg(power),'[]'::jsonb) into powers from (values
+      ('power_obfuscation_veil','29',1),('power_fly','44',1),('power_quietus_silence_sphere','10',1),
+      ('power_obtenebration_night_shroud','27',2),('power_obtenebration_tentacles','27',3)
+    ) v(power,disc,minimum) where (levels->>disc)::int>=minimum;
+    result := result || jsonb_build_object(token.id::text,powers);
+  end loop;
+  return result;
+end;
+$$;
+create or replace function public.follower_powers(p_encounter_id uuid)
+returns jsonb language sql security invoker set search_path = '' as $$
+  select map_combat.follower_powers(p_encounter_id);
+$$;
+revoke all on function map_combat.follower_powers(uuid),public.follower_powers(uuid) from public,anon;
+grant execute on function map_combat.follower_powers(uuid),public.follower_powers(uuid) to authenticated;
+
 create or replace function map_combat.change_map_trait(
   p_encounter_id uuid, p_token_id uuid, p_key text, p_value numeric
 ) returns void language plpgsql security definer set search_path = '' as $$
@@ -11,7 +96,6 @@ declare
   role_name text;
   conditions jsonb;
   effects jsonb;
-  sheet jsonb;
   levels jsonb;
   needed int;
   minimum int := 1;
@@ -35,8 +119,7 @@ begin
     where i->>'isExtraAction' is distinct from 'true' and i->>'mapTokenId'=t.id::text;
   if actor is null then raise insufficient_privilege; end if;
   if role_name <> 'narrator' then
-    if t.hidden or t.character_sheet_id is null
-       or not exists (select from public.get_my_character_sheet_ids() sid where sid=t.character_sheet_id)
+    if t.hidden or not map_combat.controls_actor(d->'instances',actor->>'id')
        or not exists (select from public.map_scenes where id=t.scene_id and status='in_game')
     then raise insufficient_privilege; end if;
   end if;
@@ -83,17 +166,9 @@ begin
       select from jsonb_array_elements(d->'instances') i where i->>'id'=d->>'activeInstanceId'
         and (i->>'id'=actor->>'id' or i->>'extraActionSourceInstanceId'=actor->>'id')
     ) then raise insufficient_privilege; end if;
-    if t.character_sheet_id is not null then
-      select data into sheet from public.character_sheets where id=t.character_sheet_id;
-      select jsonb_object_agg(id,lvl) into levels from (
-        select item->>'id' as id, max((item->>'level')::int) lvl
-        from jsonb_array_elements(sheet->'disciplines') item
-        where item->>'id' in ('10','11','27','29','44','5') and item->>'level' ~ '^[0-9]{1,2}$'
-        group by 1
-      ) levels_by_id;
-      if role_name <> 'narrator' and coalesce((levels->>needed::text)::int,0)<minimum then
-        raise insufficient_privilege;
-      end if;
+    levels := map_combat.actor_levels(t);
+    if role_name <> 'narrator' and coalesce((levels->>needed::text)::int,0)<minimum then
+      raise insufficient_privilege;
     end if;
   end if;
 
@@ -105,21 +180,6 @@ begin
     end if;
     if exists (select from public.map_tokens where scene_id=t.scene_id and resource->>'summonedBy'=actor->>'id')
       then raise exception 'Ya hay brazos invocados'; end if;
-    if t.character_sheet_id is null then
-      sheet := t.resource;
-      if sheet->>'kind'='npc' then
-        select props into sheet from public.chronicle_entities where id=(t.resource->>'entityId')::uuid
-          and chronicle_id=(select chronicle_id from public.map_scenes where id=t.scene_id);
-      end if;
-      select jsonb_object_agg(case name when 'obtenebracion' then '27' when 'fortaleza' then '11' else '5' end, lvl)
-        into levels from (
-          select translate(lower(f->>'name'),'ó','o') as name, (f->>'value')::int as lvl
-          from jsonb_array_elements(sheet->'groups') g, jsonb_array_elements(g->'fields') f
-          where f->>'value' ~ '^[0-9]{1,2}$'
-          union all select translate(lower(key),'ó','o'), value::int from jsonb_each_text(sheet->'stats')
-          where value ~ '^[0-9]{1,2}$'
-        ) a where name in ('obtenebracion','fortaleza','celeridad');
-    end if;
     strength := coalesce((levels->>'27')::int,3) + coalesce((levels->>'11')::int,0);
     dex := coalesce((levels->>'27')::int,3) + coalesce((levels->>'5')::int,0);
     for v in

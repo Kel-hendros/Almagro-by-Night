@@ -46,24 +46,28 @@
     let sheets = new Map(), entities = new Map();
     let channel, disposed = false, revision = 0, signature = "", previous = new Map();
     const getTokens = () => view?.store.getState().tokens || {};
-    const allowed = (t) => gm || (!t.hidden && t.characterSheetId && scene.canMove(t));
+    const allowed = (t) => gm || (!t.hidden && scene.canMove(t));
+    const ownSheet = (t) => t.characterSheetId && (gm || scene.ownsSheet(t.characterSheetId));
+    let delegated = [], powers = {};
     let ids = [], npcs = [];
     async function refresh() {
       if (disposed) return;
       const mine = ++revision;
-      const [people, world] = await Promise.all([
+      const [people, world, actions] = await Promise.all([
         ids.length ? db.from("character_sheets").select(select).in("id", ids) : {},
         npcs.length ? db.from("chronicle_entities").select("id,props").eq("chronicle_id", scene.scene.chronicleId)
           .eq("kind", "npc").in("id", npcs) : {},
+        delegated.length ? db.rpc("follower_powers", { p_encounter_id: opening.encounterId }) : {},
       ]);
       if (disposed || mine !== revision) return;
+      powers = actions.data || {};
       sheets = new Map((people.data || []).map((r) => [r.id, Object.fromEntries(fields.map((key, i) => [key, r["f" + i]]))]));
       entities = new Map((world.data || []).map((r) => [r.id, r.props]));
       onChange();
     }
-    function update() {
+    function update(force = false) {
       const tokens = Object.values(getTokens()).filter((t) => !["decor", "object"].includes(t.resource?.kind));
-      if (previous.size === tokens.length && tokens.every((t) => {
+      if (!force && previous.size === tokens.length && tokens.every((t) => {
         const p = previous.get(t.id);
         return p && p.characterSheetId === t.characterSheetId && p.hidden === t.hidden && p.resource === t.resource &&
           p.name === t.name && p.color === t.color && p.imageUrl === t.imageUrl &&
@@ -71,9 +75,12 @@
       })) return;
       previous = new Map(tokens.map((t) => [t.id, t]));
       const permitted = tokens.filter(allowed);
-      ids = [...new Set(permitted.map((t) => t.characterSheetId).filter(Boolean))].sort();
-      npcs = permitted.filter((t) => t.resource?.kind === "npc").map((t) => t.resource.entityId).sort();
-      const next = JSON.stringify([ids, npcs]);
+      ids = [...new Set(permitted.filter(ownSheet).map((t) => t.characterSheetId))].sort();
+      npcs = gm ? permitted.filter((t) => t.resource?.kind === "npc").map((t) => t.resource.entityId).sort() : [];
+      // Una delegación permite actuar, no consultar fichas ajenas ni las notas de Mundo.
+      delegated = gm ? [] : permitted.filter(t => !ownSheet(t) && (t.characterSheetId || t.resource?.kind === "npc"))
+        .map(t => t.id).sort();
+      const next = JSON.stringify([ids, npcs, delegated]);
       if (signature !== next) {
         signature = next;
         if (channel) void db.removeChannel(channel);
@@ -95,6 +102,12 @@
     update();
     global.addEventListener("focus", refresh);
     return {
+      syncControl(instances) {
+        if (gm || !scene.setFollowers) return;
+        const ids = global.ABNShared.mapEncounters.controlledFollowers(instances, id => scene.ownsSheet(id));
+        const controlled = instances.filter(i => ids.has(i.id) && i.mapTokenId).map(i => i.mapTokenId);
+        if (scene.setFollowers(controlled)) update(true);
+      },
       async changeHealth(item, type, delta) {
         const { data, error } = await db.rpc("change_map_health", {
           p_encounter_id: opening.encounterId, p_token_id: item.token.id,
@@ -117,7 +130,9 @@
         const sheet = sheets.get(row.characterSheetId);
         const npc = entities.get(token?.resource?.entityId);
         const ready = row.isPC ? !!sheet : token?.resource?.kind !== "npc" || !!npc;
-        return { token, canRead, profile: canRead && ready ? describe(token, row, sheet, npc) : null };
+        const delegatedPowers = canRead && !ready ? (powers[token.id] || [])
+          .map(id => global.AEEncounterPowers.getPowerById(id)).filter(Boolean) : [];
+        return { token, canRead, delegatedPowers, profile: canRead && ready ? describe(token, row, sheet, npc) : null };
       },
       stop() {
         disposed = true;

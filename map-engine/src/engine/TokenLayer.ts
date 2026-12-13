@@ -279,6 +279,16 @@ export class TokenLayer {
 
   private permissions(view: TokenView, token: MapToken): void {
     const movable = this.deps.canMove(token);
+    // Si se desvincula el seguidor durante un arrastre, no enviar el destino.
+    const drag = this.dragging;
+    if (!movable && drag?.id === token.id && !this.deps.canEdit()) {
+      this.dragging = null;
+      this.deps.viewport.plugins.resume('drag');
+      this.deps.ruler?.end();
+      view.target = { x: token.x, y: token.y };
+      view.root.position.set(token.x, token.y);
+      this.deps.requestRender();
+    }
     view.root.cursor = movable ? 'grab' : 'default';
     view.root.eventMode = isDecor(token) && !movable ? 'none' : 'static';
   }

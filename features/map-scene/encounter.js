@@ -366,6 +366,7 @@
       info.append(element("span", "turn-name", item.name));
       const tags = [];
       if (item.isExtraAction) tags.push("Acción adicional");
+      else if (!narrator && item.followsId && item.canRead && !opening.scene.ownsSheet?.(item.characterSheetId)) tags.push("Tu seguidor");
       else if (item.isPC) tags.push(!narrator && item.canRead ? "Tu personaje" : "PJ");
       else if (item.token) tags.push("PNJ");
       if (item.profile?.down) tags.push("Fuera de acción");
@@ -534,6 +535,7 @@
     const stop = global.ABNShared.mapEncounters.watchTurns(opening.encounterId, (latest, failure) => {
       data = latest;
       error = failure;
+      participants.syncControl(data?.instances || []);
       render();
     });
     return () => {

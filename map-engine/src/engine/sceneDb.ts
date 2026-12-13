@@ -86,6 +86,9 @@ export interface OpenSceneOptions {
 export interface OpenScene {
   readonly role: SceneRole;
   readonly scene: SceneInfo;
+  ownsSheet(id: string): boolean;
+  /** Se recalcula con cada cambio de iniciativa, sin copiar datos a map_tokens. */
+  setFollowers(tokenIds: string[]): boolean;
   /** Si quien mira puede mover este token. */
   canMove(token: MapToken): boolean;
   /** Contar a los demás cómo está el puntero láser de quien mira. */
@@ -943,7 +946,10 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   const drags = tokenDragSender((message) => send('drag', message));
 
-  const mine = (token: MapToken) => !!token.characterSheetId && mySheets.has(token.characterSheetId);
+  let followers = new Set<string>();
+  const mine = (token: MapToken) => !token.hidden && (
+    (!!token.characterSheetId && mySheets.has(token.characterSheetId)) || followers.has(token.id)
+  );
   const doors = doorRequests({
     store, send, mine, narrator: role === 'narrator',
     inGame: () => scene.status === 'in_game',
@@ -1083,6 +1089,14 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   return {
     role,
     get scene() { return scene; },
+    ownsSheet: (id) => mySheets.has(id),
+    setFollowers(ids) {
+      if (role !== 'player' || (followers.size === ids.length && ids.every(id => followers.has(id)))) return false;
+      followers = new Set(ids);
+      doors.refresh();
+      view.refreshPermissions();
+      return true;
+    },
     canMove: (token) => role === 'narrator' || mine(token),
     requestDoor: doors.request,
     sendLaser(state) {
