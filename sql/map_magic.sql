@@ -131,7 +131,7 @@ begin
     loop
       summoned := summoned + 1;
       insert into public.map_tokens(scene_id,x,y,name,image_url,color,hidden,resource)
-      values(t.scene_id,v.px,v.py,'Tentáculo '||summoned,'images/svgs/tentaculo.svg',t.color,t.hidden,
+      values(t.scene_id,v.px,v.py,'Tentáculo '||summoned,'images/map-powers/brazo-del-abismo.webp',t.color,t.hidden,
         jsonb_build_object('kind','archetype','summonType','tentacle','summonedBy',actor->>'id',
           'health',4,'maxHealth',4,'stats',jsonb_build_object('Fuerza',strength,'Destreza',dex)));
     end loop;
@@ -152,5 +152,9 @@ revoke all on function map_combat.change_map_trait(uuid,uuid,text,numeric),
   public.change_map_trait(uuid,uuid,text,numeric) from public,anon;
 grant execute on function map_combat.change_map_trait(uuid,uuid,text,numeric),
   public.change_map_trait(uuid,uuid,text,numeric) to authenticated;
+-- Conservar retratos personalizados. Solo sustituir el icono original de la invocación.
+update public.map_tokens set image_url='images/map-powers/brazo-del-abismo.webp'
+  where resource->>'summonType'='tentacle'
+    and (image_url is null or image_url='images/svgs/tentaculo.svg');
 notify pgrst,'reload schema';
 commit;

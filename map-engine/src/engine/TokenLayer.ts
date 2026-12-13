@@ -1,4 +1,5 @@
 import { CanvasSource, Circle, Container, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
+import { AnimatedPortrait, ARM, ARM_SHEET } from './animatedPortrait';
 import { blockingWalls, containsPoint, decorBox, decorHitArea, holdDecor, isDecor } from './decor';
 import type { Viewport } from 'pixi-viewport';
 import type { MapSize } from '../atlas/online/movement/movementWalls';
@@ -120,6 +121,7 @@ interface TokenView {
   target: { x: number; y: number };
   /** El cartel de su altura, si no está en el piso. */
   chip?: HeightChip;
+  animation?: AnimatedPortrait;
 }
 
 /** El nombre de un token debajo de él, como lo dibuja Atlas (`TokenUIRenderer`): un cartel redondeado contra su borde de abajo. */
@@ -193,6 +195,8 @@ export class TokenLayer {
   private readonly hiddenIcon = new HiddenTokenIcon();
   /** El zoom con que se pusieron los carteles de altura: tienen un tamaño fijo en la pantalla. */
   private chipZoom = 0;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private elapsed = 0;
 
   constructor(private readonly deps: TokenLayerDeps) {
     this.factory = new SpriteFactory(deps.grid);
@@ -294,7 +298,7 @@ export class TokenLayer {
     this.container.destroy({ children: true });
     this.views.clear();
     for (const texture of this.initialsArts.values()) texture.destroy(true);
-    for (const [url, texture] of this.portraits) if (texture) void unloadAsset(url);
+    for (const [url, texture] of this.portraits) if (texture) void unloadAsset(url === ARM ? ARM_SHEET : url);
   }
 
   private sync(): void {
@@ -362,14 +366,19 @@ export class TokenLayer {
     const entity: TokenEntity = {
       kind: 'token', id: token.id, x: 0, y: 0, size: token.size, imagePath: token.imageUrl ?? '', ringColor: hexColor(token.color),
     };
-    const texture = this.artOf(token);
+    const art = this.artOf(token);
+    const animation = token.imageUrl === ARM && this.portraits.get(ARM) === art
+      ? new AnimatedPortrait(art, token.id) : null;
+    const texture = animation?.texture ?? art;
     void this.factory.createTokenSprite(entity, texture, heldArt(texture)).then((group) => {
       if (this.destroyed || drawing !== view.drawing || view.root.destroyed) {
         this.factory.destroyTokenSprite(group);
+        animation?.texture.destroy(false);
         return;
       }
       this.clearView(view);
       view.group = group;
+      if (animation) view.animation = animation;
       view.root.addChild(group);
       // Un token oculto lo ve solo el narrador: a medias y con el ojo tachado, como en Atlas.
       group.alpha = token.hidden ? HIDDEN_TOKEN_ALPHA : 1;
@@ -422,6 +431,8 @@ export class TokenLayer {
     if (!view.group) return;
     this.factory.destroyTokenSprite(view.group);
     view.group = null;
+    view.animation?.texture.destroy(false);
+    delete view.animation;
   }
 
   /** El retrato del token si ya cargó; si no, sus iniciales, y el retrato se pide. */
@@ -444,12 +455,13 @@ export class TokenLayer {
 
   private loadPortrait(url: string): void {
     this.portraitLoads.add(url);
-    loadAsset<Texture>({ src: url, parser: 'texture', data: { autoGenerateMipmaps: true, scaleMode: 'linear' } })
+    const src = url === ARM ? ARM_SHEET : url;
+    loadAsset<Texture>({ src, parser: 'texture', data: { autoGenerateMipmaps: true, scaleMode: 'linear' } })
       .then((texture) => (texture instanceof Texture ? texture : null), () => null)
       .then((texture) => {
         this.portraitLoads.delete(url);
         if (this.destroyed) {
-          if (texture) void unloadAsset(url);
+          if (texture) void unloadAsset(src);
           return;
         }
         this.portraits.set(url, texture);
@@ -641,8 +653,10 @@ export class TokenLayer {
       for (const view of this.views.values()) this.placeChip(view);
     }
     const share = 1 - Math.exp(-ticker.deltaMS / FOLLOW_TIME_CONSTANT_MS);
-    let moved = false;
+    let moved = false, animated = false;
+    if (!this.reducedMotion.matches) this.elapsed += ticker.deltaMS;
     for (const [id, view] of this.views) {
+      if (view.root.visible && view.animation?.advance(this.elapsed)) animated = true;
       if (this.dragging?.moved && this.dragging.starts.has(id)) continue;
       const dx = view.target.x - view.root.x;
       const dy = view.target.y - view.root.y;
@@ -651,6 +665,7 @@ export class TokenLayer {
       else view.root.position.set(view.root.x + dx * share, view.root.y + dy * share);
       moved = true;
     }
+    if (animated) this.deps.requestRender();
     if (moved) this.deps.onShownChange?.();
   };
 }

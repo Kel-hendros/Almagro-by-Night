@@ -54,7 +54,7 @@
         defaultCount: 2,
         minCount: 1,
         maxCount: 12,
-        imageUrl: "images/svgs/tentaculo.svg",
+        imageUrl: "images/map-powers/brazo-del-abismo.webp",
       },
     },
     {

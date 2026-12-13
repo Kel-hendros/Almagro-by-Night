@@ -179,6 +179,7 @@ assert.equal((await caster()).effects.silence_sphere,true);
 await assert.rejects(trait("power_obtenebration_tentacles",13),{code:"22023"});
 await trait("power_obtenebration_tentacles",2);
 assert.equal((await active()).instances.length,5);
+assert.equal((await q("select count(*)::int n from map_tokens where image_url='images/map-powers/brazo-del-abismo.webp'"))[0].n,2);
 await trait("power_obtenebration_tentacles",0);
 assert.equal((await active()).instances.length,3);
 await as(n);
