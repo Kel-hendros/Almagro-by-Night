@@ -196,7 +196,7 @@ Con clic derecho sobre un PNJ o una copia de arquetipo, elegir **Al ser descubie
 
 El cliente de cada jugador evalúa lo que ve ahora con sus personajes y seguidores. Cuentan las posiciones confirmadas y los cambios de iluminación o visibilidad. La memoria del mapa, el arrastre y la vista previa del narrador quedan fuera. Con iluminación desactivada, los puntos sin niebla ya son visibles. Las chinchetas mantienen su estado de publicación independiente. Para una chincheta privada se comparte la posición del disparador, sin el nombre ni la nota.
 
-El primer aviso recibido identifica al grupo y permite centrar el mapa, continuar o pasar a combate. La pausa se guarda cuando llega ese aviso. Un movimiento confirmado antes de recibirlo conserva su resultado, incluso si se hizo en otra ventana.
+El aviso identifica al grupo y permite centrar el mapa, dejar la exploración en pausa, continuar o pasar a combate. Al elegir **Dejar en pausa**, el aviso se cierra y la iniciativa indica **En pausa**. Desde ahí el narrador puede reanudar con ▶ o elegir **Combate** en el selector. La pausa manual solo se indica en la barra. Un movimiento confirmado antes de recibirlo conserva su resultado, incluso si se hizo en otra ventana.
 
 ### Memoria individual
 

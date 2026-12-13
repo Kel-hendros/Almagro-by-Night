@@ -1182,7 +1182,13 @@ w.supabase.rpc = prevRpc;
     if (method === "map_explore") return { data:{ free:10, max:20 } };
     if (method !== "map_discovery") return prevRpc(method,args);
     rpc.push(args.p_op);
-    state = { ...state, explorePaused: args.p_op === "pause" };
+    if (args.p_op === "ack") {
+      const slot = args.p_kind + ":" + args.p_target;
+      assert.equal(state.discoveries[slot].key, args.p_key);
+      state = { ...state, discoveries: { ...state.discoveries, [slot]: { ...state.discoveries[slot], ack:true } } };
+    } else {
+      state = { ...state, explorePaused: args.p_op === "pause" };
+    }
     return { data: state };
   };
   publish();
@@ -1192,7 +1198,9 @@ w.supabase.rpc = prevRpc;
   pause.click();
   await tick();
   assert(!map.get("#map-turns").open);
-  assert.equal(map.get(".explore-alert-title").textContent, "Exploración pausada");
+  assert(map.get(".explore-alert").hidden);
+  assert.equal(map.get("#map-turns-select").selectedOptions[0].textContent, "En pausa");
+  assert.equal(pause.title, "Continuar exploración");
   pause.click();
   await tick();
   assert.deepEqual(rpc, ["pause","resume"]);
@@ -1206,10 +1214,33 @@ w.supabase.rpc = prevRpc;
   map.get(".explore-alert-row button").click();
   assert.equal(centered.at(-1),"h");
   opening.turnsPreview(true);
-  assert.equal(map.get(".explore-alert").textContent, "Exploración pausada");
+  assert(map.get(".explore-alert").hidden && !map.get(".explore-alert").textContent);
+  assert.equal(map.get("#map-turns-mode").textContent, "Exploración pausada");
   assert(pause.hidden && !opening.discovery.menu("pin","chapel").length);
   opening.discovery.checkSight(() => true);
   assert.equal(rpc.length,2);
+  opening.turnsPreview(false);
+  const decisions = () => [...map.get(".explore-alert-actions").querySelectorAll("button")];
+  assert.deepEqual(decisions().map(b => b.textContent), ["Dejar en pausa","Pasar a combate","Continuar"]);
+  decisions()[0].click();
+  await tick();
+  publish();
+  assert.deepEqual(rpc, ["pause","resume","ack"]);
+  assert(state.explorePaused && map.get(".explore-alert").hidden);
+  assert.equal(pause.title, "Continuar exploración");
+  assert(!map.get("#map-turns-select").hidden);
+  pause.click();
+  await tick();
+  assert(!state.explorePaused && map.get(".explore-alert").hidden);
+  assert.equal(map.get("#map-turns-select").selectedOptions[0].textContent, "Exploración");
+  state = { ...state, discoveries: {
+    "npc:h": { kind:"npc", id:"h", mode:"notify", firedBy:"v", key:"next" },
+  }};
+  publish();
+  decisions()[0].click();
+  await tick();
+  assert.deepEqual(rpc.slice(-2), ["pause","ack"]);
+  assert(state.explorePaused && map.get(".explore-alert").hidden);
   w.supabase.rpc = prevRpc;
 }
 stop();

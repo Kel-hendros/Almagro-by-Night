@@ -28,6 +28,7 @@
         });
         if (result.error) throw result.error;
         if (!disposed && data === before) apply(result.data);
+        return true;
       } catch {
         if (disposed) return;
         if (op === "fire") {
@@ -93,11 +94,25 @@
       if (!pending) return;
       void send("fire", { p_kind: pending.kind, p_target: pending.id, p_key: pending.key, p_actor: actor.id });
     }
-    const toggle = () => send(data.explorePaused ? "resume" : "pause");
+    const unread = () => rules().filter(rule => rule.firedBy && !rule.ack);
+    const dismiss = rule => send("ack", { p_kind: rule.kind, p_target: rule.id, p_key: rule.key });
+
+    // Cerrar únicamente los avisos que el narrador tenía a la vista al decidir.
+    // Reanudar ya confirma las pausas en la mesa. Mantener la pausa no toca el turno.
+    async function decide(paused, alerts) {
+      if (paused && !data.explorePaused && !await send("pause")) return;
+      for (const rule of alerts) {
+        if (!paused && rule.mode === "pause") continue;
+        if (!data?.exploreId || !await dismiss(rule)) return;
+      }
+      if (paused || !data?.explorePaused) return;
+      const newPause = unread().some(rule => rule.mode === "pause" && !alerts.some(a => a.key === rule.key));
+      if (!newPause) await send("resume");
+    }
     pause.onclick = event => {
       event.stopPropagation();
       event.preventDefault();
-      if (data?.exploreId) void toggle();
+      if (data?.exploreId) void decide(!data.explorePaused, unread());
     };
     function render(snapshot) {
       data = snapshot;
@@ -111,36 +126,38 @@
       }
       card.replaceChildren();
       card.hidden = true;
-      if (!data?.exploreId) return;
-      const alerts = gm() ? rules().filter(r => r.firedBy && !r.ack) : [];
-      if (!alerts.length && !paused) return;
+      if (!gm() || !data?.exploreId) return;
+      const alerts = unread();
+      if (!alerts.length) return;
       card.hidden = false;
       const title = element("strong", "explore-alert-title", paused ? "Exploración pausada" : "Descubrimiento");
       title.prepend(ns.atlasControls.icon(paused ? "circle-pause" : "bell"));
       card.append(title);
-      if (gm()) {
-        const state = view.store.getState();
-        for (const rule of alerts) {
-          const who = data.instances.find(i => i.id === rule.firedBy)?.name || "Un jugador";
-          const pin = rule.kind === "pin";
-          const name = pin ? state.pins[rule.id]?.name || "una chincheta" : state.tokens[rule.id]?.name || "un PNJ";
-          const row = element("div", "explore-alert-row");
-          row.append(element("span", "", who + (pin ? " vio " : " descubrió a ") + name),
-            action("Centrar", () => pin ? view.centerPin(rule.id) : view.centerToken(rule.id)));
-          if (!paused || rule.mode !== "pause") {
-            const ack = action("", () => send("ack", { p_kind: rule.kind, p_target: rule.id, p_key: rule.key }));
-            ack.className = "btn-icon";
-            ack.title = "Descartar aviso";
-            ack.setAttribute("aria-label", ack.title);
-            ack.append(ns.atlasControls.icon("x"));
-            row.append(ack);
-          }
-          card.append(row);
+      const state = view.store.getState();
+      for (const rule of alerts) {
+        const who = data.instances.find(i => i.id === rule.firedBy)?.name || "Un jugador";
+        const pin = rule.kind === "pin";
+        const name = pin ? state.pins[rule.id]?.name || "una chincheta" : state.tokens[rule.id]?.name || "un PNJ";
+        const row = element("div", "explore-alert-row");
+        row.append(element("span", "", who + (pin ? " vio " : " descubrió a ") + name),
+          action("Centrar", () => pin ? view.centerPin(rule.id) : view.centerToken(rule.id)));
+        if (rule.mode !== "pause") {
+          const ack = action("", () => dismiss(rule));
+          ack.className = "btn-icon";
+          ack.title = "Descartar aviso";
+          ack.setAttribute("aria-label", ack.title);
+          ack.append(ns.atlasControls.icon("x"));
+          row.append(ack);
         }
-        const actions = element("div", "explore-alert-actions");
-        actions.append(action("Pasar a combate", combat), action(paused ? "Continuar" : "Pausar", toggle, true));
-        card.append(actions);
+        card.append(row);
       }
+      const actions = element("div", "explore-alert-actions");
+      actions.append(
+        action(paused ? "Dejar en pausa" : "Pausar", () => decide(true, alerts)),
+        action("Pasar a combate", combat),
+        action("Continuar", () => decide(false, alerts), true),
+      );
+      card.append(actions);
       global.ABNMapEngine?.drawAtlasIcons?.(card);
     }
     return {

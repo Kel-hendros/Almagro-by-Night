@@ -527,7 +527,10 @@
       if (!data?.activeInstanceId) startedOnce = !!data?.combatReady;
       const playing = opening.scene.scene.status === "in_game";
       const combatMode = active || data?.combatReady;
-      mode.textContent = exploring ? "Exploración" : combatMode ? "Combate" : "Iniciativa";
+      const paused = exploring && !!data.explorePaused;
+      panel.classList.toggle("explore-paused", paused);
+      mode.textContent = paused ? "Exploración pausada" : exploring ? "Exploración" : combatMode ? "Combate" : "Iniciativa";
+      selectMode.querySelector('[value="explore"]').textContent = paused ? "En pausa" : "Exploración";
       selectMode.hidden = !gm() || !playing || !data;
       mode.hidden = !selectMode.hidden;
       selectMode.value = exploring ? "explore" : "combat";

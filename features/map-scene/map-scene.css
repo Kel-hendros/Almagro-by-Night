@@ -1372,7 +1372,8 @@ button.turn-person:hover {
     max-width: 125px;
     min-width: 0;
 }
-#map-turns-select:hover { color: var(--color-accent); }
+#map-turns-select:hover,
+#map-turns.explore-paused :is(#map-turns-select, #map-turns-mode) { color: var(--color-accent); }
 #map-turns-next { color: var(--color-accent); }
 #map-turns-pause[hidden] { display: none; }
 #map-turns-pause { width: 28px; height: 28px; padding: 5px; }
@@ -1407,7 +1408,8 @@ button.turn-person:hover {
 .explore-alert svg { width: 17px; height: 17px; }
 .explore-alert-row span { flex: 1; overflow-wrap: anywhere; }
 .explore-alert-row button { flex: none; }
-.explore-alert-actions { justify-content: flex-end; flex-wrap: wrap; }
+.explore-alert-actions { justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.explore-alert .btn--sm { height: 32px; padding: 5px 9px; }
 @media (max-width: 1090px) {
     .explore-alert:not([hidden]) { top: 72px; }
 }
