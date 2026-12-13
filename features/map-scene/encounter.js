@@ -101,6 +101,12 @@
     const next = el("map-turns-next");
     const mode = el("map-turns-mode");
     const selectMode = el("map-turns-select");
+    const exploreButton = el("map-turns-explore");
+    const combatButton = el("map-turns-combat");
+    global.ABNMapEngine?.drawAtlasIcons?.(selectMode);
+    for (const button of [exploreButton, combatButton]) {
+      ns.atlasControls.tooltip(button, () => ({ label: button.getAttribute("aria-label") }));
+    }
     selectMode.onclick = controls.onclick = event => event.stopPropagation();
     for (const button of [npcs, next]) ns.atlasControls.tooltip(button, () => ({ label: button.title }));
     const turns = global.AEEncounterTurns;
@@ -529,12 +535,20 @@
       const combatMode = active || data?.combatReady;
       const paused = exploring && !!data.explorePaused;
       panel.classList.toggle("explore-paused", paused);
-      mode.textContent = paused ? "Exploración pausada" : exploring ? "Exploración" : combatMode ? "Combate" : "Iniciativa";
-      selectMode.querySelector('[value="explore"]').textContent = paused ? "En pausa" : "Exploración";
       selectMode.hidden = !gm() || !playing || !data;
-      mode.hidden = !selectMode.hidden;
-      selectMode.value = exploring ? "explore" : "combat";
-      selectMode.disabled = busy;
+      exploreButton.setAttribute("aria-pressed", String(exploring));
+      combatButton.setAttribute("aria-pressed", String(!exploring));
+      exploreButton.disabled = combatButton.disabled = busy;
+      mode.hidden = !selectMode.hidden && !paused;
+      const label = mode.hidden ? "" : paused ? (selectMode.hidden ? "Exploración pausada" : "En pausa")
+        : exploring ? "Exploración" : combatMode ? "Combate" : "Iniciativa";
+      if (mode.textContent !== label) {
+        mode.textContent = label;
+        if (selectMode.hidden && (exploring || combatMode)) {
+          mode.prepend(ns.atlasControls.icon(exploring ? "footprints" : "swords"));
+          global.ABNMapEngine?.drawAtlasIcons?.(mode);
+        }
+      }
       controls.hidden = !gm() || !rows.length || exploring;
       if (exploring) {
         const groups = rows.filter(r => r.explore?.leader === r.id);
@@ -571,14 +585,14 @@
       if (turns.nextTurn(state) && state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
     }
     next.onclick = advanceTurn;
-    selectMode.onchange = () => {
-      const combat = selectMode.value === "combat";
-      selectMode.value = combat ? "explore" : "combat";
-      if (!gm() || busy) return;
-      if (!combat && !global.confirm("¿Finalizar el combate? Se limpian las iniciativas y las acciones extra y empieza una ronda de exploración.")) return;
-      selectMode.disabled = true;
-      void save(combat ? "prepare" : "reset");
-    };
+    function changeMode(event) {
+      if (!gm() || busy || selectMode.hidden || event.currentTarget.getAttribute("aria-pressed") === "true") return;
+      const toCombat = event.currentTarget === combatButton;
+      if (!toCombat && !global.confirm("¿Finalizar el combate? Se limpian las iniciativas y las acciones extra y empieza una ronda de exploración.")) return;
+      exploreButton.disabled = combatButton.disabled = true;
+      void save(toCombat ? "prepare" : "reset");
+    }
+    exploreButton.onclick = combatButton.onclick = changeMode;
     opening.updateTurns = render;
     opening.turnsPreview = (enabled) => {
       combat.reset();
@@ -612,7 +626,8 @@
       panel.hidden = true;
       controls.inert = list.inert = false;
       opening.updateTurns = opening.turnsPreview = null;
-      npcs.onclick = next.onclick = selectMode.onchange = selectMode.onclick = controls.onclick = null;
+      exploreButton.onclick = combatButton.onclick = null;
+      npcs.onclick = next.onclick = selectMode.onclick = controls.onclick = null;
       list.replaceChildren();
       ns.atlasControls.dropStaleTooltip();
       round.textContent = "";

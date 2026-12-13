@@ -1084,6 +1084,8 @@ button.map-scene__menu-row:disabled {
     overscroll-behavior: contain;
 }
 #map-turns summary {
+    box-sizing: border-box;
+    min-height: 50px;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1363,23 +1365,46 @@ button.turn-person:hover {
     display: none;
 }
 #map-turns-controls:not([hidden]) { gap: 4px; }
-#map-turns-select {
-    appearance: auto;
-    border: 0;
-    font: inherit;
+#map-turns-select:not([hidden]) {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 10px;
+    background: var(--color-bg-base);
+}
+#map-turns-explore { --mode-color: var(--color-success); }
+#map-turns-combat { --mode-color: var(--color-danger); }
+#map-turns-select .btn-icon {
+    width: 33px;
+    height: 28px;
+    border-radius: 7px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-text-secondary);
+}
+#map-turns-select .btn-icon:hover {
     background: var(--color-bg-surface);
     color: var(--color-text-primary);
-    cursor: pointer;
-    max-width: 125px;
-    min-width: 0;
 }
-#map-turns-select:hover,
-#map-turns.explore-paused :is(#map-turns-select, #map-turns-mode) { color: var(--color-accent); }
+#map-turns-select .btn-icon[aria-pressed="true"] {
+    color: color-mix(in srgb, var(--mode-color) 53%, var(--color-text-primary));
+    background: color-mix(in srgb, var(--mode-color) 19%, var(--color-bg-surface));
+    border-color: color-mix(in srgb, var(--mode-color) 62%, transparent);
+}
+#map-turns summary :is(#map-turns-select, #map-turns-mode) svg {
+    width: 17px;
+    height: 17px;
+    color: inherit;
+}
+#map-turns-mode:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
+#map-turns.explore-paused #map-turns-mode { color: var(--color-warning); font-size: 13px; }
 #map-turns-next { color: var(--color-accent); }
 #map-turns-pause[hidden] { display: none; }
 #map-turns-pause { width: 28px; height: 28px; padding: 5px; }
 #map-turns summary #map-turns-pause svg { color: var(--color-accent); }
-#map-turns summary:has(#map-turns-pause:not([hidden])) { gap: 6px; padding: 10px; }
+#map-turns summary:has(#map-turns-select:not([hidden])) { gap: 6px; padding: 8px 10px; }
 .explore-alert:not([hidden]) {
     position: absolute;
     top: 14px;
