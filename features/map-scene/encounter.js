@@ -497,6 +497,7 @@
       npcs.title = "Tirar iniciativa de los PNJ sin resultado, incluidos los ocultos";
       next.title = next.disabled ? "Hace falta un participante con iniciativa que pueda actuar." : "";
       next.textContent = active ? "Siguiente turno" : "Iniciar combate";
+      if (gm() && data?.dismissedTurn) round.textContent += " · Invocación retirada";
       reset.disabled = !active && !rows.some((r) => r.initiative != null);
       reset.title = active ? "Finalizar combate" : "Reiniciar iniciativa";
       reset.setAttribute("aria-label", reset.title);
@@ -517,6 +518,10 @@
           ...r, canAct: eligible(r), health: r.profile?.remaining ?? 0,
         })),
       };
+      // Usar su posición al calcular el siguiente turno sin devolverla al mapa ni a la lista.
+      if (data.dismissedTurn && data.dismissedTurn.id === state.activeInstanceId) {
+        state.instances.push({ ...data.dismissedTurn, canAct: false });
+      }
       if (turns.nextTurn(state) && state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
     }
     next.onclick = advanceTurn;

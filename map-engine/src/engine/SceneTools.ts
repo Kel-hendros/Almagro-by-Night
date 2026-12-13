@@ -613,7 +613,8 @@ export class SceneTools {
         duplicate: () => deps.duplicateTokens(targets),
         copy: () => deps.copyTokens(targets),
         edit: () => deps.editToken(id),
-        remove: () => deps.atlas.store.getState().removeObjects(targets),
+        remove: actions?.some(entry => entry.replacesRemove) ? null
+          : () => deps.atlas.store.getState().removeObjects(targets),
       });
       const entries: MapMenuEntry[] = actions?.length
         ? [...actions, { type: 'custom', separator: true }, ...editor] : editor;

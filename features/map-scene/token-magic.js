@@ -40,7 +40,8 @@
         });
         if (error) throw error;
       } catch (err) {
-        if (!stopped) notify(err.code === "42501" ? "Revisá el turno y las disciplinas de la ficha."
+        if (!stopped && key === "dismiss_summon") notify("No se pudo retirar la invocación.", true);
+        else if (!stopped) notify(err.code === "42501" ? "Revisá el turno y las disciplinas de la ficha."
           : "No se pudo aplicar el cambio. Volvé a intentarlo.", true);
       } finally {
         pending.delete(item.id);
@@ -102,6 +103,11 @@
         return rows;
       };
       if (powers().length) result.push({ type: "submenu", label: "Poderes", icon: "sparkles", children: powers, subscribe });
+      const resource = first.token.resource;
+      if (first.isSummon && resource?.summonType && resource.summonedBy === first.followsId) {
+        result.push({ type: "item", label: "Retirar invocación", icon: "trash", destructive: true,
+          replacesRemove: true, disabled: pending.has(first.id), onClick: () => change(id, "dismiss_summon", 0) });
+      }
       return result;
     }
 

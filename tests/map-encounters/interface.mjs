@@ -614,6 +614,7 @@ assert(!row("h").querySelector(".turn-score"));
 assert.equal(row("h").querySelector(".turn-branch").title,"Sigue a Selene");
 const followerMenu=opening.tokenActions("h").find(item=>item.label==="Seguir en iniciativa");
 assert.equal(followerMenu.children.find(c=>c.label==="Selene").checked,true);
+assert(!opening.tokenActions("h").some(e=>e.replacesRemove));
 assert(!opening.tokenActions("v").some(item=>item.label==="Seguir en iniciativa"));
 combat.instances[0].visible = false;
 publishCombat();
@@ -667,6 +668,29 @@ pointer("v", "pointerenter");
 assert(!map.get(".turn-spotlight").hidden);
 pointer("v", "pointerleave");
 assert(map.get(".turn-spotlight").hidden);
+// El turno eliminado deja un lugar entre los brazos 1 y 3 hasta que avance el narrador.
+const arms = [1,2,3].map(i=>({ id:"arm"+i, mapTokenId:"arm"+i, name:"Tentáculo "+i, followsId:"v", isSummon:true }));
+for (const arm of arms) roster.getState().putToken({
+  id:arm.id, name:arm.name, resource:{kind:"archetype",summonType:"tentacle",summonedBy:"v",health:4,maxHealth:4},
+});
+combat.instances.push(arms[0], arms[2]);
+combat.dismissedTurn = arms[1];
+combat.activeInstanceId = arms[1].id;
+publishCombat();
+assert(!turnOrder().includes("arm2"));
+assert(map.get("#map-turns-round").textContent.includes("Invocación retirada"));
+const removeArm = opening.tokenActions("arm1").find(item=>item.label==="Retirar invocación");
+assert(removeArm.destructive && removeArm.replacesRemove);
+const requests = [];
+w.supabase.rpc = async (name,args) => { requests.push([name,args]); return { data:combat }; };
+await removeArm.onClick();
+assert.equal(requests[0][0],"change_map_trait");
+assert.equal(requests[0][1].p_key,"dismiss_summon");
+assert.equal(requests[0][1].p_token_id,"arm1");
+nextTurnButton.click();
+await tick();
+assert.equal(requests[1][1].p_target,"arm3");
+w.supabase.rpc = prevRpc;
 stop();
 assert.equal(following.size, 0);
 assert.equal(selectionChanged, null);

@@ -128,6 +128,17 @@ begin
   conditions := coalesce(actor->'conditions','{}'::jsonb);
   effects := coalesce(actor->'effects','{}'::jsonb);
   case p_key
+    when 'dismiss_summon' then
+      -- El permiso de controlar un seguidor común nunca habilita borrarlo.
+      if p_value<>0 or actor->>'isSummon' is distinct from 'true' or actor->>'followsId' is null
+        then raise insufficient_privilege; end if;
+      delete from public.map_tokens where id=t.id and scene_id=t.scene_id
+        and character_sheet_id is null and resource->>'kind'='archetype'
+        and nullif(resource->>'summonType','') is not null
+        and resource->>'summonedBy'=actor->>'followsId';
+      if not found then raise insufficient_privilege; end if;
+      -- El trigger ya actualizó la iniciativa.
+      return;
     when 'flying','blinded','prone','hidden' then
       if p_value not in (0,1) then raise invalid_parameter_value; end if;
       if p_key='hidden' and effects->>'obfuscateActive'='true' then raise invalid_parameter_value; end if;

@@ -12,6 +12,7 @@ declare
   roster jsonb;
   extra jsonb;
   active text;
+  removed jsonb;
 begin
   select e.id, e.data into enc, d from public.map_scenes s
     join public.encounters e on e.id = s.encounter_id
@@ -67,10 +68,20 @@ begin
   if active is not null and not exists (
     select from jsonb_array_elements(roster) i where i->>'id'=active
   ) then
-    -- Al retirar una invocación durante su turno, continuar desde el invocador.
-    select i->>'followsId' into active from jsonb_array_elements(d->'instances') i
-      where i->>'id'=active and exists (
-        select from jsonb_array_elements(roster) l where l->>'id'=i->>'followsId');
+    -- Conservar solo el lugar de la invocación hasta que el narrador avance.
+    -- Volver al invocador le daría otro turno y repetiría los brazos anteriores.
+    select i into removed from jsonb_array_elements(d->'instances') i where i->>'id'=active;
+    removed := coalesce(removed,d->'dismissedTurn');
+    if removed->>'isSummon'='true' and removed->>'id'=active and exists (
+      select from jsonb_array_elements(roster) l where l->>'id'=removed->>'followsId'
+    ) then
+      d := d || jsonb_build_object('dismissedTurn',jsonb_build_object(
+        'id',active,'isSummon',true,'name',removed->>'name','followsId',removed->>'followsId'));
+    else
+      d := d - 'dismissedTurn';
+      select l->>'id' into active from jsonb_array_elements(roster) l
+        where l->>'id'=removed->>'followsId';
+    end if;
   end if;
   d := coalesce(d,'{}'::jsonb) || jsonb_build_object('instances',roster,'activeInstanceId',active);
   update public.encounters set data=d where id=enc and data is distinct from d;
@@ -281,7 +292,7 @@ begin
       select jsonb_agg(i order by pos) into roster from jsonb_array_elements(roster) with ordinality a(i,pos)
         where i->>'isExtraAction' is distinct from 'true' or (i->>'extraActionRound')::integer>=turn_round;
     end if;
-    d := d || jsonb_build_object('activeInstanceId',p_target,'round',turn_round);
+    d := (d - 'dismissedTurn') || jsonb_build_object('activeInstanceId',p_target,'round',turn_round);
   else raise invalid_parameter_value;
   end if;
   d := d || jsonb_build_object('instances',roster);
