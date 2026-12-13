@@ -14,7 +14,7 @@
     extra.type = "button";
     extra.className = "btn btn--secondary btn--sm";
     footer.append(progress, extra, finish);
-    panel.parentElement.append(footer);
+    (panel.parentElement.querySelector("#map-scene-dock") || panel.parentElement).append(footer);
     let data, selected, active, saving = false, disposed = false;
     let actors = new Map(), members = new Map();
     const ranges = new Map();

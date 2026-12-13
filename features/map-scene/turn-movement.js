@@ -22,7 +22,7 @@
     area.setAttribute("aria-hidden", "true");
     const inner = piece("span", "travel-inner", area);
     const badge = piece("span", "travel-warning", canvas);
-    const bar = piece("div", "travel-bar", canvas);
+    const bar = piece("div", "travel-bar", canvas.querySelector("#map-scene-dock") || canvas);
     const icon = ns.atlasControls.icon("footprints");
     bar.append(icon);
     const counter = piece("span", "travel-count", bar);

@@ -413,7 +413,7 @@
     current.view.setLightingSnap(lightingSnap);
     if (tool === "fog") current.view.setFogChoice(fogChoice());
     if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
-    if (tool === "measure") current.view.setMeasureMode(picked.measureMode);
+    if (tool === "measure" && !playerPreview) current.view.setMeasureMode(picked.measureMode);
     if (tool === "draw") current.view.setDrawTool({ mode: picked.drawMode });
     current.view.setTool(tool || "move");
     toolbar?.refresh();
@@ -558,7 +558,11 @@
   }
 
   function choose(changes) {
-    if (!current?.scene || current.scene.role !== "narrator") return;
+    if (!current?.scene) return;
+    if (playerPreview || current.scene.role !== "narrator") {
+      if (!["move", "measure"].includes(changes.tool)) return;
+      changes = { tool: changes.tool, moveMode: "move", measureMode: "ruler" };
+    }
     if (changes.roomShape === "bucket" && !current.view.hasBackground) {
       setMessage("Cargá una imagen de fondo para detectar los muros con el cubo.", true);
       return;
@@ -753,6 +757,13 @@
   }
 
   function menuAction(id) {
+    if (playerPreview || current?.scene?.role !== "narrator") {
+      if (id === "fit") current?.view.fit();
+      if (id === "center" && !current?.centerCharacter?.(playerPreview ? el("map-preview-player").value : undefined)) {
+        setMessage("El personaje no está visible en este mapa.");
+      }
+      return;
+    }
     if (id === "help") return openPanel("help");
     if (id.startsWith("draw.")) pickDraw(id);
     else if (id === "move.select") choose({ tool: "move", moveMode: "move" });
@@ -1049,11 +1060,13 @@
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
     if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen() || ns.pinNote.isOpen()) return;
     if (playerPreview) {
-      if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
-        (event.key === "Escape" || (event.key.toLowerCase() === "d" && event.target.tagName !== "SELECT"))) {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== "escape" && event.target.tagName === "SELECT") return;
+      if (key === "d" || (key === "escape" && picked.tool === "move")) {
         event.preventDefault();
         setPlayerPreview(false);
-      }
+      } else toolKey(key);
       return;
     }
     if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
@@ -1110,6 +1123,11 @@
 
   /** Las teclas de la barra, las de Atlas (keyboard/mapHotkeys.ts, toolbar/useToolbarHotkeys.ts). */
   function toolKey(key) {
+    if (playerPreview || current?.scene?.role !== "narrator") {
+      if (key === "m") choose({ tool: picked.tool === "measure" ? "move" : "measure" });
+      else if (key === "v" || key === "escape") choose({ tool: "move" });
+      return;
+    }
     const toolSpec = (id) => ns.toolbarCatalog.tools.find((tool) => tool.id === id);
     if (key === "escape") choose({ tool: "move", moveMode: "move" });
     // Otra vez la tecla de mover pasa de la mano al láser y de vuelta (`MOVE_TOOLS` de Atlas).
@@ -1149,12 +1167,13 @@
     playerPreview = value;
     closeSceneMenu();
     closeContextMenu();
+    choose({ tool: "move", moveMode: "move" });
     if (value) {
-      choose({ tool: "move", moveMode: "move" });
       current.view.clearSelection();
       ns.lightPanel.show(null);
     }
-    showBars(!value);
+    bindToolbar(value);
+    showBars(true);
     current.closeDoorCard?.();
     current.doorPrompts?.forEach(({ mark }) => { mark.hidden = value; });
     current.turnsPreview?.(value);
@@ -1421,7 +1440,8 @@
     status.classList.toggle("hidden", opening.scene.role !== "narrator");
     playerPreview = false;
     resetTools();
-    showBars(opening.scene.role === "narrator");
+    bindToolbar(opening.scene.role !== "narrator");
+    showBars(true);
     if (opening.scene.role === "narrator") bindGridOpacity(opening);
     showGrid();
     // Otro narrador puede cambiar la iluminación o la grilla desde su pantalla.
@@ -1490,6 +1510,34 @@
     }
   }
 
+  function bindToolbar(player) {
+    el("map-scene-dock").classList.toggle("player-dock", player);
+    el("map-scene-end").parentElement.classList.toggle("hidden", player);
+    toolbar?.destroy();
+    toolbar = ns.createToolbar({
+      player,
+      main: el("map-scene-tools"),
+      side: el("map-scene-side"),
+      end: el("map-scene-end"),
+      sub: el("map-scene-subbar"),
+      state: picked,
+      choose: (key, value) => value === "assets" ? openPanel("assets") : choose({ [key]: value }),
+      act: menuAction,
+      enabled: actionEnabled,
+      value: menuValue,
+      change: changeMenu,
+      menu: barMenu,
+      picture: (id, value) => (id === "fog.texture" ? fogTextureUrl(value) : ""),
+      hint: menuHint,
+      format: menuFormat,
+      narratorView: () => !playerPreview,
+      setNarratorView: (on) => {
+        if (!current) return;
+        setPlayerPreview(!on);
+      },
+    });
+  }
+
   function bindControls(chronicleId) {
     const back = el("mesa-back");
     back.href = "#chronicle?id=" + encodeURIComponent(chronicleId);
@@ -1521,29 +1569,6 @@
       } finally {
         select.disabled = false;
       }
-    });
-    toolbar?.destroy();
-    Object.assign(picked, ns.toolbarCatalog.defaults);
-    toolbar = ns.createToolbar({
-      main: el("map-scene-tools"),
-      side: el("map-scene-side"),
-      end: el("map-scene-end"),
-      sub: el("map-scene-subbar"),
-      state: picked,
-      choose: (key, value) => value === "assets" ? openPanel("assets") : choose({ [key]: value }),
-      act: menuAction,
-      enabled: actionEnabled,
-      value: menuValue,
-      change: changeMenu,
-      menu: barMenu,
-      picture: (id, value) => (id === "fog.texture" ? fogTextureUrl(value) : ""),
-      hint: menuHint,
-      format: menuFormat,
-      narratorView: () => !playerPreview,
-      setNarratorView: (on) => {
-        if (!current) return;
-        setPlayerPreview(!on);
-      },
     });
     el("map-scene-scene-button").addEventListener("click", (event) => {
       const open = el("map-scene-scene-menu").classList.toggle("hidden") === false;

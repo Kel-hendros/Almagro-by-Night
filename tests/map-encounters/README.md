@@ -75,6 +75,10 @@ En Encuentros, cambiar entre Listado, Arquetipos y Decorados. Editar una imagen 
 
 Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo con la rueda y con el gesto de pinza. Repetir por debajo de 980 px de ancho, donde aparece la navegación inferior. El mapa debe cambiar de escala alrededor del puntero. El encabezado de la ficha, la iniciativa y el marco del mapa deben quedarse quietos, incluso al llegar a los límites de zoom. Cambiar el ancho de la ventana debe conservar el centro de la cámara. Cerrar y volver a desplegar el encuentro debe conservar la vista.
 
+### Barra del jugador
+
+Con la hoja desplegada, centrar en el PJ y medir con M a partir del token. Verificar el ajuste a la grilla y el modo libre con Alt. Soltar con Mayús, pulsar K y comprobar que no aparezcan chinchetas ni registros en `map_measures`. La ubicación y los metros disponibles del PJ deben seguir iguales. Volver con V, probar el ping y mover el token. En escritorio y móvil, comprobar que la barra deje libre **Terminar turno** y el contador de metros. En **Ver como**, elegir un PJ, centrar y medir. Al volver al Narrador, la regla completa debe permitir conservar mediciones.
+
 ### Ping compartido
 
 Con la escena en juego, abrir la mesa como narrador y desde las hojas de dos jugadores. Hacer doble clic en distintos puntos con **Mover**. Comprobar que las tres pantallas muestren las mismas señales, cada una con su color y el nombre del personaje o «Narrador». Mover la cámara y cambiar el zoom. La señal sigue el punto o indica su dirección desde el borde hasta desaparecer. Probar también con la regla y con **Ver como** para comprobar que no envíen señales.

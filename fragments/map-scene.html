@@ -106,11 +106,6 @@
 
     <div id="map-scene-empty" class="map-scene__empty hidden"></div>
     <div id="map-scene-canvas" class="map-scene__canvas">
-        <div id="map-preview" hidden>
-            <label for="map-preview-player"><i data-lucide="eye"></i>Ver como</label>
-            <select id="map-preview-player"></select>
-            <button type="button" id="map-preview-close" class="btn-icon" aria-label="Volver a la vista del Narrador" title="Volver al Narrador (Esc)"><i data-lucide="x"></i></button>
-        </div>
         <section id="map-turns" aria-label="Iniciativa" hidden>
             <div class="turn-header">
                 <span id="map-turns-select" role="group" aria-label="Modo de juego" hidden>
@@ -131,58 +126,65 @@
             <p id="map-turns-empty" hidden>Cargando iniciativa…</p>
             <ol id="map-turns-list" hidden aria-live="polite"></ol>
         </section>
-        <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
-             la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
-        <div id="map-scene-toolbar" class="map-scene__chrome atlas-vtt-plugin hidden">
-            <div class="atlas-bottom-toolbar-row">
-                <div class="atlas-bottom-toolbar-row__lead"></div>
-                <div id="map-scene-side" class="atlas-bottom-toolbar-row__start"></div>
-                <div id="map-scene-tools" class="atlas-vtt-toolbar atlas-main-toolbar" role="toolbar" aria-label="Herramientas del mapa"></div>
-                <div class="atlas-bottom-toolbar-row__end">
-                    <div class="atlas-vtt-toolbar">
-                        <div id="map-scene-scene-holder" class="atlas-dropdown-menu" data-state="closed">
-                            <div class="atlas-tool-button">
-                                <span class="map-scene__tool-wrap">
-                                    <button id="map-scene-scene-button" type="button" class="btn btn--toolbar btn--icon" aria-haspopup="menu" aria-expanded="false"><i data-atlas-icon="image"></i><span class="sr-only">Mapa y grilla</span></button>
-                                </span>
-                            </div>
-                            <div id="map-scene-scene-menu" class="atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--right hidden">
-                                <div class="atlas-dropdown-section">
-                                    <button id="map-scene-background-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-atlas-icon="image"></i><span>Imagen de fondo</span></button>
-                                    <button id="map-scene-align-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-atlas-icon="grid"></i><span>Alinear grilla</span></button>
-                                    <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
+        <div id="map-scene-dock">
+            <!-- La fila de abajo de Atlas (BottomToolbarRow): la barra en el centro, deshacer a su izquierda, lo de
+                 la escena a su derecha y, encima, las barras de la herramienta elegida. La llena toolbar.js. -->
+            <div id="map-scene-toolbar" class="map-scene__chrome atlas-vtt-plugin hidden">
+                <div class="atlas-bottom-toolbar-row">
+                    <div class="atlas-bottom-toolbar-row__lead"></div>
+                    <div id="map-scene-side" class="atlas-bottom-toolbar-row__start"></div>
+                    <div id="map-scene-tools" class="atlas-vtt-toolbar atlas-main-toolbar" role="toolbar" aria-label="Herramientas del mapa"></div>
+                    <div class="atlas-bottom-toolbar-row__end">
+                        <div class="atlas-vtt-toolbar">
+                            <div id="map-scene-scene-holder" class="atlas-dropdown-menu" data-state="closed">
+                                <div class="atlas-tool-button">
+                                    <span class="map-scene__tool-wrap">
+                                        <button id="map-scene-scene-button" type="button" class="btn btn--toolbar btn--icon" aria-haspopup="menu" aria-expanded="false"><i data-atlas-icon="image"></i><span class="sr-only">Mapa y grilla</span></button>
+                                    </span>
                                 </div>
-                                <div class="atlas-dropdown-section">
-                                    <label class="atlas-dropdown-toggle-row">
-                                        <span class="atlas-dropdown-toggle-row__label">Metros por casilla</span>
-                                        <input id="map-scene-grid-meters" class="map-scene__number" type="text" inputmode="decimal" autocomplete="off">
-                                    </label>
-                                    <label class="atlas-dropdown-toggle-row">
-                                        <span class="atlas-dropdown-toggle-row__label">Casilla (px)</span>
-                                        <input id="map-scene-grid-size" class="map-scene__number" type="number" min="10" max="500" step="any">
-                                    </label>
-                                    <label class="atlas-dropdown-toggle-row">
-                                        <span class="atlas-dropdown-toggle-row__label">Corrimiento X</span>
-                                        <input id="map-scene-grid-offset-x" class="map-scene__number" type="number" step="any">
-                                    </label>
-                                    <label class="atlas-dropdown-toggle-row">
-                                        <span class="atlas-dropdown-toggle-row__label">Corrimiento Y</span>
-                                        <input id="map-scene-grid-offset-y" class="map-scene__number" type="number" step="any">
-                                    </label>
-                                    <div class="atlas-dropdown-slider-row">
-                                        <div class="atlas-dropdown-slider-row__head">
-                                            <span class="atlas-dropdown-label">Visibilidad de la grilla</span>
-                                            <span id="map-scene-grid-percent" class="atlas-dropdown-slider-row__value"></span>
+                                <div id="map-scene-scene-menu" class="atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--right hidden">
+                                    <div class="atlas-dropdown-section">
+                                        <button id="map-scene-background-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-atlas-icon="image"></i><span>Imagen de fondo</span></button>
+                                        <button id="map-scene-align-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-atlas-icon="grid"></i><span>Alinear grilla</span></button>
+                                        <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
+                                    </div>
+                                    <div class="atlas-dropdown-section">
+                                        <label class="atlas-dropdown-toggle-row">
+                                            <span class="atlas-dropdown-toggle-row__label">Metros por casilla</span>
+                                            <input id="map-scene-grid-meters" class="map-scene__number" type="text" inputmode="decimal" autocomplete="off">
+                                        </label>
+                                        <label class="atlas-dropdown-toggle-row">
+                                            <span class="atlas-dropdown-toggle-row__label">Casilla (px)</span>
+                                            <input id="map-scene-grid-size" class="map-scene__number" type="number" min="10" max="500" step="any">
+                                        </label>
+                                        <label class="atlas-dropdown-toggle-row">
+                                            <span class="atlas-dropdown-toggle-row__label">Corrimiento X</span>
+                                            <input id="map-scene-grid-offset-x" class="map-scene__number" type="number" step="any">
+                                        </label>
+                                        <label class="atlas-dropdown-toggle-row">
+                                            <span class="atlas-dropdown-toggle-row__label">Corrimiento Y</span>
+                                            <input id="map-scene-grid-offset-y" class="map-scene__number" type="number" step="any">
+                                        </label>
+                                        <div class="atlas-dropdown-slider-row">
+                                            <div class="atlas-dropdown-slider-row__head">
+                                                <span class="atlas-dropdown-label">Visibilidad de la grilla</span>
+                                                <span id="map-scene-grid-percent" class="atlas-dropdown-slider-row__value"></span>
+                                            </div>
+                                            <div id="map-scene-grid-opacity"></div>
                                         </div>
-                                        <div id="map-scene-grid-opacity"></div>
                                     </div>
                                 </div>
                             </div>
                         </div>
+                        <div id="map-scene-end" class="map-scene__end"></div>
                     </div>
-                    <div id="map-scene-end" class="map-scene__end"></div>
+                    <div id="map-scene-subbar" class="atlas-bottom-toolbar-row__options"></div>
                 </div>
-                <div id="map-scene-subbar" class="atlas-bottom-toolbar-row__options"></div>
+            </div>
+            <div id="map-preview" hidden>
+                <label for="map-preview-player"><i data-lucide="eye"></i>Ver como</label>
+                <select id="map-preview-player"></select>
+                <button type="button" id="map-preview-close" class="btn-icon" aria-label="Volver a la vista del Narrador" title="Volver al Narrador (Esc)"><i data-lucide="x"></i></button>
             </div>
         </div>
     </div>

@@ -557,6 +557,41 @@ button.map-scene__menu-row:disabled {
     position: absolute;
 }
 
+/* La barra y Terminar turno comparten una fila. En pantallas angostas
+   pasan a dos y la ayuda de movimiento se mantiene por encima de ambas. */
+#map-scene-dock:not(.player-dock) { display: contents; }
+.player-dock {
+    position: absolute;
+    z-index: 4;
+    inset: auto 8px calc(12px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    pointer-events: none;
+}
+.player-dock .atlas-vtt-plugin .atlas-bottom-toolbar-row {
+    position: static;
+    display: flex;
+    gap: 0;
+}
+.player-dock .explore-footer:not([hidden]) {
+    position: static;
+    transform: none;
+    pointer-events: auto;
+    max-width: min(100%, 410px);
+}
+.player-dock .travel-bar:not([hidden]) {
+    bottom: calc(100% + 8px);
+    pointer-events: auto;
+}
+.player-dock [data-toolbar-item="center"] {
+    border-left: 1px solid var(--color-border-strong);
+    padding-left: 4px;
+    margin-left: 2px;
+}
+
 /* Las barras del rincón de la derecha quedan una al lado de la otra, como si estuvieran sueltas en él. */
 .map-scene__end {
     display: contents;
@@ -1026,11 +1061,7 @@ button.map-scene__menu-row:disabled {
     }
 }
 #map-preview:not([hidden]) {
-    position: absolute;
-    z-index: 5;
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: calc(16px + env(safe-area-inset-bottom));
+    pointer-events: auto;
     display: flex;
     align-items: center;
     gap: 10px;

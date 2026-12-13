@@ -242,6 +242,7 @@ export class Pins {
 
   /** La chincheta revelada que un jugador tiene bajo el puntero, o ninguna. */
   private playerPinAt(x: number, y: number): string | null {
+    if (this.deps.atlas.store.getState().activeTool !== 'move') return null;
     const zoom = this.deps.viewport.scale.x > 0 ? this.deps.viewport.scale.x : 1;
     const reach = Math.max(pinScreenDiameter(zoom, this.deps.bounds()), PIN_SCREEN.min) / 2 / zoom;
     const fog = this.deps.fogCoverage();

@@ -313,10 +313,11 @@ w.ABNMapScene = {
   tokenDialog: stub,
   lightingSettings: stub,
   pinNote: stub,
-  toolbarCatalog: { defaults: { tool: "move" } },
-  createToolbar: () => ({ refresh: noop, destroy: noop }),
+
 };
 load(w, "features/map-scene/atlas-controls.js");
+load(w, "features/map-scene/toolbar-catalog.js");
+load(w, "features/map-scene/toolbar.js");
 w.ABNMapScene.atlasControls.tooltip = noop;
 const grid = { size: 70, offsetX: 0, offsetY: 0, alpha: 0.67 };
 const view = new Proxy(
@@ -884,6 +885,29 @@ openLibrary();
 assert(!library.open);
 assert.equal(map.get('#map-scene-grid-opacity [role="slider"]'), null);
 assert.equal(map.get("#map-scene-edit").disabled, true);
+{
+  const buttons = map.get("#map-scene-tools");
+  assert(!map.get("#map-scene-toolbar").classList.contains("hidden"));
+  assert.deepEqual(Array.from(buttons.querySelectorAll("button"), b => b.textContent),
+    ["Mover","Regla","Centrar en mi personaje","Ver mapa completo"]);
+  assert(map.get("#map-scene-end").parentElement.classList.contains("hidden"));
+  assert(!map.get("#map-scene-side button"));
+  const chosen = [], options = [];
+  view.setTool = tool => chosen.push(tool);
+  view.setMeasureTool = option => options.push(option);
+  const key = key => w.document.body.dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles:true }));
+  buttons.querySelector('[data-toolbar-item="measure"] button').click();
+  assert.equal(chosen.at(-1),"measure");
+  assert(!map.get("#map-scene-subbar button"));
+  for (const code of ["k", "b", "p", "d", "w", "f"]) key(code);
+  assert.deepEqual(chosen,["measure"]);
+  assert.deepEqual(options,[]);
+  key("m");
+  key("m");
+  key("Escape");
+  assert.deepEqual(chosen,["measure","move","measure","move"]);
+  console.log("OK: barra de jugador, regla temporal y atajos del narrador bloqueados");
+}
 assert.equal(map.get("#map-scene-title").textContent, "Nuevo");
 assert.equal(map.get("#map-turns-list").children.length, 1);
 assert(map.get("#map-turns-controls").hidden);
@@ -1435,6 +1459,9 @@ w.ABNMapEngine.openScene = async () => ({
 });
 w.location.hash = "#map-scene?id=s";
 await w.ABNMapScene.init();
+assert(!map.get("#map-scene-end").parentElement.classList.contains("hidden"));
+assert(map.get('#map-scene-tools [data-toolbar-item="lighting"]'));
+assert(map.get("#map-scene-side button"));
 const opacity = map.get('#map-scene-grid-opacity [role="slider"]');
 assert.equal(opacity.getAttribute("aria-valuetext"), "67%");
 for (const [key, percent] of [["Home", 0], ["ArrowRight", 33], ["ArrowRight", 67], ["End", 100]]) {

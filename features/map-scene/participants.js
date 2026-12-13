@@ -114,12 +114,18 @@
     });
     update();
     global.addEventListener("focus", refresh);
+    const mySheet = () => embeddedSheet || ids.find(s => scene.ownsSheet(s));
     return {
       pingName() {
         if (gm) return "Narrador";
-        const id = embeddedSheet || ids.find(s => scene.ownsSheet(s));
+        const id = mySheet();
         const token = id && Object.values(getTokens()).find(t => t.characterSheetId === id);
         return sheets.get(id)?.name?.trim() || token?.name || "Jugador";
+      },
+      centerCharacter(previewSheet) {
+        const id = gm ? previewSheet : mySheet();
+        return !!id && Object.values(getTokens()).some(t =>
+          t.characterSheetId === id && !t.hidden && view.centerToken(t.id));
       },
       syncControl(data) {
         if (gm || !scene.setControl) return;

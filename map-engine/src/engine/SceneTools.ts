@@ -283,7 +283,7 @@ export class SceneTools {
   }
 
   setTool(tool: SceneTool): void {
-    if (tool !== 'move' && !this.deps.canEdit()) tool = 'move';
+    if (tool !== 'move' && tool !== 'measure' && !this.deps.canEdit()) tool = 'move';
     const { atlas } = this.deps;
     this.current = tool;
     // Muros, luces, salas y zonas exploradas son, como en Atlas, modos de la herramienta de iluminación (`wall`).

@@ -39,6 +39,13 @@ DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 # Se comprueba cada cambio: si cambia el original, revisar antes de regenerar.
 PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
 MAP_EDITS = {
+    # Una regla momentánea no deja una chincheta ni conserva nada con Mayús.
+    'pixi/measure/LiveMeasuring.ts': [
+        (r'if \(measureToolInUse\(this.deps.store.getState\(\)\).keep !== shift',
+         'if (this.deps.store.getState().heldRulerFrom === undefined && measureToolInUse(this.deps.store.getState()).keep !== shift'),
+        (r'    this\.deps\.layer\.placePin\(\);\n    this\.deps\.parts\.pinned\(true\);',
+         '    if (this.deps.store.getState().heldRulerFrom === undefined) {\n      this.deps.layer.placePin();\n      this.deps.parts.pinned(true);\n    }'),
+    ],
     # Las auras siguen el centro real del token y se ajustan en forma radial,
     # incluso cuando los tokens se mueven con ajuste a la grilla.
     'pixi/measure/AuraPlaces.ts': [

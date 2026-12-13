@@ -95,6 +95,14 @@
       memoryShape: "brush",
     },
 
+    // El jugador cambia de herramienta o de cámara sin editar la escena.
+    playerTools: [
+      { id: "move", icon: "hand", label: "Mover", key: "V", tip: "Doble clic para señalar en el mapa", ready: true },
+      { id: "measure", icon: "ruler", label: "Regla", key: "M", tip: "Solo vos ves la medida. Con Alt medís sin ajustar a la grilla.", ready: true },
+      { id: "center", icon: "locate-fixed", label: "Centrar en mi personaje", action: true, ready: true },
+      { id: "fit", icon: "maximize", label: "Ver mapa completo", action: true, ready: true },
+    ],
+
     tools: [
       {
         id: "move",

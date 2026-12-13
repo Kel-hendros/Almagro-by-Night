@@ -30,6 +30,7 @@
    */
   ns.createToolbar = function createToolbar(host) {
     const catalog = ns.toolbarCatalog;
+    const available = host.player ? catalog.playerTools : catalog.tools;
     const ui = ns.atlasControls;
     const node = ui.element;
     /** Los botones de la barra principal y de los lados, para ponerlos al día: `{ spec, face }`. */
@@ -302,12 +303,14 @@
     // --- La barra principal y lo que va a sus lados ---
 
     function renderMain() {
-      const slots = catalog.tools.map((tool) => {
+      host.side.replaceChildren();
+      host.end.replaceChildren();
+      const slots = available.map((tool) => {
         const slot = node("div", "atlas-toolbar-item");
         slot.dataset.toolbarItem = tool.id;
         const content = node("div", "atlas-toolbar-item__content");
-        const face = faceOf(tool, () => host.choose("tool", tool.id));
-        tools.push({ spec: tool, face });
+        const face = faceOf(tool, () => tool.action ? host.act(tool.id) : host.choose("tool", tool.id));
+        if (!tool.action) tools.push({ spec: tool, face });
         if (tool.menu) {
           const group = node("div", "atlas-tool-group");
           group.append(face.node, menuOf(tool));
@@ -317,6 +320,10 @@
         return slot;
       });
 
+      if (host.player) {
+        host.main.replaceChildren(...slots);
+        return;
+      }
       // El interruptor de la vista queda al final de la barra: encendido, se mira como narrador.
       const end = node("div", "atlas-toolbar-end");
       const name = node("span", "", "Vista del narrador");
@@ -435,7 +442,7 @@
 
     function renderSub() {
       if (dragging) return;
-      const tool = catalog.tools.find((candidate) => candidate.id === host.state.tool);
+      const tool = available.find((candidate) => candidate.id === host.state.tool);
       // Las mismas barras con un menú abierto no se rearman: el menú sigue abierto mientras se cambian sus opciones, como en Atlas.
       const key = JSON.stringify([tool?.id, tool?.modes && host.state[tool.modes.pick], ...(tool?.bar || []).map((spec) => spec.pick && host.state[spec.pick])]);
       if (openMenu && host.sub.contains(openMenu.holder)) {
@@ -480,14 +487,15 @@
 
     function refresh() {
       for (const { spec, face } of tools) {
-        face.update({ active: spec.id === host.state.tool });
+        const active = spec.id === host.state.tool;
+        face.update({ active, pressed: active });
         if (!spec.face) continue;
         const choice = shownChoice(spec);
         face.setFace(choice.icon, choice.faceLabel ?? choice.label);
       }
       // Una acción conectada puede no tener nada que hacer ahora (nada que deshacer).
       for (const { spec, face } of sides) face.update({ disabled: !spec.ready || host.enabled?.(spec.id) === false });
-      viewSwitch.update(host.narratorView());
+      viewSwitch?.update(host.narratorView());
       renderSub();
       ui.dropStaleTooltip();
       refreshMenu();
