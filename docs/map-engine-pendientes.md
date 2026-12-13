@@ -188,6 +188,16 @@ El área verde indica hasta dónde se mantiene la acción. En naranja se puede s
 
 La última marca abre la ronda siguiente para todos. Si alguien se desconecta, el narrador puede marcar su turno y también reabrirlo mientras la ronda siga en curso. Los PJ visibles incorporados durante una ronda participan desde ese momento. Los metros y el cierre se guardan en el encuentro y se recuperan al recargar.
 
+### Pausa y descubrimientos
+
+El botón junto a la ronda pausa o reanuda la exploración con la iniciativa plegada o abierta. Mientras dura la pausa se bloquean los movimientos de los jugadores, los pedidos de puerta, el cierre de grupos y el paso a la siguiente acción de Celeridad. El narrador puede reubicar tokens. Continuar conserva los metros, las acciones y la ronda.
+
+Con clic derecho sobre un PNJ o una copia de arquetipo, elegir **Al ser descubierto**. En una chincheta, elegir **Al ver este punto**. Si la tapa un token, usar la herramienta Chincheta (P). Cada objeto admite **Nada**, **Avisar al Narrador** o **Avisar y pausar**. La opción inicial es Nada. El disparador se consume una vez por encuentro para toda la mesa. **Volver a activar** lo habilita de nuevo, incluso si sigue a la vista.
+
+El cliente de cada jugador evalúa lo que ve ahora con sus personajes y seguidores. Cuentan las posiciones confirmadas y los cambios de iluminación o visibilidad. La memoria del mapa, el arrastre y la vista previa del narrador quedan fuera. Con iluminación desactivada, los puntos sin niebla ya son visibles. Las chinchetas mantienen su estado de publicación independiente. Para una chincheta privada se comparte la posición del disparador, sin el nombre ni la nota.
+
+El primer aviso recibido identifica al grupo y permite centrar el mapa, continuar o pasar a combate. La pausa se guarda cuando llega ese aviso. Un movimiento confirmado antes de recibirlo conserva su resultado, incluso si se hizo en otra ventana.
+
 ### Memoria individual
 
 Aplicar `sql/map_explored.sql` después de `sql/map_scenes.sql` y antes de publicar el motor. La máscara común anterior queda conservada en `map_explored` y solo la puede consultar el narrador. No se puede distinguir qué parte descubrió cada jugador.

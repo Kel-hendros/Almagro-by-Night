@@ -86,6 +86,8 @@ export interface MapViewOptions {
   onNotice?(message: string): void;
   /** Acciones de partida para un participante individual, sin permisos de edición de escena. */
   tokenActions?(id: string): MapMenuEntry[];
+  pinActions?(id: string): MapMenuEntry[];
+  onSight?(visible: (point: { x: number; y: number }) => boolean): void;
   /**
    * Un menú de las herramientas de Atlas (el de la niebla, con clic derecho) para mostrar en un punto
    * de la pantalla. Hay que llamar a `closed` cuando se cierra, se haya elegido algo o no. Devuelve si se abrió.
@@ -288,6 +290,10 @@ export class MapView {
       seesFor: (token) => !playerView() || controlsToken(token),
       playerView,
       onExploredTexture: (texture) => tools.memory.setTexture(texture),
+      onSight: visible => {
+        const fog = tools.fog.getCommittedCoverage();
+        options.onSight?.(point => !fog?.covers(point) && visible(point));
+      },
       onDoors: (ids) => tools.showPlayerDoors(ids),
       onHidden: (ids) => {
         tokens.setHidden(ids);
@@ -403,6 +409,7 @@ export class MapView {
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       playerView,
       canEdit: options.canEdit ?? (() => true),
+      pinActions: id => options.pinActions?.(id) ?? [],
       fogCoverage: () => tools.fog.getCommittedCoverage(),
       show: (note) => options.onPinNote?.(note),
       requestRender: () => scheduler.requestRender(),
@@ -914,6 +921,13 @@ export class MapView {
   }
 
   /** La iniciativa sólo mueve la cámara local. No selecciona ni mueve al personaje. */
+  centerPin(id: string): void {
+    const pin = this.store.getState().pins[id];
+    if (!pin) return;
+    this.viewport.moveCenter(pin.x, pin.y);
+    this.scheduler.requestRender();
+  }
+
   centerToken(id: string): boolean {
     const token = this.tokens.visibleToken(id);
     if (!token) return false;

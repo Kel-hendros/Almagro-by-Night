@@ -11,7 +11,7 @@ import { MAX_PIN_NAME } from '../atlas/tools/pinNames';
 import { shownToPlayers } from '../atlas/tools/pinSharing';
 import { DEFAULT_PIN_ICON, PIN_ICON_GROUPS, PIN_ICON_PATHS, PIN_PALETTE, resolvePinIcon } from '../atlas/types/pinIcons';
 import { EventEmitter } from '../atlas/utils/typedEmitter';
-import type { AtlasStore } from './atlasStore';
+import type { AtlasStore, MapMenuEntry } from './atlasStore';
 import type { MapPin, SceneStore } from './sceneStore';
 
 /** Un ícono que una chincheta puede llevar: uno de los de Atlas, o una secuencia (1, 2, 3… o A, B, C…). */
@@ -66,6 +66,7 @@ export interface PinsDeps {
   bounds(): { width: number; height: number } | null;
   playerView(): boolean;
   canEdit(): boolean;
+  pinActions?(id: string): MapMenuEntry[];
   /** Lo que la niebla tapa: un jugador no ve la chincheta que está debajo. */
   fogCoverage(): FogCoverage | null;
   /** La pantalla de una chincheta a mostrar, o que ya no hay. */
@@ -236,7 +237,7 @@ export class Pins {
       if (options?.fireImmediately) listener(slice, slice);
       return () => this.listeners.delete(onChange);
     };
-    return { ...atlas.store, getState, subscribe, temporal: atlas.store.temporal } as unknown as ViewAtlasStore;
+    return { ...atlas.store, getState, subscribe, pinActions: this.deps.pinActions, temporal: atlas.store.temporal } as unknown as ViewAtlasStore;
   }
 
   /** La chincheta revelada que un jugador tiene bajo el puntero, o ninguna. */

@@ -124,7 +124,13 @@ begin
     if cycle is not null then
       select coalesce(jsonb_agg(i-'explore' order by pos),'[]') into roster
         from jsonb_array_elements(roster) with ordinality a(i,pos);
-      new.data := (d-'exploreRound'-'exploreId') || jsonb_build_object('instances',roster);
+      -- Los avisos resueltos al pasar a combate no vuelven al explorar.
+      if d ? 'discoveries' then
+        select jsonb_set(d,'{discoveries}',coalesce(jsonb_object_agg(key,
+          case when value ? 'firedBy' then value || '{"ack":true}'::jsonb else value end),'{}'))
+          into d from jsonb_each(d->'discoveries');
+      end if;
+      new.data := (d-'exploreRound'-'exploreId'-'explorePaused') || jsonb_build_object('instances',roster);
     end if;
     return new;
   end if;
@@ -146,6 +152,7 @@ begin
   select coalesce(bool_and(coalesce(i->'explore'->>'done'='true',false)
     and (i->'explore'->>'key') is not distinct from cycle),false) into advance
     from jsonb_array_elements(roster) i where groups->>(i->>'id')=i->>'id';
+  if d->>'explorePaused'='true' then advance := false; end if;
   if advance then number := number+1; end if;
   if cycle is null or advance then cycle := gen_random_uuid()::text; end if;
 
@@ -159,6 +166,13 @@ begin
     end order by pos),'[]') into roster
     from jsonb_array_elements(roster) with ordinality a(i,pos)
     where not advance or i->>'isExtraAction' is distinct from 'true';
+  -- La cabecera de la ficha recibe la instancia del PJ, sin detalles de la pausa.
+  if d->>'explorePaused'='true' or old.data->>'explorePaused'='true' then
+    select coalesce(jsonb_agg(case when not (i ? 'explore') then i
+      when d->>'explorePaused'='true' then jsonb_set(i,'{explore,paused}','true')
+      else i #- '{explore,paused}' end order by pos),'[]') into roster
+      from jsonb_array_elements(roster) with ordinality a(i,pos);
+  end if;
   new.data := d || jsonb_build_object('exploreId',cycle,'exploreRound',number,'instances',roster);
   return new;
 end;
@@ -239,6 +253,7 @@ begin
   select i into leader from jsonb_array_elements(d->'instances') i where i->>'id'=trip->>'leader';
   if leader is null then raise insufficient_privilege; end if;
   if p_op='range' then return map_combat.explore_range(t); end if;
+  if d->>'explorePaused'='true' then raise insufficient_privilege; end if;
   if p_op='reopen' then
     if not gm or leader->'explore'->>'done'<>'true' then raise insufficient_privilege; end if;
   elsif leader->'explore'->>'done'='true' then raise insufficient_privilege;

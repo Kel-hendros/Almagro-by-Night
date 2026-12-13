@@ -1374,6 +1374,43 @@ button.turn-person:hover {
 }
 #map-turns-select:hover { color: var(--color-accent); }
 #map-turns-next { color: var(--color-accent); }
+#map-turns-pause[hidden] { display: none; }
+#map-turns-pause { width: 28px; height: 28px; padding: 5px; }
+#map-turns summary #map-turns-pause svg { color: var(--color-accent); }
+#map-turns summary:has(#map-turns-pause:not([hidden])) { gap: 6px; padding: 10px; }
+.explore-alert:not([hidden]) {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4;
+    display: grid;
+    gap: 10px;
+    padding: 12px 14px;
+    width: max-content;
+    max-width: min(380px, 100% - 28px);
+    max-height: 45%;
+    overflow-y: auto;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 12px;
+    background: var(--color-bg-surface);
+    box-shadow: 0 6px 18px #0003;
+    color: var(--color-text-primary);
+    font: 500 14px/1.4 var(--app-font-body);
+}
+.explore-alert-title, .explore-alert-row, .explore-alert-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.explore-alert-title { color: var(--color-accent); }
+.explore-alert svg { width: 17px; height: 17px; }
+.explore-alert-row span { flex: 1; overflow-wrap: anywhere; }
+.explore-alert-row button { flex: none; }
+.explore-alert-actions { justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 1090px) {
+    .explore-alert:not([hidden]) { top: 72px; }
+}
 #map-turns .explore-check { flex: 0 0 32px; }
 #map-turns .explore-check svg { width: 18px; height: 18px; }
 #map-turns .explore-check[aria-pressed="true"] { color: var(--color-success); opacity: 1; }

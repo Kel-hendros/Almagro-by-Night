@@ -13,7 +13,7 @@ import { showsPinName } from '../tools/pinNames';
 import type { NotePin } from '../types';
 import { dispatchPinAction } from './utils/pinActions';
 
-export function pinMenuEntries(store: ViewAtlasStore, pin: NotePin, _at?: { x: number; y: number }): ContextMenuEntry[] {
+export function pinMenuEntries(store: ViewAtlasStore & { pinActions?(id: string): ContextMenuEntry[] }, pin: NotePin, _at?: { x: number; y: number }): ContextMenuEntry[] {
   const patch = (changes: { [Field in keyof NotePin]?: NotePin[Field] | undefined }): void => store.getState().patchObject('pins', pin.id, changes);
   const readable = pin.readable === true;
   const named = showsPinName(pin);
@@ -22,6 +22,7 @@ export function pinMenuEntries(store: ViewAtlasStore, pin: NotePin, _at?: { x: n
     { type: 'item', label: t('pinMenu.edit'), icon: 'edit', onClick: () => dispatchPinAction('edit', pin, store) },
     { type: 'item', label: t('pinMenu.readable'), icon: 'book-open', checked: readable, onClick: () => patch({ readable: readable ? undefined : true }) },
     { type: 'item', label: t('pinMenu.showName'), icon: 'type', checked: named, onClick: () => patch({ showName: named ? undefined : true }) },
+    ...(store.pinActions?.(pin.id) ?? []),
     { type: 'item', label: t('common.delete'), icon: 'trash', destructive: true, onClick: () => store.getState().removeObjects([pin.id]) },
   ];
 }

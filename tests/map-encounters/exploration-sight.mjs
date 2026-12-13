@@ -14,6 +14,7 @@ try {
   await page.goto("http://localhost/");
   await page.addScriptTag({ path: resolve("map-engine/dist/abn-map-engine.js") });
   await page.addScriptTag({ path: resolve("features/map-scene/exploration.js") });
+  await page.addScriptTag({ path: resolve("features/map-scene/discovery.js") });
   await page.addScriptTag({ path: resolve("features/map-scene/turn-movement.js") });
   const { from, to } = await page.evaluate(async () => {
     const { MapView, openScene } = window.ABNMapEngine;
@@ -47,10 +48,11 @@ try {
       channel() { return { on() { return this; }, subscribe() {}, send() {} }; },
     };
     const container = document.getElementById("map");
-    let ex, movement;
+    let ex, movement, discovery;
     const view = await MapView.create({
       container, playerView: () => true, canEdit: () => false,
       controlsToken: t => t.id === "pj", canMove: t => t.id === "pj" && !!ex?.canMove(t),
+      onSight: visible => discovery?.checkSight(visible),
       limitDrag: (id, point) => ex.limit(id, point),
       onTokenDrop: (id, x, y) => ex.drop(id, x, y),
     });
@@ -63,6 +65,22 @@ try {
       profile: { combatRange: { free: 10, max: 20 } },
       explore: { leader: "pj", key: "r1", step: 0, round: 1, meters: 0 } };
     ex.render({ exploreId: "r1", instances: [row] }, [row]);
+    panel.innerHTML = '<button id="map-turns-pause"></button>';
+    window.hits = [];
+    const snapshot = { exploreId:"r1", instances:[
+      { ...row, mapTokenId:"pj", characterSheetId:"sheet" }, { mapTokenId:"enemy", visible:true }
+    ], discoveries: {
+      "pin:chapel":{ kind:"pin", id:"chapel", x:700, y:375, mode:"notify", key:"pin" },
+      "npc:enemy":{ kind:"npc", id:"enemy", mode:"pause", key:"npc" },
+    }};
+    window.supabase = { async rpc(method, args) {
+      window.hits.push([method,args.p_target,args.p_actor]);
+      snapshot.discoveries[args.p_kind+":"+args.p_target].firedBy = args.p_actor;
+      return { data:snapshot };
+    }};
+    discovery = ns.discovery.bind({ ...options, element: tag => document.createElement(tag),
+      apply: latest => discovery.render(latest) });
+    discovery.render(snapshot);
     view.setTool("move");
     view.viewport.moveCenter(475,375);
     view.viewport.setZoom(1, true);
@@ -79,7 +97,10 @@ try {
     view.followToken("pj", x => { window.shown = x; });
     return { from: screen(225), to: screen(625) };
   });
-  const unchanged = async () => assert.deepEqual(await page.evaluate(() => window.statusOfSight()), { seen: false, x: 225 });
+  const unchanged = async () => {
+    assert.deepEqual(await page.evaluate(() => window.statusOfSight()), { seen: false, x: 225 });
+    assert.deepEqual(await page.evaluate(() => window.hits), []);
+  };
   const drag = async () => {
     await page.waitForFunction(x => Math.abs(window.shown - x) < 1, from[0], { timeout: 4000 });
     await page.mouse.move(...from);
@@ -108,6 +129,10 @@ try {
   }
   assert.equal(await page.evaluate(() => window.spent), 8);
   assert.deepEqual(await page.evaluate(() => window.statusOfSight()), { seen: true, x: 625 });
+  await page.waitForFunction(() => window.hits.length >= 2, null, { timeout: 4000 });
+  assert.deepEqual(await page.evaluate(() => window.hits), [
+    ["map_discovery","enemy","pj"], ["map_discovery","chapel","pj"],
+  ]);
   // En combate la visión vuelve a acompañar la previsualización del arrastre.
   await page.evaluate(() => window.combat());
   assert.deepEqual(await page.evaluate(() => window.statusOfSight()), { seen: false, x: 625 });

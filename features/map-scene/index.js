@@ -1315,6 +1315,8 @@
       onNotice: (text) => setMessage(text),
       onMenu: openContextMenu,
       tokenActions: (id) => opening.tokenActions?.(id) || [],
+      pinActions: id => opening.discovery?.menu("pin", id) || [],
+      onSight: visible => opening.discovery?.checkSight(visible),
       onLightPanel: (panel) => ns.lightPanel.show(panel),
       onTokensRemove: (ids) => removeTokens(opening, ids),
       onTokensChange: (ids, changes) => {

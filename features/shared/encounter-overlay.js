@@ -229,7 +229,7 @@
       if (roundEl) roundEl.textContent = turn ? "Exploración · Ronda " + turn.round : "Ronda " + (snap.round || 1);
       if (turnEl) {
         if (turn) {
-          turnEl.textContent = group?.done ? "Listo · Esperando" : turn.exhausted ? (hasFollowers ? "Podés mover seguidores" : "Sin movimiento") :
+          turnEl.textContent = turn.paused ? "Exploración pausada" : group?.done ? "Listo · Esperando" : turn.exhausted ? (hasFollowers ? "Podés mover seguidores" : "Sin movimiento") :
             turn.used ? "Acción utilizada" : "Tu turno";
         } else if (snap.isMyTurn) {
           turnEl.textContent = "Es tu turno";

@@ -569,6 +569,7 @@ load(w, "features/map-scene/shrouds.js");
 load(w, "features/map-scene/token-magic.js");
 load(w, "features/map-scene/turn-movement.js");
 load(w, "features/map-scene/exploration.js");
+load(w, "features/map-scene/discovery.js");
 {
   const originalRpc = w.supabase.rpc;
   const calls = [];
@@ -594,6 +595,10 @@ load(w, "features/map-scene/exploration.js");
   assert(ex.canMove(hero.token) && ex.canMove(follower.token));
   assert(!ex.canMove(peer.token));
   assert(ex.canAct(hero.token.id));
+  ex.render({ ...snapshot, explorePaused: true }, rows);
+  assert(!ex.canMove(hero.token) && !ex.canMove(follower.token) && !ex.canAct(hero.token.id));
+  assert(ex.check(hero).disabled && map.get(".explore-footer").hidden);
+  ex.render(snapshot, rows);
   hero.explore.used = true;
   assert(!ex.canAct(hero.token.id) && ex.canMove(hero.token));
   hero.explore.exhausted = true;
@@ -925,7 +930,7 @@ assert(!map.get("#map-turns-controls").hidden);
 assert.equal(map.get("#map-turns-list").querySelectorAll("input").length, 2);
 const avatar = (id) => map.get(`#map-turns-list [data-id="${id}"] .turn-avatar`);
 const magic = opening.tokenActions("h");
-assert.equal(magic.map(e => e.label).join(","), "Estados,Poderes");
+assert.equal(magic.map(e => e.label).join(","), "Estados,Poderes,Al ser descubierto");
 assert.equal(magic[0].children().map(e => e.label).join(","), "Volando,Cegado,Escondido,Derribado");
 assert.equal(magic[1].children().map(e => e.label).join(","), "Ofuscación");
 assert.equal(magic[0].children().find(e => e.label === "Escondido").checked, false);
@@ -1168,6 +1173,45 @@ nextTurnButton.click();
 await tick();
 assert.equal(requests[1][1].p_target,"arm3");
 w.supabase.rpc = prevRpc;
+{
+  const rpc = [];
+  let state = { exploreId: "cycle", exploreRound: 1, instances: [{ id: "v", name: "Selene", isPC: true,
+    mapTokenId: "v", visible: true, explore: { leader: "v", key: "cycle", round: 1 } }] };
+  const publish = () => map.channels.get("map-turns:e").notify({ new: { data: state } });
+  w.supabase.rpc = async (method,args) => {
+    if (method === "map_explore") return { data:{ free:10, max:20 } };
+    if (method !== "map_discovery") return prevRpc(method,args);
+    rpc.push(args.p_op);
+    state = { ...state, explorePaused: args.p_op === "pause" };
+    return { data: state };
+  };
+  publish();
+  const pause = map.get("#map-turns-pause");
+  map.get("#map-turns").open = false;
+  assert(!pause.hidden);
+  pause.click();
+  await tick();
+  assert(!map.get("#map-turns").open);
+  assert.equal(map.get(".explore-alert-title").textContent, "Exploración pausada");
+  pause.click();
+  await tick();
+  assert.deepEqual(rpc, ["pause","resume"]);
+  const pinMenu = opening.discovery.menu("pin","chapel")[0];
+  assert.equal(pinMenu.children[2].label,"Avisar y pausar");
+  state = { ...state, explorePaused: true, discoveries: {
+    "npc:h": { kind:"npc", id:"h", mode:"pause", firedBy:"v", key:"k" },
+  }};
+  publish();
+  assert(map.get(".explore-alert-row").textContent.includes("Selene descubrió a"));
+  map.get(".explore-alert-row button").click();
+  assert.equal(centered.at(-1),"h");
+  opening.turnsPreview(true);
+  assert.equal(map.get(".explore-alert").textContent, "Exploración pausada");
+  assert(pause.hidden && !opening.discovery.menu("pin","chapel").length);
+  opening.discovery.checkSight(() => true);
+  assert.equal(rpc.length,2);
+  w.supabase.rpc = prevRpc;
+}
 stop();
 assert.equal(following.size, 0);
 assert.equal(selectionChanged, null);

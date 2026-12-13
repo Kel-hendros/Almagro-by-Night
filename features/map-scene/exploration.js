@@ -21,6 +21,7 @@
     const leader = row => members.get(row?.explore?.leader);
     const closed = row => !!leader(row)?.explore.done;
     const range = row => row?.profile?.combatRange || ranges.get(row?.token?.id);
+    const paused = () => data?.explorePaused || opening.discovery?.pendingPause();
     const owned = row => row?.canRead && !preview();
     function choose(id) {
       if (!data?.exploreId) return;
@@ -32,8 +33,8 @@
         selected = active?.token?.id;
       }
       const group = leader(active);
-      movement.render(data, active, active, range(active));
-      footer.hidden = !group || gm() || preview();
+      movement.render(data, paused() ? null : active, active, range(active));
+      footer.hidden = !group || gm() || preview() || !!paused();
       if (footer.hidden) return;
       const waiting = closed(active);
       const ready = [...members.values()].filter(r => r.explore.leader === r.id && !r.explore.done).length;
@@ -91,7 +92,7 @@
       refresh();
     }
     async function send(row, op, drop) {
-      if (saving || !row || disposed || !data?.exploreId) return;
+      if (saving || !row || disposed || !data?.exploreId || paused()) return;
       const before = data;
       const trip = row.explore;
       const args = { p_turn: trip.key, p_step: trip.step, p_spent: trip.meters };
@@ -108,7 +109,7 @@
         }
         if (!disposed && result && data === before) apply(result);
       } catch {
-        if (!disposed) notify("Cambió la ronda. Revisá el turno de tu grupo.", true);
+        if (!disposed && !paused()) notify("Cambió la ronda. Revisá el turno de tu grupo.", true);
       } finally {
         saving = false;
         refresh();
@@ -118,7 +119,7 @@
       render,
       canMove(token) {
         if (scene.role === "narrator") return true;
-        if (data?.combatReady && !data.activeInstanceId) return false;
+        if (paused() || (data?.combatReady && !data.activeInstanceId)) return false;
         if (!data?.exploreId) return true;
         const row = actors.get(token.id);
         return !!owned(row) && !saving && !closed(row) && !row.explore.exhausted && range(row)?.max > row.explore.meters;
@@ -126,7 +127,7 @@
       canAct(id) {
         if (scene.role === "narrator" || !data?.exploreId) return true;
         const row = actors.get(id);
-        return !!owned(row) && !saving && !closed(row) && !row.explore.used && !row.explore.exhausted;
+        return !paused() && !!owned(row) && !saving && !closed(row) && !row.explore.used && !row.explore.exhausted;
       },
       pick(id) { if (!gm()) choose(id); },
       selection() { if (gm() && data?.exploreId) { selected = null; choose(view.selectedTokens?.[0]); } },
@@ -152,7 +153,7 @@
         button.title = (done ? "Turno terminado" : "Terminar turno") + " · " + row.name;
         if (gm() && done) button.title = "Reabrir turno de " + row.name;
         button.setAttribute("aria-label", button.title);
-        button.disabled = (!gm() && (!owned(row) || done));
+        button.disabled = !!paused() || (!gm() && (!owned(row) || done));
         button.append(ns.atlasControls.icon(done ? "circle-check" : "circle"));
         button.onclick = () => send(row, done ? "reopen" : "finish");
         return button;

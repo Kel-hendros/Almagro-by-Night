@@ -18,7 +18,7 @@ import { frameTime } from '../atlas/pixi/utils/animationFrames';
 import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
 import { activeLights, engineLight } from '../atlas/vision/lightSources';
 import { sourcesInDarkness } from '../atlas/vision/magicalDarkness';
-import { computeSight, sightSources, SightCache, SEES_ALL, type AmbientLight, type LightReach, type Sight } from '../atlas/vision/sight';
+import { computeSight, sightSources, SightCache, SEES_ALL, type AmbientLight, type Sight } from '../atlas/vision/sight';
 import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '../atlas/vision/tokenSightPolicy';
 import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
@@ -62,6 +62,7 @@ export interface LightingDeps {
   onDoors(ids: ReadonlySet<string> | null): void;
   /** Los tokens que quien mira no ve ahora: están en lo que no ve o en lo que solo recuerda. */
   onHidden(ids: ReadonlySet<string>): void;
+  onSight?(visible: (point: { x: number; y: number }) => boolean): void;
 }
 
 /** Si `point` está en lo que los tokens ven ahora mismo (`shapes`: lo que se grabaría en la memoria). */
@@ -287,6 +288,7 @@ export class Lighting {
       }
       if (this.deps.playerView()) this.deps.onDoors(state.lighting.enabled ? new Set() : null);
       this.hide(hidden);
+      if (this.deps.playerView() && !dynamic && !hasDarkness) this.deps.onSight?.(() => true);
       return;
     }
     this.engine.setEnabled(true);
@@ -348,7 +350,21 @@ export class Lighting {
       this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
       this.revealed.changed();
     }
-    this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored, ambient, reaches) : new Set());
+    // Usar la misma visión actual para los retratos y los puntos de interés.
+    // La máscara de lo recordado nunca dispara un descubrimiento.
+    const visible = (point: { x: number; y: number }): boolean => {
+      if (this.shrouds.length && lightLevelAt(point, ambient, reaches) === 'magical-dark' &&
+          !explored?.except?.unless.some(p => pointInPolygon(point, p))) return false;
+      return sight.all || !!(explored && seenNow(point, explored));
+    };
+    const hidden = new Set<string>();
+    if (playerView) {
+      for (const token of placedTokens(state.tokens, this.held)) {
+        if (token.hidden || (!isDecor(token) && !this.deps.seesFor(token) && !visible(token))) hidden.add(token.id);
+      }
+    }
+    this.hide(hidden);
+    if (playerView && !this.held.size) this.deps.onSight?.(visible);
 
     this.engine.update({
       bounds,
@@ -363,20 +379,6 @@ export class Lighting {
       ...(dynamic && state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
       exploredMemory: dynamic && state.lighting.exploredMemory !== false,
     });
-  }
-
-  /** Los tokens que un jugador no ve ahora: los ocultos, y los ajenos fuera de lo que ven los suyos. */
-  private unseen(tokens: readonly MapToken[], sight: Sight, explored: ExploredShapes | null,
-    ambient: AmbientLight, lights: readonly LightReach[]): Set<string> {
-    // La máscara de Atlas oscurece el suelo. Ocultar también el retrato y sus
-    // indicadores de interfaz si el token queda dentro de la oscuridad mágica.
-    return new Set(tokens.filter(token => {
-      if (token.hidden) return true;
-      if (isDecor(token) || this.deps.seesFor(token)) return false;
-      if (this.shrouds.length && lightLevelAt(token, ambient, lights) === 'magical-dark' &&
-          !explored?.except?.unless.some(p => pointInPolygon(token, p))) return true;
-      return !sight.all && !(explored && seenNow(token, explored));
-    }).map(token => token.id));
   }
 
   /** El token de Atlas `token` es de quien mira. */

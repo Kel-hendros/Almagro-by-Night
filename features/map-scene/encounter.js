@@ -446,14 +446,19 @@
     const magic = ns.tokenMagic.bind({ opening, panel, notify, gm, participants, numberBadge,
       preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
     const movement = opening.movement = ns.turnMovement.bind({ opening, panel, gm, notify, preview: () => preview });
+    function apply(latest) { data = latest; participants.syncControl(data); render(); }
+    const discovery = opening.discovery = ns.discovery.bind({
+      opening, panel, gm, element, notify, apply, combat: () => save("prepare"),
+    });
     const exploration = opening.exploration = ns.exploration.bind({
       opening, panel, gm, preview: () => preview, movement, notify,
-      apply(latest) { data = latest; participants.syncControl(data); render(); },
+      apply,
     });
     opening.tokenActions = (id) => {
       const entries = magic.entries(id);
       const menu = entries.length && followerMenu(id);
       if (menu) entries.push(menu);
+      entries.push(...discovery.menu("npc", id));
       return entries;
     };
     function render() {
@@ -482,6 +487,7 @@
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
       magic.render(rows);
       const actor = source.get(activeRow?.extraActionSourceInstanceId || activeRow?.id);
+      discovery.render(data);
       exploration.render(data, rows);
       if (!exploring) movement.render(data, activeRow, actor);
       activeRing.follow(activeRow?.token?.id, Object.values(actor?.conditions || {}).some(Boolean));
@@ -587,6 +593,8 @@
       disposed = true;
       stop();
       stopSelection?.();
+      discovery.stop();
+      delete opening.discovery;
       exploration.stop();
       delete opening.exploration;
       movement.stop();
