@@ -2,7 +2,7 @@ import { Matrix, type Application, type Container, type Texture } from 'pixi.js'
 import type { ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { ExploredMemory } from '../atlas/pixi/lighting/ExploredMemory';
 import { exploredShapes, type ExploredShapes } from '../atlas/vision/exploredShapes';
-import { LIGHT_PRESETS } from '../atlas/lighting/lightPresets';
+import { ShroudBarriers } from './ShroudBarriers';
 import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
 import { pointInPolygon } from '../atlas/vision/visibility';
@@ -97,7 +97,8 @@ function ambientWithZones(ambient: number, zones: AmbientLight['zones'] & object
   return zones.length > 0 ? { ambient, zones } : { ambient };
 }
 
-/** Una escena sin zonas de luz: la misma lista cada vez, como en Atlas. */
+/** Listas estables para no invalidar los cálculos de Atlas en escenas sin iluminación dinámica. */
+const NO_WALLS = [] as const;
 const NO_ZONES: readonly EngineZone[] = [];
 
 /**
@@ -124,6 +125,7 @@ export class Lighting {
   private readonly engine: LightingEngine;
   private readonly sightCache = new SightCache();
   private readonly reaches = new LightReaches();
+  private readonly shroudBarriers = new ShroudBarriers();
   private readonly memory: ExploredMemory;
   private hidden: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
@@ -275,40 +277,42 @@ export class Lighting {
     // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
     const barriers = blockingWalls(state);
     const segments = wallSegments(barriers);
-    const walls = lightingBarriers(barriers, worldTexel(bounds));
+    const base = dynamic ? lightingBarriers(barriers, worldTexel(bounds)) : NO_WALLS;
 
     // Quién ve y cómo lo dice Atlas (`sightSources`): cada token con su alcance, su ángulo y sus sentidos.
     // El narrador ve con todos, también con los ocultos; un jugador, con los suyos.
     const scale = { unitDistance: state.grid.metersPerCell, cellSize };
     const placed = dynamic ? this.lights.list : [];
-    const allLights = this.shrouds.length ? [...placed, ...this.shrouds.map(light => engineLight({
-      key: 'shroud:' + light.id, x: light.x, y: light.y,
-      emission: { ...LIGHT_PRESETS.darkness.emission, dim: light.diameter / 2 },
-    }, scale))] : placed;
-    const allReaches = this.reaches.sync(allLights, walls);
+    const shadow = this.shrouds.length ? this.shroudBarriers.resolve(this.shrouds, placed, scale, base) : null;
+    const walls = shadow?.walls ?? base;
+    const emitters = shadow?.emitters ?? placed;
+    const ordinary = this.reaches.sync(emitters, walls);
+    const lights = shadow ? [...emitters, ...shadow.darkness] : placed;
+    const reaches = shadow ? [...ordinary, ...shadow.areas] : ordinary;
     const policy = playerView ? this.playerPolicy : GM_SIGHT_POLICY;
     const eyes = sightSources(tokens, scale, bounds, undefined, policy);
-    // Atlas calcula cada origen por separado. Aunque dos tokens compartan
-    // jugador, sólo el que lanzó el Manto puede aportar visión desde dentro.
-    const sources = !this.shrouds.length ? sourcesInDarkness(eyes, ambient, allReaches)
-      : eyes.flatMap(source => sourcesInDarkness([source], ambient, allReaches.filter((_, i) =>
-        this.shrouds[i - placed.length]?.casterId !== source.tokenId)));
-    // La imagen del invocador omite sólo su propia fuente, incluidas las zonas
-    // donde se superpone con otro Manto o con la oscuridad normal del mapa.
-    const exempt = this.shrouds.some(light => light.exempt);
-    const applies = (_: unknown, i: number) => !this.shrouds[i - placed.length]?.exempt;
-    const lights = exempt ? allLights.filter(applies) : allLights;
-    const reaches = exempt ? allReaches.filter(applies) : allReaches;
+    // Cada origen aporta su propia visión. Un seguidor con ojos propios no hereda
+    // la inmunidad del invocador, aunque los controle el mismo jugador.
     this.sightCache.useWalls(walls);
-    this.sightCache.retain(new Set(sources.map((source) => source.tokenId)));
-    // Sin ningún token que vea en la escena se ve todo; con alguno, quien no tiene uno propio no ve nada.
-    // Con la iluminación de la escena apagada se conserva la vista libre fuera del Manto.
-    const sight = dynamic ? computeSight(sources, walls, this.sightCache, sceneHasVision(tokens)) : SEES_ALL;
+    this.sightCache.retain(new Set(eyes.map(source => source.tokenId)));
+    let sight: Sight;
+    if (!dynamic && (!hasDarkness || !eyes.length)) {
+      sight = SEES_ALL;
+    } else if (!shadow || !eyes.length) {
+      sight = computeSight(sourcesInDarkness(eyes, ambient, reaches), walls, this.sightCache, sceneHasVision(tokens));
+    } else {
+      const regions = eyes.flatMap(eye => {
+        const areas = shadow.all.filter((_, i) => this.shrouds[i]!.casterId !== eye.tokenId);
+        const sources = sourcesInDarkness([eye], ambient, [...ordinary, ...areas]);
+        return computeSight(sources, shadow.wallsFor(areas), this.sightCache).regions;
+      });
+      sight = { all: false, regions };
+    }
 
     if (playerView) this.deps.onDoors(doorsInSight(segments, sight, ambient, reaches));
     if (dynamic) this.memory.sync(bounds, state.exploredMask);
     const explored = exploredShapes(sight, ambient, reaches);
-    if (explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
+    if (dynamic && explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
     this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored, ambient, reaches) : new Set());
 
     this.engine.update({

@@ -27,8 +27,9 @@ Para probar el arrastre de tokens en Chrome, compilar el motor y ejecutar desde 
 ```sh
 npm --prefix map-engine run build
 npm install --prefix "$pruebas" --ignore-scripts playwright@1.65.1
-cp tests/map-encounters/group-drag.mjs "$pruebas/"
+cp tests/map-encounters/group-drag.mjs tests/map-encounters/shrouds.mjs "$pruebas/"
 node "$pruebas/group-drag.mjs"
+node "$pruebas/shrouds.mjs"
 ```
 
 ## Antes de publicar
@@ -68,6 +69,6 @@ Aplicar `sql/map_magic.sql` después de `sql/map_initiative.sql`. La prueba de b
 2. Con la ficha del jugador en juego, abrir el menú de su propio PJ. Comprobar que no ofrezca edición de Atlas y que no se pueda activar un poder durante el turno de otro participante.
 3. Con Ofuscación, activar primero Escondido, encender y apagar Ofuscación y verificar que Escondido permanezca marcado. Repetir sin Escondido y comprobar que se retire. Ninguna opción modifica la visibilidad del narrador.
 4. Con Obtenebración 3, ajustar el diámetro de Manto de la Noche y la cantidad de Brazos del Abismo. Invocar y retirar los brazos. Solo deben retirarse los del invocador. Durante el turno de un tentáculo, arrastrarlo hasta una pared y aplicar un estado con clic derecho. Intentar mover al invocador y a otro tentáculo desde la misma ficha. Ambos deben quedar quietos. Pasar de turno mientras se arrastra y comprobar que el token vuelva al origen. Al finalizar el combate se recupera el movimiento libre. Al llegar su turno, comprobar que la barra indique **Te toca · Tentáculo 1** y que se conserve el gasto de sangre del invocador. Vincular también un PNJ con Vuelo, verificar que pueda usar sus propios poderes en su turno y que pierda el control delegado al ocultarlo o desvincularlo.
-5. El Manto crea oscuridad mágica en un punto del mapa. Verificar que el diámetro en metros se conserve al cambiar la escala. Arrastrar la luna en el turno del invocador y comprobar que mover el token no arrastre el Manto. Desde otro jugador comprobar la oscuridad, los muros y la retirada del poder. La Esfera de Silencio sigue centrada en el personaje y no modifica el audio.
+5. El Manto crea oscuridad mágica en un punto del mapa. Verificar que el diámetro en metros se conserve al cambiar la escala. Arrastrar la luna en el turno del invocador y comprobar que mover el token no arrastre el Manto. Desde otro jugador, colocar el Manto entre el PJ y un objetivo iluminado. El objetivo desaparece y vuelve a verse al retirar el Manto. Repetir en una escena oscura con el PJ y el objetivo de un lado, y una lámpara del otro. Comprobar que la lámpara común no ilumine a través del Manto y que una luz que supera la oscuridad mágica despeje solo su zona de alcance. El PJ puede cruzar el Manto y pierde la visión al entrar. El invocador conserva la visión a través de su propio Manto. La prueba de Chrome `shrouds.mjs` reproduce estos casos sin conexión a la base. La Esfera de Silencio sigue centrada en el personaje y no modifica el audio.
 
 Para comprobar **Retirar invocación**, invocar tres brazos y retirar el segundo con clic derecho desde la ficha de su invocador mientras está activo. Deben quedar el 1 y el 3 en el mapa y en la iniciativa. Al pulsar **Siguiente turno** debe actuar el 3. Repetir como narrador y comprobar que **Retirar brazos** en el invocador siga quitando todos los suyos. Un seguidor común no debe ofrecer el retiro.
