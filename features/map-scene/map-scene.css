@@ -505,6 +505,16 @@ button.map-scene__menu-row:disabled {
     background: color-mix(in srgb, var(--theme-accent, currentColor) 18%, transparent);
 }
 
+.map-scene__pin-range[hidden] {
+    display: none;
+}
+
+.map-scene__pin-range .atlas-input {
+    flex: 0 0 6rem;
+    width: 6rem;
+    text-align: center;
+}
+
 .map-scene__pin-remove {
     margin-right: auto;
 }

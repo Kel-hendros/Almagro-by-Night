@@ -197,6 +197,40 @@
     return node;
   }
 
+  function rangeField(values) {
+    const row = element("div", "atlas-edit-token__switch-row map-scene__pin-range");
+    const text = element("div", "atlas-edit-token__field");
+    const label = element("label", "atlas-edit-token__label", "Distancia máxima");
+    const hint = element("span", "atlas-edit-token__hint", "En metros. Dejá el campo vacío para quitar el límite.");
+    const input = element("input", "atlas-input");
+    input.id = nextId();
+    input.inputMode = "decimal";
+    input.autocomplete = "off";
+    input.placeholder = "Sin límite";
+    input.value = String(values.revealMeters ?? "").replace(".", ",");
+    label.htmlFor = input.id;
+    hint.id = nextId();
+    input.setAttribute("aria-describedby", hint.id);
+    input.addEventListener("input", () => {
+      const raw = input.value.trim().replace(",", ".");
+      const meters = Number(raw);
+      const valid = !raw || (/^(?:[0-9]+[.]?[0-9]*|[.][0-9]+)$/.test(raw) && Number.isFinite(meters) && meters > 0);
+      input.setCustomValidity(valid ? "" : "Ingresá una distancia mayor que cero o dejá el campo vacío.");
+      if (valid) values.revealMeters = raw ? meters : null;
+    });
+    text.append(label, hint);
+    row.append(text, input);
+    row.hidden = !values.shown;
+    return row;
+  }
+
+  function saveEdit() {
+    if (!drawn || drawn.note.mode !== "edit") return;
+    const distance = root().querySelector(".map-scene__pin-range input");
+    if (drawn.values.shown && !distance.reportValidity()) return;
+    drawn.note.save({ ...drawn.values });
+  }
+
   function buildEdit(note, values) {
     const modal = shell(note, note.isNew ? "Nuevo punto de interés" : "Editar punto de interés");
     const body = element("div", "atlas-modal-body atlas-edit-token__body");
@@ -223,10 +257,15 @@
     const right = element("div", "atlas-edit-token__column map-scene__settings-column");
     const icons = element("div", "atlas-edit-token__field");
     icons.append(element("span", "atlas-edit-token__label", "Ícono"), iconPicker(note, values));
+    const range = rangeField(values);
     right.append(
       icons,
       switchRow("Mostrar nombre", "El nombre aparece debajo del POI en el mapa.", values.showName, (value) => { values.showName = value; }),
-      switchRow("Revelar a los jugadores", "Los jugadores pueden ver el POI y leer su nota cuando la niebla lo deja visible.", values.shown, (value) => { values.shown = value; }),
+      switchRow("Revelar a los jugadores", "Pueden ver el POI y leer la nota si está a la vista y a su alcance.", values.shown, (value) => {
+        values.shown = value;
+        range.hidden = !value;
+      }),
+      range,
     );
     body.append(left, right);
 
@@ -234,7 +273,7 @@
     if (!note.isNew) footer.append(button("btn btn--destructive btn--sm map-scene__pin-remove", "Eliminar", () => drawn?.note.remove()));
     footer.append(
       button("btn btn--outline btn--sm", "Cancelar", () => drawn?.note.close()),
-      button("btn btn--default btn--sm", "Guardar", () => drawn?.note.save({ ...values })),
+      button("btn btn--default btn--sm", "Guardar", saveEdit),
     );
     modal.append(body, footer);
     return modal;
@@ -250,7 +289,7 @@
       host.replaceChildren();
       return;
     }
-    const values = { name: note.name, icon: note.icon, body: note.body, showName: note.showName, shown: note.shown };
+    const values = { name: note.name, icon: note.icon, body: note.body, showName: note.showName, shown: note.shown, revealMeters: note.revealMeters ?? null };
     drawn = { note, chronicleId, values };
     const modal = note.mode === "edit" ? buildEdit(note, values) : buildRead(note);
     host.replaceChildren(modal);
@@ -265,7 +304,7 @@
     event.stopPropagation();
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && drawn.note.mode === "edit") {
       event.preventDefault();
-      drawn.note.save({ ...drawn.values });
+      saveEdit();
     } else if (event.key === "Escape" && !event.defaultPrevented) {
       event.preventDefault();
       drawn.note.close();

@@ -19,6 +19,8 @@ export type { DrawingStroke, FogOperation, FogOperationInput, KeptMeasure, Light
  */
 export interface MapPin extends NotePin {
   body?: string;
+  /** Radio de lectura en metros. Sin valor se usa toda la visión actual. */
+  revealMeters?: number;
 }
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */

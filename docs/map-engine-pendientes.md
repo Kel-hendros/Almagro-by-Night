@@ -87,6 +87,16 @@ Se probó el trazado de dos salas y deshacer en un mapa sintético.
 
 El Narrador usa **POI** (P) y hace clic en el mapa para crear un punto de interés.
 Puede abrir la nota con un clic, mover el POI arrastrándolo o editarlo desde el menú de clic derecho.
+
+Al activar **Revelar a los jugadores**, **Distancia máxima** admite metros con coma o punto.
+Los POI nuevos proponen 10 m. El campo vacío y los POI anteriores quedan sin límite de distancia.
+Ocultar un POI conserva su valor. El radio se mide desde el centro de un personaje o seguidor
+con visión del punto, según la escala de la escena. La niebla y la visión actual siguen vigentes.
+Al salir de alcance desaparecen ícono y nombre, y se cierra la nota. La vista previa usa la misma regla.
+
+El cliente guarda `revealMeters` en `map_pins.data`. El alcance limita la presentación y los avisos
+de los POI revelados en la mesa. Supabase sigue entregando al jugador los POI publicados.
+Los disparadores privados siguen evaluando solo el punto, sin publicar la nota.
 La tecla D permite comprobar cómo se ve en la vista de jugador.
 Atlas aporta el dibujo, los íconos y el menú (`PinRenderer`). La edición y la lectura están en
 `engine/Pins.ts` y `pin-note.js`. Cada POI se guarda en `map_pins` (`sql/map_pins.sql`, aplicada el 2026-12-08).
@@ -103,13 +113,11 @@ con ese título en la crónica de la escena y la abre.
 
 | Falta | Cómo quedó listo |
 |---|---|
-| **Probar la visibilidad de un POI desde una sesión de jugador.** | Los permisos de `map_pins` permiten leer solo los POI revelados (`shown_to_players`). Comprobar que aparezcan al revelarlos y desaparezcan al ocultarlos mediante el aviso `pins-hidden` de `sceneDb.ts`. |
 | **Sin probar: un enlace que sí encuentra su revelación.** La crónica de prueba no tiene revelaciones. | `openLink` en `pin-note.js` busca en `revelations` por título (sin distinguir mayúsculas) y abre con `ABNShared.revelationScreen.showForPlayer`. Probado solo el aviso de que no existe. |
 | **Sin probar: que abrir el enlace le entregue la revelación a un jugador de verdad.** Decisión de Gabriel (2026-12-08): abrir el enlace desde un POI revelado le entrega esa revelación al jugador. `sql/map_pins_open_link.sql` está aplicada (2026-12-08); solo se comprobó que responde sin error a un POI que no existe. | La función `open_map_pin_link` la entrega solo si el POI está revelado y su nota nombra ese título; `openLink` en `pin-note.js` ya la llama, y sin ella busca entre lo que quien mira ya puede ver. Entregarla dispara el aviso de siempre de "nueva revelación". |
 | **Enlazar cualquier otro documento de la crónica** (pedido de Gabriel, 2026-12-08). | Hoy solo Revelaciones. Los otros tipos que existen están en `features/shared/document-types/`: notas, recuentos, objetos (`character_objects`) y contactos. Cada uno tiene su propio acceso: hay que ver qué significa "entregar" en cada caso. |
 | **Enlazar con autocompletado, guardando el id y no el título** (pedido de Gabriel, 2026-12-08): al escribir `[[` se elige el documento de una lista, y por los cables viaja solo su id, para no enlazar por nombre algo no revelado. | Hoy el enlace es el título escrito a mano: `openLink` en `pin-note.js` y `open_map_pin_link` buscan por título, y la función comprueba que la nota lo nombre. Con ids, la nota guardaría algo como `[[rev:<id>|Carta de Zarlanga]]` y la función recibiría el id; un título repetido o cambiado dejaría de ser un problema. |
-| **Lo que ve un jugador cuenta solo la niebla.** En Atlas un POI revelado se ve donde los jugadores ven el mapa (niebla y visión de sus tokens). | `Pins.ts` le da a `setPlayerSight` lo que la niebla no tapa (`getCommittedCoverage`). Falta sumarle lo que ven los tokens con la iluminación dinámica. |
-| **Distancia de visibilidad por POI** (decisión de Gabriel del 8 de diciembre de 2026, `decision-6`). Cada POI debería indicar desde qué distancia se ve. Un papel en una computadora se lee de cerca y un cartel de bienvenida se ve desde lejos. Al abrir la nota, el enlace se revela al personaje que la abrió. En esa misma ventana el jugador elige manualmente con qué otros PJ compartirlo. Más adelante se podrán retirar algunos objetos y su POI desaparecerá para los demás sin aviso. | Medir en metros desde el centro de cada token del jugador, incluidos los ocultos. Proponer 10 m en el editor y filtrar en la base para impedir que se abra un POI fuera de alcance. Hoy solo se aplica la niebla. Ver `CLAUDE.md` para la escala, ABN-29 para la visión y ABN-38 para el revelado de bloques de Entidades de la crónica. |
+| **Compartir y retirar objetos de los POI** (decisión del 8 de diciembre de 2026, `decision-6`). | Pendiente elegir con qué otros PJ compartir una revelación y retirar objetos para que desaparezcan para los demás. También queda pendiente validar en la base el alcance al abrir enlaces. |
 | **Escaleras.** | Unen pisos, que el mapa nuevo no tiene: se sacaron del menú. |
 | **Mover un POI no se deshace.** | Los POI no están en el historial de la escena (`UNDO_DEPTHS`). En Atlas, sí. |
 | **Vista previa de la nota** al pasar con Ctrl, **duplicar** y **renombrar** desde el menú. | En Atlas salen de `pinActions`, atado a Obsidian. Acá el menú es `atlas-shims/pixi/pinMenu.ts`: abrir, editar, revelar, mostrar nombre y eliminar. |
@@ -199,7 +207,7 @@ El botón junto a la ronda pausa o reanuda la exploración con la iniciativa ple
 
 Con clic derecho sobre un PNJ o una copia de arquetipo, elegir **Al ser descubierto**. En un POI, elegir **Al ver este POI**. Si lo tapa un token, usar la herramienta **POI** (P). Cada objeto admite **Nada**, **Avisar al Narrador** o **Avisar y pausar**. La opción inicial es Nada. El disparador se consume una vez por encuentro para toda la mesa. **Volver a activar** lo habilita de nuevo, incluso si sigue a la vista.
 
-El cliente de cada jugador evalúa lo que ve ahora con sus personajes y seguidores. Cuentan las posiciones confirmadas y los cambios de iluminación o visibilidad. La memoria del mapa, el arrastre y la vista previa del narrador quedan fuera. Con iluminación desactivada, los puntos sin niebla ya son visibles. Los POI mantienen su estado de publicación independiente. Para un POI privado se comparte la posición del disparador, sin el nombre ni la nota.
+El cliente de cada jugador evalúa lo que ve ahora con sus personajes y seguidores. Cuentan las posiciones confirmadas y los cambios de iluminación o visibilidad. La memoria del mapa, el arrastre y la vista previa del narrador quedan fuera. Con iluminación desactivada se respetan la niebla y el alcance de los POI revelados. Los POI mantienen su estado de publicación independiente. Para un POI privado se comparte la posición del disparador, sin el nombre ni la nota.
 
 El aviso identifica al grupo y permite centrar el mapa, dejar la exploración en pausa, continuar o pasar a combate. Al elegir **Dejar en pausa**, el aviso se cierra y la iniciativa indica **En pausa**. Desde ahí el narrador puede reanudar con ▶ o elegir **Combate** en el selector. La pausa manual solo se indica en la barra. Un movimiento confirmado antes de recibirlo conserva su resultado, incluso si se hizo en otra ventana.
 

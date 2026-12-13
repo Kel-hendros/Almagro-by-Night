@@ -18,12 +18,12 @@ import { frameTime } from '../atlas/pixi/utils/animationFrames';
 import { cameraBox, grownBox } from '../atlas/pixi/utils/shownView';
 import { activeLights, engineLight } from '../atlas/vision/lightSources';
 import { sourcesInDarkness } from '../atlas/vision/magicalDarkness';
-import { computeSight, sightSources, SightCache, SEES_ALL, type AmbientLight, type Sight } from '../atlas/vision/sight';
+import { computeSight, sightSources, SightCache, SEES_ALL, type AmbientLight, type LightReach, type Sight } from '../atlas/vision/sight';
 import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '../atlas/vision/tokenSightPolicy';
 import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
-import type { MapToken, SceneState, SceneStore } from './sceneStore';
-import { doorsInSight } from '../atlas/vision/doorSight';
+import type { MapPin, MapToken, SceneState, SceneStore } from './sceneStore';
+import { doorsInSight, mapShownAt } from '../atlas/vision/doorSight';
 import { blockingWalls, isDecor, lightingBarriers } from './decor';
 import { wallSegments } from './wallSegments';
 
@@ -62,7 +62,7 @@ export interface LightingDeps {
   onDoors(ids: ReadonlySet<string> | null): void;
   /** Los tokens que quien mira no ve ahora: están en lo que no ve o en lo que solo recuerda. */
   onHidden(ids: ReadonlySet<string>): void;
-  onSight?(visible: (point: { x: number; y: number }) => boolean): void;
+  onSight?(visible: (point: { x: number; y: number }) => boolean, seesPin: (pin: MapPin) => boolean): void;
 }
 
 /** Si `point` está en lo que los tokens ven ahora mismo (`shapes`: lo que se grabaría en la memoria). */
@@ -293,7 +293,10 @@ export class Lighting {
       }
       if (this.deps.playerView()) this.deps.onDoors(state.lighting.enabled ? new Set() : null);
       this.hide(hidden);
-      if (this.deps.playerView() && !dynamic && !hasDarkness) this.deps.onSight?.(() => true);
+      if (this.deps.playerView()) {
+        const clear = !dynamic && !hasDarkness;
+        this.deps.onSight?.(() => clear, clear ? this.pinSight(state) : () => false);
+      }
       return;
     }
     this.engine.setEnabled(true);
@@ -369,7 +372,7 @@ export class Lighting {
       }
     }
     this.hide(hidden);
-    if (playerView && !this.held.size) this.deps.onSight?.(visible);
+    if (playerView && !this.held.size) this.deps.onSight?.(visible, this.pinSight(state, sight, ambient, reaches));
 
     this.engine.update({
       bounds,
@@ -384,6 +387,35 @@ export class Lighting {
       ...(dynamic && state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
       exploredMemory: dynamic && state.lighting.exploredMemory !== false,
     });
+  }
+
+  /** La distancia y la línea de visión deben corresponder al mismo personaje o
+   * seguidor. Un aliado cercano detrás de un muro no presta su alcance a otro. */
+  private pinSight(
+    state: SceneState,
+    sight: Sight = SEES_ALL,
+    ambient: AmbientLight = { ambient: 1 },
+    reaches: readonly LightReach[] = [],
+  ): (pin: MapPin) => boolean {
+    const pixelsPerMeter = state.grid.size / state.grid.metersPerCell;
+    const visible = mapShownAt(sight, ambient, reaches);
+    const observers = Object.values(state.tokens).filter(t => !t.hidden && !isDecor(t) && this.deps.seesFor(t));
+    const byToken = new Map<string, typeof visible>();
+    return pin => {
+      if (!pin.revealMeters) return visible(pin);
+      const radius = pin.revealMeters * pixelsPerMeter;
+      return observers.some(token => {
+        if (Math.hypot(token.x - pin.x, token.y - pin.y) > radius) return false;
+        if (sight.all) return visible(pin);
+        let sees = byToken.get(token.id);
+        if (!sees) {
+          const regions = sight.regions.filter(region => region.tokenId === token.id);
+          sees = mapShownAt({ all: false, regions }, ambient, reaches);
+          byToken.set(token.id, sees);
+        }
+        return sees(pin);
+      });
+    };
   }
 
   /** El token de Atlas `token` es de quien mira. */

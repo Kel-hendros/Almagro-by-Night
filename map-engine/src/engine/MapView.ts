@@ -291,8 +291,9 @@ export class MapView {
       seesFor: (token) => !playerView() || controlsToken(token),
       playerView,
       onExploredTexture: (texture) => tools.memory.setTexture(texture),
-      onSight: visible => {
+      onSight: (visible, seesPin) => {
         const fog = tools.fog.getCommittedCoverage();
+        pins.updateSight(seesPin);
         options.onSight?.(point => !fog?.covers(point) && visible(point));
       },
       onDoors: (ids) => tools.showPlayerDoors(ids),
@@ -401,7 +402,7 @@ export class MapView {
       requestRender: () => scheduler.requestRender(),
       cancelMeasuring: () => measuring.current?.cancel() ?? false,
     });
-    // Las chinchetas, encima de todo: el narrador las ve siempre, y un jugador solo las reveladas que la niebla no tapa.
+    // El Narrador ve todos los POI. En vista de jugador los filtra la visión confirmada.
     const pins = new Pins({
       viewport,
       canvas: app.canvas,
@@ -921,7 +922,11 @@ export class MapView {
     this.tokens.setFlyingTokens(ids);
   }
 
-  /** La iniciativa sólo mueve la cámara local. No selecciona ni mueve al personaje. */
+  /** Visibilidad actual para el disparador de un POI revelado. */
+  pinVisible(id: string): boolean {
+    return this.pins?.isVisible(id) ?? false;
+  }
+
   centerPin(id: string): void {
     const pin = this.store.getState().pins[id];
     if (!pin) return;
@@ -929,6 +934,7 @@ export class MapView {
     this.scheduler.requestRender();
   }
 
+  /** La iniciativa sólo mueve la cámara local. No selecciona ni mueve al personaje. */
   centerToken(id: string): boolean {
     const token = this.tokens.visibleToken(id);
     if (!token) return false;

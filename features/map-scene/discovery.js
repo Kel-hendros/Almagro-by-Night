@@ -74,7 +74,7 @@
     function checkSight(visible) {
       // «Ver como» nunca participa. Solo se evalúa la visión confirmada del grupo.
       if (disposed || busy || retry || scene.role !== "player" || !data?.exploreId || !data.discoveries) return;
-      const { tokens } = view.store.getState();
+      const { tokens, pins } = view.store.getState();
       const actor = data.instances.find(i => i.isPC && i.explore && scene.ownsSheet(i.characterSheetId)
         && tokens[i.mapTokenId] && !tokens[i.mapTokenId].hidden);
       if (!actor) return;
@@ -87,7 +87,11 @@
           const row = data.instances.find(i => i.mapTokenId === rule.id && !i.isExtraAction);
           if (!t || t.hidden || !row?.visible || row.conditions?.hidden || row.effects?.obfuscateActive ||
               scene.controlsToken(t) || !visible(t)) continue;
-        } else if (!visible(rule)) continue;
+        } else {
+          // Los POI revelados necesitan alcance. De los privados solo recibimos
+          // el punto del disparador, que sigue funcionando sin revelar la nota.
+          if (pins?.[rule.id]?.readable ? !view.pinVisible(rule.id) : !visible(rule)) continue;
+        }
         pending = rule;
         if (rule.mode === "pause") break;
       }

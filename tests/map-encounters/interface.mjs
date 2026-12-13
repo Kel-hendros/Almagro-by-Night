@@ -320,24 +320,44 @@ load(w, "features/map-scene/toolbar.js");
 w.ABNMapScene.atlasControls.tooltip = noop;
 {
   const editor = w.ABNMapScene.pinNote;
+  editor.init();
   const host = map.get("#map-scene-pin-note");
   let saved;
   editor.show({
     mode: "edit", isNew: false, name: "Capilla", maxName: 80, body: "", iconGroups: [],
-    showName: false, shown: true, save: values => { saved = values; },
+    showName: false, shown: true, revealMeters: 10, save: values => { saved = values; },
   }, "c");
   const [name, reveal] = host.querySelectorAll('[role="switch"]');
   const states = () => [name, reveal].map(node => node.getAttribute("aria-checked"));
+  const range = host.querySelector(".map-scene__pin-range");
+  const meters = range.querySelector("input");
+  const setMeters = text => {
+    meters.value = text;
+    meters.dispatchEvent(new w.Event("input", { bubbles: true }));
+  };
+  assert(!range.hidden);
+  assert.equal(meters.value, "10");
+  setMeters("0");
+  host.querySelector(".atlas-modal-footer .btn--default").click();
+  assert(!saved);
+  setMeters("-1");
+  meters.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  assert(!meters.checkValidity() && !saved);
+  setMeters("");
+  host.querySelector(".atlas-modal-footer .btn--default").click();
+  assert.equal(saved.revealMeters, null);
+  setMeters("1,5");
   assert.deepEqual(states(), ["false", "true"]);
   name.click();
   assert.deepEqual(states(), ["true", "true"]);
   name.click();
   reveal.dispatchEvent(new w.KeyboardEvent("keydown", { key: " ", bubbles: true }));
   assert.deepEqual(states(), ["false", "false"]);
+  assert(range.hidden);
   name.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   assert.deepEqual(states(), ["true", "false"]);
   host.querySelector(".atlas-modal-footer .btn--default").click();
-  assert.deepEqual([saved.showName, saved.shown], [true, false]);
+  assert.deepEqual([saved.showName, saved.shown, saved.revealMeters], [true, false, 1.5]);
   editor.show(null);
   console.log("OK: los interruptores del POI reflejan y guardan cada cambio de forma independiente");
 }
