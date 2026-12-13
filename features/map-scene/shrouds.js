@@ -40,6 +40,7 @@
       function endDrag() {
         const held = drag;
         drag = null;
+        held?.listeners.abort();
         grip.classList.remove("is-dragging");
         if (held && grip.hasPointerCapture(held.pointer)) grip.releasePointerCapture(held.pointer);
       }
@@ -67,7 +68,10 @@
         } catch (error) {
           const index = echoes.indexOf(destination);
           if (index >= 0) echoes.splice(index, 1);
-          if (!disposed) notify(error.code === "42501" ? "Revisá el turno del invocador." : "No se pudo mover el Manto.", true);
+          if (!disposed) {
+            if (error.code !== "42501") console.warn("No se pudo guardar el Manto", error.code, error.message);
+            notify(error.code === "42501" ? "Revisá el turno del invocador." : "No se pudo mover el Manto.", true);
+          }
         } finally {
           saving = null;
           const next = queued;
@@ -77,31 +81,52 @@
         }
       }
 
+      function cancel(event) {
+        if (!drag || (event.type !== "blur" && drag.pointer !== event.pointerId)) return;
+        endDrag();
+        restore();
+      }
+
+      function finish(event) {
+        if (drag?.pointer !== event.pointerId) return;
+        // Puede faltar el último pointermove. Al soltar, manda la posición final.
+        if (event.type === "pointerup") moveTo(event);
+        const moved = !samePoint(light, drag.start);
+        endDrag();
+        if (light.movable && moved) void save(point(light));
+        else restore();
+      }
+
+      function moveTo(event) {
+        if (event.clientX === drag.x && event.clientY === drag.y) Object.assign(light, drag.start);
+        else Object.assign(light, view.lightPosition(event.clientX + drag.dx, event.clientY + drag.dy));
+        paint();
+      }
+
+      function move(event) {
+        if (drag?.pointer !== event.pointerId) return;
+        // Si el mouse se soltó fuera del iframe, conservar el último punto del mapa.
+        if (event.pointerType === "mouse" && event.buttons === 0) finish(event);
+        else moveTo(event);
+      }
+
       grip.onpointerdown = event => {
         if (event.button !== 0 || drag || !light.movable) return;
         event.preventDefault();
-        grip.setPointerCapture(event.pointerId);
         const rect = ring.getBoundingClientRect();
-        drag = { pointer: event.pointerId, start: point(light),
+        const listeners = new AbortController();
+        drag = { pointer: event.pointerId, start: point(light), listeners,
+          x: event.clientX, y: event.clientY,
           dx: rect.left + rect.width / 2 - event.clientX, dy: rect.top + rect.height / 2 - event.clientY };
+        // La captura ayuda al salir del mapa, pero perderla no cancela el gesto.
+        // También recibimos el final si lo entrega el canvas o el panel de iniciativa.
+        const options = { capture: true, signal: listeners.signal };
+        global.addEventListener("pointermove", move, options);
+        global.addEventListener("pointerup", finish, options);
+        global.addEventListener("pointercancel", cancel, options);
+        global.addEventListener("blur", cancel, { signal: listeners.signal });
         grip.classList.add("is-dragging");
-      };
-      grip.onpointermove = event => {
-        if (drag?.pointer !== event.pointerId) return;
-        Object.assign(light, view.lightPosition(event.clientX + drag.dx, event.clientY + drag.dy));
-        paint();
-      };
-      grip.onpointercancel = grip.onlostpointercapture = event => {
-        if (drag?.pointer !== event.pointerId) return;
-        endDrag();
-        restore();
-      };
-      grip.onpointerup = event => {
-        if (drag?.pointer !== event.pointerId) return;
-        const moved = !samePoint(light, drag.start);
-        endDrag();
-        if (light.movable && moved) return save(point(light));
-        restore();
+        try { grip.setPointerCapture(event.pointerId); } catch { /* Sigue escuchando en la ventana. */ }
       };
       return {
         light,

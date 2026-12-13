@@ -384,9 +384,12 @@ load(w, "features/map-scene/shrouds.js");
   assert.equal(grip.getAttribute("aria-disabled"), "false");
   grip.hasPointerCapture = () => false;
   grip.setPointerCapture = noop;
-  const start = { button: 0, pointerId: 10, preventDefault: noop, clientX: 0, clientY: 0 };
-  grip.onpointerdown(start);
-  grip.onpointermove({ ...start, clientX: 80, clientY: 180 });
+  const pointer = (type, x, target = grip, id = 10, buttons = 1) => {
+    target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, button: 0,
+      pointerId: id, pointerType: "mouse", buttons, clientX: x, clientY: type === "pointerdown" ? 0 : 180 }));
+  };
+  pointer("pointerdown", 0);
+  pointer("pointermove", 80);
   assert.equal(lights[0].x, 80);
   active = ghoul.id;
   shrouds.render();
@@ -402,22 +405,22 @@ load(w, "features/map-scene/shrouds.js");
   const requests = [];
   w.supabase.rpc = (name, args) => new Promise(resolve => requests.push({ name, args, resolve }));
   function dragTo(x) {
-    grip.onpointerdown(start);
-    grip.onpointermove({ ...start, clientX: x, clientY: 180 });
+    pointer("pointerdown", 0);
+    pointer("pointermove", x);
   }
   function receive(x) {
     caster.effects.shroud_light.x = x;
     shrouds.render();
   }
   dragTo(200);
-  const first = grip.onpointerup(start);
+  pointer("pointerup", 200);
   assert.equal(requests[0].name, "move_map_shroud");
   assert.equal(requests[0].args.p_light_id, "mine");
   dragTo(300);
-  grip.onpointerup(start);
+  pointer("pointerup", 300);
   assert.equal(requests.length, 1);
   requests[0].resolve({});
-  await first;
+  await tick();
   assert.equal(requests[1].args.p_x, 300);
   assert.equal(lights[0].x, 300);
   requests[1].resolve({});
@@ -429,17 +432,58 @@ load(w, "features/map-scene/shrouds.js");
   dragTo(400);
   receive(300); // La confirmación anterior no interrumpe este arrastre.
   assert.equal(lights[0].x, 400);
-  const third = grip.onpointerup(start);
+  pointer("pointerup", 400);
   receive(400);
   receive(450); // El narrador la movió después de la confirmación.
   requests[2].resolve({});
-  await third;
+  await tick();
   assert.equal(lights[0].x, 450);
   dragTo(500);
-  const rejected = grip.onpointerup(start);
+  pointer("pointerup", 500);
   requests[3].resolve({ error: { code: "42501" } });
-  await rejected;
+  await tick();
   assert.equal(lights[0].x, 450);
+
+  // El navegador deriva el gesto al canvas al perder la captura del botón.
+  const canvas = w.document.createElement("canvas");
+  w.document.body.append(canvas);
+  dragTo(520);
+  pointer("lostpointercapture", 520);
+  assert.equal(lights[0].x, 520);
+  pointer("pointerup", 999, canvas, 11);
+  assert.equal(requests.length, 4);
+  pointer("pointermove", 530, canvas);
+  assert.equal(lights[0].x, 530);
+  pointer("pointerup", 550, canvas);
+  pointer("pointerup", 551, canvas);
+  assert.equal(requests.length, 5);
+  assert.equal(requests[4].args.p_x, 550);
+  requests[4].resolve({});
+  await tick();
+  dragTo(620);
+  pointer("pointercancel", 620, canvas);
+  pointer("pointerup", 630, canvas);
+  assert.equal(requests.length, 5);
+  assert.equal(lights[0].x, 550);
+  dragTo(660);
+  pointer("lostpointercapture", 660);
+  pointer("pointermove", 950, canvas, 10, 0);
+  assert.equal(requests[5].args.p_x, 660);
+  requests[5].resolve({});
+  await tick();
+  grip.setPointerCapture = () => { throw new w.DOMException("Sin captura", "NotFoundError"); };
+  pointer("pointerdown", 0);
+  pointer("pointerup", 700, canvas);
+  assert.equal(requests[6].args.p_x, 700);
+  requests[6].resolve({});
+  await tick();
+  dragTo(710);
+  active = ghoul.id;
+  shrouds.render();
+  pointer("pointerup", 720, canvas);
+  assert.equal(requests.length, 7);
+  assert.equal(lights[0].x, 700);
+  canvas.remove();
   w.supabase.rpc = originalRpc;
   caster.effects = {};
   shrouds.render();
@@ -447,7 +491,7 @@ load(w, "features/map-scene/shrouds.js");
   assert(!map.get(".map-shroud"));
   shrouds.stop();
   assert.equal(lights.length, 0);
-  console.log("OK: Mantos superpuestos, arrastres consecutivos, confirmaciones tardías y cambio de turno");
+  console.log("OK: Mantos superpuestos, pérdida de captura, arrastres consecutivos, confirmaciones tardías y cambio de turno");
 }
 load(w, "features/map-scene/token-magic.js");
 load(w, "features/map-scene/encounter.js");
