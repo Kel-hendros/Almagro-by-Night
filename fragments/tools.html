@@ -46,3 +46,11 @@
         </article>
     </div>
 </div>
+
+<script>
+    // Las pestañas abiertas antes de publicar el Taller reciben este menú nuevo
+    // con el router anterior. Registramos solo la ruta que les falta.
+    if (typeof routes !== "undefined" && !routes["token-studio"]) {
+        routes["token-studio"] = "fragments/token-studio.html";
+    }
+</script>
