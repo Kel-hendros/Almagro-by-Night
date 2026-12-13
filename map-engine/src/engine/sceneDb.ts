@@ -82,6 +82,7 @@ export interface OpenSceneOptions {
   onDoorPrompt?(doorId: string, prompt: DoorPrompt | null): void;
   onDoorNotice?(message: string): void;
   onTokenSaved?(id: string): void;
+  onPlayerMemory?(): void;
 }
 
 export interface OpenScene {
@@ -920,6 +921,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     if (next >= revision) {
       savedExplored = mask;
       revision = next;
+      // Solo avisar del cambio. La vista del narrador vuelve a consultar el PJ elegido.
+      send('player-memory', {});
     }
     return null;
   };
@@ -1006,6 +1009,9 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     })
     // Un jugador no recibe el aviso de una escena que deja de poder ver: el narrador lo dice por acá.
     .on('broadcast', { event: 'scene-status' }, () => { void reload(); })
+    .on('broadcast', { event: 'player-memory' }, () => {
+      if (role === 'narrator') options.onPlayerMemory?.();
+    })
     .on('broadcast', { event: 'manual-reveal' }, () => { void readManual(); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_tokens', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
       const token = tokenFromRow(row as TokenRow);

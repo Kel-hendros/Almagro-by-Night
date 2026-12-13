@@ -323,7 +323,7 @@
       name.id = `map-scene-row-${++ids}`;
       name.hidden = true;
       viewSwitch = ui.toggle({ labelledBy: name.id, icons: { on: "eye", off: "eye-off" }, onChange: (on) => host.setNarratorView(on) });
-      ui.tooltip(viewSwitch.node, () => ({ label: host.narratorView() ? "Vista del narrador" : "Vista de jugadores", subtitle: host.narratorView() ? undefined : "El mapa como lo ven los jugadores" }));
+      ui.tooltip(viewSwitch.node, () => ({ label: host.narratorView() ? "Ver como jugador" : "Volver al Narrador", subtitle: "D" }));
       end.append(name, viewSwitch.node);
       host.main.replaceChildren(...slots, end);
 

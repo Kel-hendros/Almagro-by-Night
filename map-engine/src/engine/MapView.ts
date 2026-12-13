@@ -614,6 +614,10 @@ export class MapView {
     this.lighting.resetExplored();
   }
 
+  setPreviewMemory(mask: string | null): void {
+    this.lighting.setPreviewMemory(mask);
+  }
+
   setSceneMemory(narrator: boolean, manual: string | null): void {
     this.lighting.setSceneMemory(narrator, manual);
   }

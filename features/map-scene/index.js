@@ -1028,6 +1028,14 @@
     if (!current || !el("map-scene-toolbar") || el("map-library")?.open) return;
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
     if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen() || ns.pinNote.isOpen()) return;
+    if (playerPreview) {
+      if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
+        (event.key === "Escape" || (event.key.toLowerCase() === "d" && event.target.tagName !== "SELECT"))) {
+        event.preventDefault();
+        setPlayerPreview(false);
+      }
+      return;
+    }
     if (event.target.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
     const key = event.key.toLowerCase();
     if (el("mesa-panel")?.matches(":popover-open") && key === "escape") return;
@@ -1116,12 +1124,21 @@
   }
 
   function setPlayerPreview(value) {
+    if (!current?.playerPreview || playerPreview === value) return;
+    current.playerPreview.set(value);
     playerPreview = value;
+    closeSceneMenu();
+    closeContextMenu();
+    if (value) {
+      choose({ tool: "move", moveMode: "move" });
+      current.view.clearSelection();
+      ns.lightPanel.show(null);
+    }
+    showBars(!value);
     current.closeDoorCard?.();
     current.doorPrompts?.forEach(({ mark }) => { mark.hidden = value; });
     current.turnsPreview?.(value);
     current.view.refreshPermissions();
-    toolbar?.refresh();
   }
 
   // La marca cubre el control de la puerta. Consultar un pedido nunca cambia el muro.
@@ -1240,6 +1257,8 @@
     open.closeLibrary?.();
     open.doorPrompts?.forEach((prompt) => prompt.remove());
     open.stopWatching?.();
+    open.playerPreview?.stop();
+    playerPreview = false;
     open.stopEncounter?.();
     el("mesa-panel")?.hidePopover?.();
     try {
@@ -1270,12 +1289,13 @@
     const opening = { view: null, scene: null };
     opening.view = await engine.MapView.create({
       container: canvas,
-      canMove: token => !!opening.scene && opening.scene.canMove(token) && (opening.exploration?.canMove(token) ?? true),
-      canAskDoor: token => !!opening.scene?.controlsToken(token) && (opening.exploration?.canAct(token.id) ?? true),
+      canMove: token => !playerPreview && !!opening.scene && opening.scene.canMove(token) && (opening.exploration?.canMove(token) ?? true),
+      canAskDoor: token => playerPreview ? !!opening.playerPreview?.controls(token)
+        : !!opening.scene?.controlsToken(token) && (opening.exploration?.canAct(token.id) ?? true),
       limitDrag: (id, point) => opening.exploration?.limit(id, point),
-      controlsToken: (token) => !!opening.scene && opening.scene.controlsToken(token),
+      controlsToken: token => playerPreview ? !!opening.playerPreview?.controls(token) : !!opening.scene?.controlsToken(token),
       onDoorRequest: (doorId, tokenId) => {
-        if (opening.exploration?.canAct(tokenId) !== false) opening.scene?.requestDoor(doorId, tokenId);
+        if (!playerPreview && opening.exploration?.canAct(tokenId) !== false) opening.scene?.requestDoor(doorId, tokenId);
       },
       onTokenDrag: (id, x, y) => {
         opening.movement?.drag(id, x, y);
@@ -1291,7 +1311,7 @@
         if (!opening.movement?.drop(id, x, y)) opening.scene?.dropToken(id, x, y);
       },
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
-      canEdit: () => opening.scene?.role === "narrator",
+      canEdit: () => !playerPreview && opening.scene?.role === "narrator",
       onNotice: (text) => setMessage(text),
       onMenu: openContextMenu,
       tokenActions: (id) => opening.tokenActions?.(id) || [],
@@ -1320,6 +1340,7 @@
           setMessage(message, true);
         },
         onDoorPrompt: (doorId, prompt) => showDoorPrompt(opening, doorId, prompt),
+        onPlayerMemory: () => opening.playerPreview?.refresh(),
         onTokenSaved: (id) => opening.movement?.saved(id),
         onDoorNotice: (message) => { if (current === opening) setMessage(message); },
         onSceneChange: (scene) => {
@@ -1351,6 +1372,9 @@
     }
     current = opening;
     opening.encounterId = sceneRow.encounter_id;
+    if (opening.scene.role === "narrator") {
+      opening.playerPreview = ns.bindPlayerPreview(opening, () => setPlayerPreview(false), setMessage);
+    }
     opening.stopEncounter = ns.bindEncounter(opening, setMessage);
     if (opening.encounterId && opening.scene.role === "player") {
       opening.stopWatching = global.ABNShared.mapEncounters.watch(opening.scene.scene.chronicleId, async () => {

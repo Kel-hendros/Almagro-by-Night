@@ -178,6 +178,17 @@ const change = async (action, target, value, previous = null) => (await db.query
   "select change_map_initiative($1,$2,$3,$4,$5) d", [first.id, action, target, value, previous ? JSON.stringify(previous) : null])).rows[0].d;
 await q(`insert into chronicle_characters values ('${c}','${p}')`);
 await add(id(7),p);
+const previewPlayer = async (sheet, scene = first.scene_id) =>
+  (await db.query("select preview_map_player($1,$2) as picture", [scene, sheet])).rows[0].picture;
+assert.deepEqual(await previewPlayer(p), { sheets: [p], mask: "selene" });
+await q(`update map_tokens set hidden=true where id='${id(7)}'`);
+await assert.rejects(previewPlayer(p), {code:"42501"});
+await q(`update map_tokens set hidden=false where id='${id(7)}'`);
+await assert.rejects(previewPlayer(p,second.scene_id), {code:"42501"});
+await assert.rejects(previewPlayer(id(100)), {code:"42501"});
+await as(p);
+await assert.rejects(previewPlayer(p), {code:"42501"});
+await as(n);
 await add(id(8),null,{kind:"decor"});
 await add(id(9),null,{kind:"object"});
 await add(id(10),null,{kind:"archetype"});
@@ -285,6 +296,11 @@ await q(`update chronicle_entities set props='{"groups":[],"maxHealth":4}' where
 await q(`insert into character_sheets(id,user_id,data) values ('${id(100)}','${id(100)}','{"destreza-value":"3"}')`);
 await q(`insert into chronicle_characters values ('${c}','${id(100)}')`);
 await add(id(99),id(100));
+assert.deepEqual(await previewPlayer(id(100)), { sheets: [id(100)], mask: "bruno2" });
+await as(p);
+await assert.rejects(previewPlayer(id(100)), {code:"42501"});
+await as(n);
+console.log("OK: vista previa limitada al narrador y a los personajes de la escena");
 const pcTrip = tripOf(await active(),id(7));
 const secondTrip = tripOf(await active(),id(99));
 assert.equal(secondTrip.key,pcTrip.key);

@@ -38,6 +38,8 @@ La prueba de visión coloca un enemigo detrás de una cortina. Simula arrastrar 
 
 La prueba `player-memory.mjs` compara las imágenes guardadas en una escena de cuatro salas con dos jugadores, un ghoul con visión y un PNJ oculto. Comprueba la recarga tras perder el control del ghoul y la separación de las revelaciones manuales. `database.mjs` verifica los permisos de cada cuenta y la restricción de la memoria histórica.
 
+Para probar **Ver como**, seleccionar un PJ y activar el ojo de la barra. Comparar con la ficha del jugador en otra ventana, cambiar de PJ sin salir de la vista y comprobar la visión de sus seguidores. Probar Esc y D. El modo de previsualización no debe mover fichas ni publicar la memoria privada como una revelación manual.
+
 ## Antes de publicar
 
 Aplicar `sql/map_explored.sql` después de `sql/map_scenes.sql`. La migración conserva la memoria común anterior sin copiarla a los jugadores.

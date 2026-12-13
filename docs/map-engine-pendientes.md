@@ -194,6 +194,8 @@ Aplicar `sql/map_explored.sql` después de `sql/map_scenes.sql` y antes de publi
 
 Con iluminación dinámica y memoria activas, cada cuenta recuerda en `map_player_explored` las zonas vistas por sus PJ y los seguidores visibles que controla con visión habilitada. Perder el control de un seguidor conserva lo ya descubierto. Los personajes ajenos que queden fuera de vista no aparecen en las áreas recordadas.
 
+El ojo de la barra o la tecla **D** abre **Ver como**. Toma el PJ seleccionado, el último que se consultó o el primer PJ visible de la escena. Se puede cambiar de personaje sin mover la cámara. La previsualización usa la visión de las fichas de esa cuenta y sus seguidores, con su memoria personal y las revelaciones manuales. La X, Esc o D devuelven las herramientas al narrador. Sin PJ visibles se mantiene la vista general.
+
 El pincel del narrador y **Marcar todo como explorado** actúan sobre `map_revealed`. Solo se comparte esa capa manual. Al borrar una zona pintada se conserva lo que cada jugador descubrió por sí mismo.
 
 ## Biblioteca de recursos

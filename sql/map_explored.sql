@@ -50,5 +50,37 @@ drop policy if exists map_revealed_update on public.map_revealed;
 create policy map_revealed_update on public.map_revealed for update to authenticated
   using (public.map_scene_role(scene_id) = 'narrator')
   with check (public.map_scene_role(scene_id) = 'narrator');
+-- Vista de jugador del narrador. Resolver la cuenta desde un PJ visible en
+-- esta escena, sin dar acceso directo a las filas personales ni a otras crónicas.
+create schema if not exists map_combat;
+create or replace function map_combat.preview_map_player(p_scene_id uuid, p_sheet_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid;
+  sheets uuid[];
+begin
+  if auth.uid() is null or public.map_scene_role(p_scene_id) is distinct from 'narrator' then
+    raise insufficient_privilege;
+  end if;
+  select f.user_id into owner_id
+  from public.map_tokens t join public.character_sheets f on f.id=t.character_sheet_id
+  where t.scene_id=p_scene_id and not t.hidden and f.id=p_sheet_id;
+  if owner_id is null then raise insufficient_privilege; end if;
+  select array_agg(distinct f.id) into sheets
+  from public.map_tokens t join public.character_sheets f on f.id=t.character_sheet_id
+  where t.scene_id=p_scene_id and not t.hidden and f.user_id=owner_id;
+  return jsonb_build_object('sheets',sheets,'mask',(
+    select mask from public.map_player_explored where scene_id=p_scene_id and user_id=owner_id
+  ));
+end;
+$$;
+create or replace function public.preview_map_player(p_scene_id uuid, p_sheet_id uuid)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  select map_combat.preview_map_player(p_scene_id, p_sheet_id);
+$$;
+grant usage on schema map_combat to authenticated;
+revoke all on function map_combat.preview_map_player(uuid,uuid), public.preview_map_player(uuid,uuid) from public, anon;
+grant execute on function map_combat.preview_map_player(uuid,uuid), public.preview_map_player(uuid,uuid) to authenticated;
+
 notify pgrst, 'reload schema';
 commit;

@@ -458,6 +458,7 @@
     };
     function render() {
       const all = Array.isArray(data?.instances) ? data.instances : [];
+      opening.playerPreview?.sync(all);
       const source = new Map(all.map((i) => [i.id, i]));
       rows = [];
       const exploring = !!data?.exploreId;

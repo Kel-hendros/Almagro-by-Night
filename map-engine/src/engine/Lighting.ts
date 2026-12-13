@@ -221,8 +221,13 @@ export class Lighting {
   /** La mesa del narrador solo publica trazos explícitos, incluso en previsualización. */
   setSceneMemory(narrator: boolean, manual: string | null): void {
     this.manualOnly = narrator;
-    void this.revealed.setManual(narrator ? null : manual);
+    void this.revealed.setOverlay(narrator ? null : manual);
     this.refresh();
+  }
+
+  /** En la mesa, la base son los trazos manuales. La memoria ajena solo se superpone al dibujar. */
+  setPreviewMemory(mask: string | null): void {
+    if (this.manualOnly) void this.revealed.setOverlay(mask);
   }
 
   /** Edita la memoria a mano: un trazo que revela u olvida, o el mapa entero. Devuelve si cambió algo. */

@@ -774,6 +774,52 @@ load(w, "features/map-scene/exploration.js");
   magic.stop();
   console.log("OK: Extinción, turnos, vuelo, visibilidad, escala y superposición de esferas");
 }
+load(w, "features/map-scene/player-preview.js");
+{
+  const originalRpc = w.supabase.rpc;
+  const pending = [], masks = [];
+  w.supabase.rpc = (name, args) => new Promise(resolve => pending.push({ name, args, resolve }));
+  const roster = [
+    { id: "a", mapTokenId: "sa", characterSheetId: "selene", name: "Selene", isPC: true },
+    { id: "b", mapTokenId: "br", characterSheetId: "bruno", name: "Bruno", isPC: true },
+    { id: "g", mapTokenId: "gh", followsId: "a" },
+    { id: "h", mapTokenId: "hide", characterSheetId: "hidden", visible: false, isPC: true },
+  ];
+  const tokens = Object.fromEntries(roster.map(r => [r.mapTokenId, {
+    id: r.mapTokenId, characterSheetId: r.characterSheetId, name: r.name, hidden: r.visible === false,
+  }]));
+  const preview = w.ABNMapScene.bindPlayerPreview({
+    scene: { scene: { id: "scene" } }, view: { selectedTokens: ["br"], refreshPermissions: noop,
+      store: { getState: () => ({ tokens }) }, setPreviewMemory: m => masks.push(m) },
+    updateTurns: () => preview.sync(roster),
+  }, noop, noop);
+  const selector = map.get("#map-preview-player");
+  preview.sync(roster);
+  preview.set(true);
+  assert.equal(selector.value, "bruno");
+  assert.equal(selector.options.length, 2);
+  assert(preview.controls(tokens.br) && !preview.controls(tokens.gh));
+  selector.value = "selene";
+  selector.onchange();
+  assert(preview.controls(tokens.sa) && preview.controls(tokens.gh) && !preview.controls(tokens.br));
+  assert.equal(pending[1].args.p_sheet_id, "selene");
+  pending[1].resolve({ data: { sheets: ["selene"], mask: "A" } });
+  pending[0].resolve({ data: { sheets: ["bruno"], mask: "B" } });
+  await tick();
+  assert.equal(masks.at(-1), "A");
+  roster[2].followsId = "b";
+  preview.sync(roster);
+  assert(!preview.controls(tokens.gh));
+  preview.refresh();
+  preview.set(false);
+  pending[2].resolve({ data: { sheets: ["selene"], mask: "late" } });
+  await tick();
+  assert.equal(masks.at(-1), null);
+  assert(map.get("#map-preview").hidden);
+  preview.stop();
+  w.supabase.rpc = originalRpc;
+  console.log("OK: vista del PJ seleccionado, cambio de seguidor, memorias y respuestas tardías");
+}
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();

@@ -44,7 +44,7 @@ try {
       ctx.drawImage(image,0,0,960,640);
       return ids.filter((_, i) => ctx.getImageData(120+i*240,320,1,1).data[3] > 128);
     };
-    const opened = async (actor, followers = [], manual = null, paint = false) => {
+    const opened = async (actor, followers = [], manual = null, paint = false, preview = false) => {
       const gm = actor === "GM";
       const client = {
         realtime: { async setAuth() {} },
@@ -73,8 +73,8 @@ try {
       };
       let scene;
       const view = await MapView.create({
-        container: document.getElementById("map"), playerView: () => !gm, canEdit: () => gm,
-        controlsToken: t => !!scene?.controlsToken(t),
+        container: document.getElementById("map"), playerView: () => !gm || preview, canEdit: () => gm && !preview,
+        controlsToken: t => preview ? t.id === "Selene" : !!scene?.controlsToken(t),
       });
       scene = await openScene({ client, sceneId: "test", view });
       scene.setControl(followers, null);
@@ -82,6 +82,12 @@ try {
       const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       await frame();
       await frame();
+      if (preview) {
+        view.setPreviewMemory(privateRows.Selene.mask);
+        await frame();
+        view.setPreviewMemory(privateRows.Bruno.mask);
+        await frame();
+      }
       if (paint) view.revealAllExplored();
       await frame();
       await scene.close();
@@ -90,7 +96,7 @@ try {
     };
     const selene = await opened("Selene", ["Ghoul"]);
     const bruno = await opened("Bruno");
-    const narrator = await opened("GM");
+    const narrator = await opened("GM", [], null, false, true);
     const revealed = await opened("GM", [], null, true);
     // Selene ya no controla al ghoul y el narrador revela todo. Su memoria
     // conserva la segunda sala y no incorpora las dos de la derecha.
@@ -102,7 +108,8 @@ try {
   assert.equal(result.narrator, null);
   assert.deepEqual(result.manual, ["Selene","Ghoul","Bruno","Oculto"]);
   assert.deepEqual(result.reload, result.selene);
-  assert.deepEqual(result.messages, [["GM","manual-reveal"]]);
+  assert.deepEqual(result.messages.filter(([, event]) => event !== "player-memory"), [["GM","manual-reveal"]]);
+  assert(result.messages.some(([who, event]) => who === "Selene" && event === "player-memory"));
   assert.deepEqual(errors, []);
   console.log("OK: cuatro salas, visión del seguidor, memorias privadas, recarga y revelación manual");
 } finally {

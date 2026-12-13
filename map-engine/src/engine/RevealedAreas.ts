@@ -1,7 +1,8 @@
 import { Container, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
 
-/** Componer las zonas pintadas por el narrador solo al dibujar. El PNG que se
- * guarda por jugador sale siempre de su propia textura, incluso al cerrar. */
+/** Componer la capa ajena solo al dibujar. El jugador superpone los trazos del
+ * narrador. En la previsualización, el narrador superpone la memoria del jugador.
+ * Solo se guarda la textura propia, incluso al cerrar. */
 export class RevealedAreas {
   private source: string | null = null;
   private overlay: Texture | null = null;
@@ -28,7 +29,7 @@ export class RevealedAreas {
     this.changed();
   }
 
-  async setManual(mask: string | null): Promise<void> {
+  async setOverlay(mask: string | null): Promise<void> {
     if (this.source === mask) return;
     this.source = mask;
     const current = ++this.generation;
