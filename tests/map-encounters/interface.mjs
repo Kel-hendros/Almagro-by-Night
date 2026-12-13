@@ -55,6 +55,7 @@ function mock(w) {
         },
         then(fn) {
           const rows =
+            table === "character_sheets" ? [{ id: "pc", status: "in_game" }] :
             table === "map_scenes"
               ? [{ id: "s", encounter_id: "e", status: "in_game", name: "Nuevo" }]
               : [
@@ -1085,6 +1086,54 @@ publishCombat();
 assert.deepEqual(turnOrder(), ["v", "h"]);
 combat.instances[0].mapTokenId="v";
 combat.instances[1].mapTokenId="h";
+combat.instances[0].isPC=true;
+combat.instances[0].characterSheetId="pc";
+{
+  const menuLabels = id => opening.tokenActions(id).map(e=>e.label);
+  const swords = () => opening.tokenActions("h").find(e=>e.icon==="swords");
+  const originalRpc = w.supabase.rpc;
+  let lastAction;
+  w.supabase.rpc = async (rpc,args) => {
+    if (rpc !== "change_map_initiative") return originalRpc(rpc,args);
+    lastAction = args;
+    return { data:combat };
+  };
+  delete combat.instances[1].initiative;
+  combat.instances[1].conditions={flying:true};
+  publishCombat();
+  assert.deepEqual(turnOrder(),["v"]);
+  assert(flyingTokens.includes("h"));
+  assert(!menuLabels("v").includes("Remover"));
+  assert(!menuLabels("h").includes("Seguir en iniciativa"));
+  assert.equal(swords().label,"Agregar");
+  assert.deepEqual(Array.from(swords().children,c=>c.label),["Tirar iniciativa","Al final"]);
+  await swords().children[1].onClick();
+  assert.equal(lastAction.p_action,"include");
+  assert.equal(lastAction.p_value,0);
+  await swords().children[0].onClick();
+  assert(lastAction.p_value>=1);
+  combat.activeInstanceId=null;
+  publishCombat();
+  await swords().onClick();
+  assert.equal(lastAction.p_value,null);
+  combat.instances[1].inInitiative=true;
+  publishCombat();
+  assert.deepEqual(turnOrder(),["v","h"]);
+  assert(menuLabels("h").includes("Seguir en iniciativa"));
+  combat.activeInstanceId="h";
+  combat.instances[1].initiative=3;
+  publishCombat();
+  assert.equal(swords().label,"Remover");
+  await swords().onClick();
+  assert.equal(lastAction.p_action,"exclude");
+  assert.equal(lastAction.p_previous.nextId,"v");
+  assert.equal(lastAction.p_previous.round,2);
+  w.supabase.rpc=originalRpc;
+}
+delete combat.instances[0].isPC;
+delete combat.instances[0].characterSheetId;
+delete combat.instances[1].conditions;
+combat.activeInstanceId="v";
 combat.instances[1].initiative=24;
 combat.instances[1].followsId="v";
 publishCombat();

@@ -77,6 +77,8 @@ Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo co
 
 ## Fichas e iniciativa
 
+Agregar un PNJ y un arquetipo al mapa. Comprobar que ambos estén fuera de la lista y que sus estados sigan disponibles. Con clic derecho, elegir **Agregar** y comprobar que aparezca **Seguir en iniciativa**. Vincularlos, retirar al líder y volver a incorporarlo. Probar con el líder oculto y con un seguidor activo. Un PJ siempre queda dentro. En combate iniciado, probar **Tirar iniciativa** y **Al final** con otro participante en 0. Verificar desde la hoja que solo se vean participantes visibles.
+
 En combate, plegar la iniciativa y avanzar varios turnos sin volver a abrirla. Solo queda visible la fila activa, con el foco al pasar el puntero y el centrado al pulsar el retrato. Probar un seguidor, una acción adicional y un PNJ oculto. El jugador no debe ver la fila del oculto ni la de otro participante en su lugar. Desplegar recupera el orden completo y al volver a exploración la barra plegada solo muestra el encabezado.
 
 `database.mjs` aplica dos veces `sql/map_initiative.sql` y comprueba la sincronización de participantes, los permisos de tirada, la preservación de resultados, los cambios de turno y el rechazo de una versión desactualizada. `interface.mjs` cubre el mensaje de la ficha, la iniciativa cero, los datos de salud, las disciplinas, la visibilidad, Celeridad y el gasto por ronda.

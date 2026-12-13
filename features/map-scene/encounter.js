@@ -210,8 +210,8 @@
     list.onpointerleave = clearHover;
     global.addEventListener("blur", clearHover);
 
-    function rollNpc(item) {
-      return save("score", item.id, turns.calculateInitiative({
+    function rollNpc(item, action = "score") {
+      return save(action, item.id, turns.calculateInitiative({
         stats: { Destreza: item.profile.dex, Astucia: item.profile.wits },
       }));
     }
@@ -267,10 +267,13 @@
           })
           : await global.supabase.rpc("change_map_initiative", {
             p_encounter_id: opening.encounterId, p_action: action, p_target: target, p_value: value,
-            p_previous: action === "score" ? null : before,
+            p_previous: action === "score" ? null : action === "exclude" ? removalState(target) : before,
           });
         if (result.error) throw result.error;
-        if (!disposed && data === before) data = result.data;
+        if (!disposed && data === before) {
+          data = result.data;
+          participants.syncControl(data);
+        }
         return true;
       } catch (err) {
         if (!disposed) notify(err.code === "40001" ? "Cambió la iniciativa. Revisá el orden y volvé a intentar." :
@@ -284,12 +287,32 @@
       }
     }
 
-    function followerMenu(tokenId) {
-      if (!gm()) return null;
+    function initiativeMenu(tokenId) {
+      if (!gm()) return [];
       const token = opening.view.store.getState().tokens[tokenId];
-      const member = rows.find(r => !r.isExtraAction && (r.token?.id === tokenId ||
+      const member = data?.instances?.find(r => !r.isExtraAction && (r.mapTokenId === tokenId ||
         (token?.characterSheetId && r.characterSheetId === token.characterSheetId)));
-      if (!member || member.isSummon || !member.mapTokenId) return null;
+      if (!member || member.isSummon || !member.mapTokenId) return [];
+      const items = [];
+      if (!member.isPC && !token?.characterSheetId) {
+        if (!rows.some(r => r.id === member.id)) {
+          const add = { label: "Agregar", icon: "swords" };
+          if (!data.activeInstanceId) return [{ ...add, type: "item", onClick: () => save("include", member.id) }];
+          const item = { ...member, ...participants.get(member, false) };
+          return [{ ...add, type: "submenu", children: [
+            { type: "item", label: "Tirar iniciativa", icon: "list-ordered", disabled: !item.profile,
+              onClick: () => rollNpc(item, "include") },
+            { type: "item", label: "Al final", icon: "arrow-down-to-line", onClick: () => save("include", member.id, 0) },
+          ] }];
+        }
+        items.push({ type: "item", label: "Remover", icon: "swords", onClick: () => save("exclude", member.id) });
+      }
+      const follow = followerMenu(member);
+      if (follow) items.push(follow);
+      return items;
+    }
+
+    function followerMenu(member) {
       const byId = new Map(rows.map(r => [r.id, r]));
       const candidates = rows.filter(r => {
         if (!r.mapTokenId || r.isExtraAction || r.isSummon) return false;
@@ -479,8 +502,7 @@
     });
     opening.tokenActions = (id) => {
       const entries = magic.entries(id);
-      const menu = entries.length && followerMenu(id);
-      if (menu) entries.push(menu);
+      entries.push(...initiativeMenu(id));
       entries.push(...discovery.menu("npc", id));
       return entries;
     };
@@ -490,14 +512,26 @@
       const source = new Map(all.map((i) => [i.id, i]));
       rows = [];
       const exploring = !!data?.exploreId;
+      const mapRows = [];
+      const included = new Set();
+      // Compatibilidad con grupos configurados antes de inInitiative.
+      const leaders = new Set(all.filter(i => i.followsId && !i.isSummon).map(i => i.followsId));
       for (const item of turns.turnOrder(all)) {
         if (exploring && (item.isExtraAction || (!gm() && !item.explore))) continue;
         const owner = item.isExtraAction || item.extraActionSourceInstanceId ? source.get(item.extraActionSourceInstanceId) : item;
         if (!owner) continue;
+        // turnOrder visita al líder antes que a su rama. Resolver antes de filtrar
+        // ocultos para que la visibilidad nunca cambie la participación.
+        const parent = item.extraActionSourceInstanceId || item.followsId;
+        const participating = parent ? included.has(parent) : item.isPC || !item.mapTokenId ||
+          (item.inInitiative ?? (item.initiative != null || leaders.has(item.id)));
+        if (participating) included.add(item.id);
         const ref = participants.get(owner, preview);
         const concealed = item.visible === false || owner.visible === false || ref.token?.hidden;
         if (concealed && !gm()) continue;
-        rows.push({ ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, serial: serialOf(ref.token), concealed: !!concealed });
+        const row = { ...item, isExtraAction: owner !== item, name: item.name || "Sin nombre", ...ref, serial: serialOf(ref.token), concealed: !!concealed };
+        mapRows.push(row);
+        if (participating) rows.push(row);
       }
       // Dibujar el árbol después de filtrar ocultos. Los números, retratos y
       // botones conservan sus columnas aunque haya varios niveles de seguidores.
@@ -508,7 +542,7 @@
           && !after.isExtraAction && after.followsId && visible.has(after.followsId);
       }
       const activeRow = rows.find((r) => r.id === data?.activeInstanceId);
-      magic.render(rows);
+      magic.render(mapRows);
       const actor = source.get(activeRow?.extraActionSourceInstanceId || activeRow?.id);
       discovery.render(data);
       exploration.render(data, rows);
@@ -585,18 +619,33 @@
         if (!await rollNpc(current)) break;
       }
     };
-    function advanceTurn() {
+    function removalState(id) {
+      const leaving = new Set([id]);
+      for (const r of rows) {
+        if ((!r.isPC && leaving.has(r.followsId)) || leaving.has(r.extraActionSourceInstanceId)) leaving.add(r.id);
+      }
+      if (!leaving.has(data.activeInstanceId) && !leaving.has(data.dismissedTurn?.followsId)) return { snapshot: data };
+      const state = nextState(leaving);
+      return { snapshot: data, nextId: state.activeInstanceId, round: state.round };
+    }
+
+    function nextState(leaving = new Set()) {
       const state = {
         round: data.round || 1, activeInstanceId: data.activeInstanceId,
         instances: rows.filter((r) => r.turnInitiative != null).map((r) => ({
-          ...r, canAct: eligible(r), health: r.profile?.remaining ?? 0,
+          ...r, canAct: !leaving.has(r.id) && eligible(r), health: r.profile?.remaining ?? 0,
         })),
       };
       // Usar su posición al calcular el siguiente turno sin devolverla al mapa ni a la lista.
       if (data.dismissedTurn && data.dismissedTurn.id === state.activeInstanceId) {
         state.instances.push({ ...data.dismissedTurn, canAct: false });
       }
-      if (turns.nextTurn(state) && state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
+      if (!turns.nextTurn(state)) state.activeInstanceId = null;
+      return state;
+    }
+    function advanceTurn() {
+      const state = nextState();
+      if (state.activeInstanceId) void save("advance", state.activeInstanceId, state.round);
     }
     next.onclick = advanceTurn;
     function changeMode(event) {

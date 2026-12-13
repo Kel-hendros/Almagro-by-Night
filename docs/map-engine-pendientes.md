@@ -3,7 +3,7 @@
 Lo que ya está hecho en el mapa nuevo pero quedó con un cabo suelto, y cómo quedó preparado para
 atarlo. Se va sumando a medida que se trae cada parte de Atlas. Cuando algo se ata, se saca de acá.
 
-Última puesta al día: 2026-12-12.
+Última puesta al día: 2026-12-13.
 
 ## Movimiento
 
@@ -60,7 +60,8 @@ conservado sin manijas.
 | **Sin probar:** Borrar (y deshacerlo), arrastrar y girar una medición por sus manijas, Suprimir sobre una manija, "Se detiene en los muros", "Visible para jugadores" de una sola medición vista por un jugador de verdad, el ancho de una línea, el color elegido en Aspecto, Ajustar, y "Nunca" en la distancia al mover. | Todo pasa por el código de Atlas (`MeasureHandles`, `PointedMeasures`, `RangeRings`) y por `atlasStore.ts` (`addMeasure`, `clearMeasures`, `patchObject('measures')`). Borrar no se probó porque en la escena de prueba había mediciones de Gabriel. |
 | **Sin ver con el mouse: una medición que sigue a un token mientras se lo arrastra**, y cuando el token gira. | Al soltar la escribe `followTokensWithMeasures` de Atlas (`MapView.create`). Durante el arrastre, `Measuring.wrap` le da a la regla la medición ya acomodada con `followerMoves`. Comprobado en el estado y forzando `hold`, no arrastrando a mano. |
 | **Un área que sigue a un token no queda centrada en él si se la empezó en su borde.** | Así es Atlas: el origen de un área se pega al centro, las esquinas o el medio de los lados de una celda (`snapAreaOrigin`), y "Sigue al token" la lleva como se dibujó. Centrada: empezarla en el centro del token, o usar un aura. |
-| **Lo que mide un jugador.** | En Atlas un jugador mide con la regla y los demás lo ven (`liveMeasure` en línea). Acá la regla solo la usa el narrador y lo que se mide sin conservar no se comparte. |
+| **Regla para jugadores.** | Habilitar la regla también en la vista de jugador. Hoy solo puede usarla el narrador. Atlas ofrece `liveMeasure` para compartir mediciones. |
+| **Ping compartido.** | Señalar un punto del mapa para toda la mesa con una animación breve, por ejemplo un ankh, y el nombre del jugador o «Narrador». Probar doble clic o pulsación larga y evitar conflictos con el arrastre y el menú contextual. |
 
 ## Iluminación
 
@@ -157,6 +158,8 @@ suprimir, deshacer y volver a abrir la escena.
 ## Partida y fichas
 
 **En juego** permite abrir la mesa sobre la hoja. La iniciativa tiene su propio ciclo. Cada PJ queda vinculado por el identificador de su ficha, aunque haya varias copias del token. Los PNJ de Mundo y las copias de arquetipos participan por separado. Objetos y decorados no participan. Al colocar, ocultar, mostrar o retirar tokens se actualiza la lista de participantes en `encounters.data.instances`. La ficha envía su iniciativa directamente al encuentro activo. El resultado 0 es válido. La notificación de tirada sigue su recorrido habitual.
+
+Los PJ siempre están en iniciativa. Cada PNJ nuevo queda fuera hasta que el narrador hace clic derecho en su token y elige **Agregar**. En combate iniciado puede elegir **Tirar iniciativa** o **Al final** (0, detrás de los empates). **Seguir en iniciativa** aparece al entrar. Los seguidores acompañan a su líder. **Remover** retira al PNJ y su rama de la lista y avanza si les tocaba actuar. El token conserva sus datos, visibilidad y efectos. La selección de participantes se mantiene al volver a exploración.
 
 El panel flotante muestra la salud del personaje propio y de los participantes que controla el narrador. El puntero sobre una fila atenúa el mapa y destaca el token, y el clic en la identidad centra la cámara local sin cambiar el zoom. El aro y la flecha del turno comparten el color de la fila activa. Para Celeridad se sigue al personaje de origen. No se marca ni se centra un token fuera de la visión del jugador.
 
