@@ -33,7 +33,7 @@
     drawStamp: "Clic para poner el símbolo elegido.",
     drawCells: "Arrastrá sobre las casillas para colorearlas.",
     drawEraser: "Pasá la goma por lo que quieras borrar.",
-    pin: "Clic en el mapa pone una chincheta y abre su nota. Con Mover o con esta herramienta: clic en una chincheta abre su nota, arrastrala para moverla y clic derecho abre su menú.",
+    pin: "Hacé clic en el mapa para crear un punto de interés (POI). Hacé clic en un POI para leer su nota, arrastralo para moverlo o usá el clic derecho para abrir su menú.",
     memoryNeeded: "Las zonas exploradas necesitan la iluminación dinámica: prendela en el menú de Iluminación.",
   };
   const PENDING_HINT = "Esta herramienta todavía no está conectada: por ahora el puntero mueve tokens.";
@@ -1498,7 +1498,7 @@
       ["F", "Niebla"],
       ["B", "Lápiz"],
       ["M", "Regla"],
-      ["P", "Chincheta"],
+      ["P", "POI · Punto de interés"],
       ["A", "Recursos"],
     ]) {
       const row = document.createElement("div");

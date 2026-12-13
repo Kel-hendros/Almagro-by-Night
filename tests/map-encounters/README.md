@@ -46,7 +46,7 @@ Actualizar `sql/map_explored.sql` antes de servir el motor nuevo. En Iluminació
 
 ### Pausa y descubrimientos
 
-Con dos jugadores en exploración, pausar desde la iniciativa plegada. Comprobar que ambos vean «Exploración pausada» en la barra sin cartel flotante, que los seguidores no puedan moverse y que al continuar se conserven metros y marcas de grupo. Configurar un PNJ con **Avisar y pausar** y una chincheta privada con **Avisar al Narrador**. Desde **Ver como** comprobar que no se activen. Hacer que un jugador vea el punto, verificar que la nota siga privada y descartar el aviso. Al descubrir el PNJ debe haber una sola pausa compartida. Centrar y elegir **Dejar en pausa**. Recargar como narrador y verificar que el aviso siga cerrado y la mesa pausada. Desde la barra plegada, pasar a combate y volver a exploración. Comprobar que el disparador siga consumido hasta elegir **Volver a activar**.
+Con dos jugadores en exploración, pausar desde la iniciativa plegada. Comprobar que ambos vean «Exploración pausada» en la barra sin cartel flotante, que los seguidores no puedan moverse y que al continuar se conserven metros y marcas de grupo. Configurar un PNJ con **Avisar y pausar** y un POI privado con **Avisar al Narrador**. Desde **Ver como** comprobar que no se activen. Hacer que un jugador vea el punto, verificar que la nota siga privada y descartar el aviso. Al descubrir el PNJ debe haber una sola pausa compartida. Centrar y elegir **Dejar en pausa**. Recargar como narrador y verificar que el aviso siga cerrado y la mesa pausada. Desde la barra plegada, pasar a combate y volver a exploración. Comprobar que el disparador siga consumido hasta elegir **Volver a activar**.
 
 ## Antes de publicar
 
@@ -77,7 +77,7 @@ Abrir la persiana con el encuentro en juego. Acercar y alejar sobre el lienzo co
 
 ### Barra del jugador
 
-Con la hoja desplegada, centrar en el PJ y medir con M a partir del token. Verificar el ajuste a la grilla y el modo libre con Alt. Soltar con Mayús, pulsar K y comprobar que no aparezcan chinchetas ni registros en `map_measures`. La ubicación y los metros disponibles del PJ deben seguir iguales. Volver con V, probar el ping y mover el token. En escritorio y móvil, comprobar que la barra deje libre **Terminar turno** y el contador de metros. En **Ver como**, elegir un PJ, centrar y medir. Al volver al Narrador, la regla completa debe permitir conservar mediciones.
+Con la hoja desplegada, centrar en el PJ y medir con M a partir del token. Verificar el ajuste a la grilla y el modo libre con Alt. Soltar con Mayús, pulsar K y comprobar que no aparezcan botones para fijar medidas ni registros en `map_measures`. La ubicación y los metros disponibles del PJ deben seguir iguales. Volver con V, probar el ping y mover el token. En escritorio y móvil, comprobar que la barra deje libre **Terminar turno** y el contador de metros. En **Ver como**, elegir un PJ, centrar y medir. Al volver al Narrador, la regla completa debe permitir conservar mediciones.
 
 ### Ping compartido
 

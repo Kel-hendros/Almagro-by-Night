@@ -68,7 +68,7 @@
         onClick: () => send("configure", { p_kind: kind, p_target: id, p_mode: rule.mode }),
       });
       return [{ type: "submenu", icon: "eye",
-        label: (kind === "npc" ? "Al ser descubierto" : "Al ver este punto") + (rule?.firedBy ? " · Ya activado" : ""),
+        label: (kind === "npc" ? "Al ser descubierto" : "Al ver este POI") + (rule?.firedBy ? " · Ya activado" : ""),
         children }];
     }
     function checkSight(visible) {
@@ -137,7 +137,7 @@
       for (const rule of alerts) {
         const who = data.instances.find(i => i.id === rule.firedBy)?.name || "Un jugador";
         const pin = rule.kind === "pin";
-        const name = pin ? state.pins[rule.id]?.name || "una chincheta" : state.tokens[rule.id]?.name || "un PNJ";
+        const name = pin ? state.pins[rule.id]?.name || "un punto de interés" : state.tokens[rule.id]?.name || "un PNJ";
         const row = element("div", "explore-alert-row");
         row.append(element("span", "", who + (pin ? " vio " : " descubrió a ") + name),
           action("Centrar", () => pin ? view.centerPin(rule.id) : view.centerToken(rule.id)));

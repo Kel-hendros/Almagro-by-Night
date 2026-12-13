@@ -380,7 +380,7 @@ await assert.rejects(explore(id(7),pcTrip,"finish"),{code:"42501"});
 await discovery("resume");
 await q(`delete from map_pins where id='${chapel}'`);
 assert.deepEqual((await discovery("configure","npc",guard,"none")).discoveries,{});
-console.log("OK: pausa, permisos, primera detección compartida y chincheta privada móvil");
+console.log("OK: pausa, permisos, primera detección compartida y POI privado móvil");
 assert.equal(pcTrip.meters,0);
 assert.equal(tripOf(await active(),arms[0].mapTokenId).meters,1);
 await as(p);

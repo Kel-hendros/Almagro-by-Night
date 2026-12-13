@@ -83,34 +83,32 @@ Se probó el trazado de dos salas y deshacer en un mapa sintético.
 | **Los ajustes del pincel y el cubo de las salas no se guardan al cerrar.** | En Atlas es de la escena y va en su archivo (`roomSizes`). Acá vive en `atlasStore` mientras la escena está abierta; después vuelve al que da la grilla (`roomSizesOf`). |
 | **Sin probar:** pintar una sala con el pincel más grande y con Estabilización, y un muro a mano alzada con curvas. | `MapView.setRoomBrush` y `setWallDraw` solo le pasan lo elegido a Atlas (`setRoomTool`, `setLightingTool({ drawMode })`). |
 
-## Chinchetas
+## Puntos de interés (POI)
 
-Las dibuja, las arrastra y les abre el menú la pieza de Atlas (`PinRenderer`), traída entera, con
-sus íconos y su nombre debajo. La herramienta de Atlas (`NotePinTool`) no se trajo: enlaza archivos
-de Obsidian. En su lugar está `engine/Pins.ts` (poner, abrir, editar) y la pantalla `pin-note.js`.
-Se guardan en `map_pins` (`sql/map_pins.sql`, aplicada el 2026-12-08). Probado como narrador en la
-escena de prueba: poner una con P y clic, nombre, ícono y nota; se dibuja con su nombre y queda
-guardada; clic la abre, arrastrarla la mueve, el menú de clic derecho, revelarla, verla y leerla en
-la vista de jugadores (tecla D), y eliminarla.
+El Narrador usa **POI** (P) y hace clic en el mapa para crear un punto de interés.
+Puede abrir la nota con un clic, mover el POI arrastrándolo o editarlo desde el menú de clic derecho.
+La tecla D permite comprobar cómo se ve en la vista de jugador.
+Atlas aporta el dibujo, los íconos y el menú (`PinRenderer`). La edición y la lectura están en
+`engine/Pins.ts` y `pin-note.js`. Cada POI se guarda en `map_pins` (`sql/map_pins.sql`, aplicada el 2026-12-08).
 
-**Decisión de Gabriel, distinta de Atlas (2026-12-08):** la nota es de la chincheta y del
-encuentro, no un documento aparte: un texto (con Markdown) que puede nombrar documentos de la
+Según la decisión del 8 de diciembre de 2026, la nota pertenece al POI y al
+encuentro. Admite Markdown y enlaces a documentos de la
 crónica entre corchetes dobles, `[[Carta de Zarlanga]]`. Por ahora un enlace busca una Revelación
 con ese título en la crónica de la escena y la abre.
 
 | Falta | Cómo quedó listo |
 |---|---|
-| **Sin probar: una chincheta desde la pantalla de un jugador de verdad** (que le llegue al revelarla, que se le vaya al dejar de revelarla, que no reciba las demás). | Los permisos de `map_pins` solo le dan a un jugador las reveladas (`shown_to_players`). Como no le llega el aviso de la que deja de ver, el narrador se lo dice por el canal de la escena (`pins-hidden` en `sceneDb.ts`). Solo se probó con la vista previa del narrador. |
+| **Probar la visibilidad de un POI desde una sesión de jugador.** | Los permisos de `map_pins` permiten leer solo los POI revelados (`shown_to_players`). Comprobar que aparezcan al revelarlos y desaparezcan al ocultarlos mediante el aviso `pins-hidden` de `sceneDb.ts`. |
 | **Sin probar: un enlace que sí encuentra su revelación.** La crónica de prueba no tiene revelaciones. | `openLink` en `pin-note.js` busca en `revelations` por título (sin distinguir mayúsculas) y abre con `ABNShared.revelationScreen.showForPlayer`. Probado solo el aviso de que no existe. |
-| **Sin probar: que abrir el enlace le entregue la revelación a un jugador de verdad.** Decisión de Gabriel (2026-12-08): abrir el enlace desde una chincheta revelada le entrega esa revelación al jugador. `sql/map_pins_open_link.sql` está aplicada (2026-12-08); solo se comprobó que responde sin error a una chincheta que no existe. | La función `open_map_pin_link` la entrega solo si la chincheta está revelada y su nota nombra ese título; `openLink` en `pin-note.js` ya la llama, y sin ella busca entre lo que quien mira ya puede ver. Entregarla dispara el aviso de siempre de "nueva revelación". |
+| **Sin probar: que abrir el enlace le entregue la revelación a un jugador de verdad.** Decisión de Gabriel (2026-12-08): abrir el enlace desde un POI revelado le entrega esa revelación al jugador. `sql/map_pins_open_link.sql` está aplicada (2026-12-08); solo se comprobó que responde sin error a un POI que no existe. | La función `open_map_pin_link` la entrega solo si el POI está revelado y su nota nombra ese título; `openLink` en `pin-note.js` ya la llama, y sin ella busca entre lo que quien mira ya puede ver. Entregarla dispara el aviso de siempre de "nueva revelación". |
 | **Enlazar cualquier otro documento de la crónica** (pedido de Gabriel, 2026-12-08). | Hoy solo Revelaciones. Los otros tipos que existen están en `features/shared/document-types/`: notas, recuentos, objetos (`character_objects`) y contactos. Cada uno tiene su propio acceso: hay que ver qué significa "entregar" en cada caso. |
 | **Enlazar con autocompletado, guardando el id y no el título** (pedido de Gabriel, 2026-12-08): al escribir `[[` se elige el documento de una lista, y por los cables viaja solo su id, para no enlazar por nombre algo no revelado. | Hoy el enlace es el título escrito a mano: `openLink` en `pin-note.js` y `open_map_pin_link` buscan por título, y la función comprueba que la nota lo nombre. Con ids, la nota guardaría algo como `[[rev:<id>|Carta de Zarlanga]]` y la función recibiría el id; un título repetido o cambiado dejaría de ser un problema. |
-| **Adaptar los íconos a la modernidad y al Mundo de Tinieblas** (pedido de Gabriel, 2026-12-08). Vale para las chinchetas y para los sellos del lápiz: son los mismos. | Hoy son los 76 íconos de pines de Atlas, de fantasía (`PIN_ICON_GROUPS`, `PIN_ICON_PATHS`). Ver también "Revisar los símbolos del sello" en Lápiz. |
-| **Lo que ve un jugador cuenta solo la niebla.** En Atlas una chincheta revelada se ve donde los jugadores ven el mapa (niebla y visión de sus tokens). | `Pins.ts` le da a `setPlayerSight` lo que la niebla no tapa (`getCommittedCoverage`). Falta sumarle lo que ven los tokens con la iluminación dinámica. |
-| **Distancia a la que se ve cada chincheta** (decisión de Gabriel, 2026-12-08, distinta de Atlas). Cada chincheta define desde qué distancia se la ve: un post-it en una computadora, de cerca; un cartel de "Bienvenidos a Castelar", desde lejos. La distancia decide cuándo se ve el ícono, y por lo tanto quién la ve: un jugador ve una chincheta revelada solo si alguno de sus tokens está a esa distancia. Al abrirla, lo que enlaza se le revela solo al personaje de quien la abrió, y en la misma ventana elige a mano si lo comparte y con qué PJs de la crónica; nada se comparte solo. Más adelante: un botón para llevarse algunas cosas (la chincheta desaparece para los demás, sin aviso). Detalles (decision-6): se mide desde el centro del token; los tokens ocultos de un PJ cuentan; el editor propone 10 m; filtra la base; una chincheta que no se ve no se puede abrir. | La distancia va en metros (1 unidad = 1,5 m, sin grilla: ver `CLAUDE.md`). Hoy la chincheta revelada se ve en todo el mapa salvo donde tapa la niebla. Se suma a la fila anterior (niebla y visión) y a ABN-29; el revelado de bloques es de Entidades de la crónica (ABN-38). |
-| **"Ajustar"** del menú de la herramienta. | Está en el menú sin conectar. Una chincheta se pone donde se hace clic, sin grilla. |
+| **Adaptar los íconos a la modernidad y al Mundo de Tinieblas** (pedido de Gabriel, 2026-12-08). Vale para los POI y para los sellos del lápiz: son los mismos. | Hoy son los 76 íconos de pines de Atlas, de fantasía (`PIN_ICON_GROUPS`, `PIN_ICON_PATHS`). Ver también "Revisar los símbolos del sello" en Lápiz. |
+| **Lo que ve un jugador cuenta solo la niebla.** En Atlas un POI revelado se ve donde los jugadores ven el mapa (niebla y visión de sus tokens). | `Pins.ts` le da a `setPlayerSight` lo que la niebla no tapa (`getCommittedCoverage`). Falta sumarle lo que ven los tokens con la iluminación dinámica. |
+| **Distancia de visibilidad por POI** (decisión de Gabriel del 8 de diciembre de 2026, `decision-6`). Cada POI debería indicar desde qué distancia se ve. Un papel en una computadora se lee de cerca y un cartel de bienvenida se ve desde lejos. Al abrir la nota, el enlace se revela al personaje que la abrió. En esa misma ventana el jugador elige manualmente con qué otros PJ compartirlo. Más adelante se podrán retirar algunos objetos y su POI desaparecerá para los demás sin aviso. | Medir en metros desde el centro de cada token del jugador, incluidos los ocultos. Proponer 10 m en el editor y filtrar en la base para impedir que se abra un POI fuera de alcance. Hoy solo se aplica la niebla. Ver `CLAUDE.md` para la escala, ABN-29 para la visión y ABN-38 para el revelado de bloques de Entidades de la crónica. |
+| **"Ajustar"** del menú de la herramienta. | Está en el menú sin conectar. Un POI se pone donde se hace clic, sin grilla. |
 | **Escaleras.** | Unen pisos, que el mapa nuevo no tiene: se sacaron del menú. |
-| **Mover una chincheta no se deshace.** | Las chinchetas no están en el historial de la escena (`UNDO_DEPTHS`). En Atlas, sí. |
+| **Mover un POI no se deshace.** | Los POI no están en el historial de la escena (`UNDO_DEPTHS`). En Atlas, sí. |
 | **Vista previa de la nota** al pasar con Ctrl, **duplicar** y **renombrar** desde el menú. | En Atlas salen de `pinActions`, atado a Obsidian. Acá el menú es `atlas-shims/pixi/pinMenu.ts`: abrir, editar, revelar, mostrar nombre y eliminar. |
 | **Sin revisar:** la pantalla de la nota que se lee quedó más angosta después de la última prueba, y el color del ícono en el título. | `.map-scene__pin-modal--read` en `map-scene.css`. |
 
@@ -197,9 +195,9 @@ La última marca abre la ronda siguiente para todos. Si alguien se desconecta, e
 
 El botón junto a la ronda pausa o reanuda la exploración con la iniciativa plegada o abierta. Mientras dura la pausa se bloquean los movimientos de los jugadores, los pedidos de puerta, el cierre de grupos y el paso a la siguiente acción de Celeridad. El narrador puede reubicar tokens. Continuar conserva los metros, las acciones y la ronda.
 
-Con clic derecho sobre un PNJ o una copia de arquetipo, elegir **Al ser descubierto**. En una chincheta, elegir **Al ver este punto**. Si la tapa un token, usar la herramienta Chincheta (P). Cada objeto admite **Nada**, **Avisar al Narrador** o **Avisar y pausar**. La opción inicial es Nada. El disparador se consume una vez por encuentro para toda la mesa. **Volver a activar** lo habilita de nuevo, incluso si sigue a la vista.
+Con clic derecho sobre un PNJ o una copia de arquetipo, elegir **Al ser descubierto**. En un POI, elegir **Al ver este POI**. Si lo tapa un token, usar la herramienta **POI** (P). Cada objeto admite **Nada**, **Avisar al Narrador** o **Avisar y pausar**. La opción inicial es Nada. El disparador se consume una vez por encuentro para toda la mesa. **Volver a activar** lo habilita de nuevo, incluso si sigue a la vista.
 
-El cliente de cada jugador evalúa lo que ve ahora con sus personajes y seguidores. Cuentan las posiciones confirmadas y los cambios de iluminación o visibilidad. La memoria del mapa, el arrastre y la vista previa del narrador quedan fuera. Con iluminación desactivada, los puntos sin niebla ya son visibles. Las chinchetas mantienen su estado de publicación independiente. Para una chincheta privada se comparte la posición del disparador, sin el nombre ni la nota.
+El cliente de cada jugador evalúa lo que ve ahora con sus personajes y seguidores. Cuentan las posiciones confirmadas y los cambios de iluminación o visibilidad. La memoria del mapa, el arrastre y la vista previa del narrador quedan fuera. Con iluminación desactivada, los puntos sin niebla ya son visibles. Los POI mantienen su estado de publicación independiente. Para un POI privado se comparte la posición del disparador, sin el nombre ni la nota.
 
 El aviso identifica al grupo y permite centrar el mapa, dejar la exploración en pausa, continuar o pasar a combate. Al elegir **Dejar en pausa**, el aviso se cierra y la iniciativa indica **En pausa**. Desde ahí el narrador puede reanudar con ▶ o elegir **Combate** en el selector. La pausa manual solo se indica en la barra. Un movimiento confirmado antes de recibirlo conserva su resultado, incluso si se hizo en otra ventana.
 

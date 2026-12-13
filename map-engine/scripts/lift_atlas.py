@@ -178,8 +178,21 @@ for language in ('en', 'es'):
          f"  'wall.blocksMovement': '{passage}',\n  'wall.blocksSight': '{sight}',\n  'wall.blocksLight': '{light}',"),
         (r"^  'wall\.placeSecretDoor': .*$", r"\g<0>" + f"\n  'wall.placeWindow': '{place}',\n  'wall.removeWindow': '{remove}',"),
     ]
-    MAP_EDITS[f'i18n/locales/{language}/pin.ts'] = PIN_TEXT
+    MAP_EDITS[f'i18n/locales/{language}/pin.ts'] = PIN_TEXT.copy()
     MAP_EDITS[f'i18n/locales/{language}/pinMenu.ts'] = [(r"^  'pinMenu\.rollEncounter': [^\n]*\n", '')]
+
+
+# En la mesa, los NotePin de Atlas son puntos de interés (POI).
+MAP_EDITS['i18n/locales/es/pin.ts'] += [
+    (r"^  'pin\.icon\.pin': .*$", "  'pin.icon.pin': 'Punto de interés',"),
+    (r"^  'pin\.crossCollection': .*$", "  'pin.crossCollection': 'Este POI enlaza a una escena de otra colección. Elegí una escena de esta colección.',"),
+    (r"^  'pin\.needsGmView': .*$", "  'pin.needsGmView': 'Cambiá a la vista del Narrador ({key}) para colocar POI',"),
+    (r"^  'pin\.iconGroup': .*$", "  'pin.iconGroup': 'Ícono del POI',"),
+]
+MAP_EDITS['i18n/locales/es/pinMenu.ts'] += [
+    (r"^  'pinMenu\.edit': .*$", "  'pinMenu.edit': 'Editar POI',"),
+    (r"^  'pinMenu\.renameTitle': .*$", "  'pinMenu.renameTitle': 'Nombre del POI',"),
+]
 
 
 def map_source(relative, source):

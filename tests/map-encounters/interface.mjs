@@ -1355,6 +1355,7 @@ w.supabase.rpc = prevRpc;
   await tick();
   assert.deepEqual(rpc, ["pause","resume"]);
   const pinMenu = opening.discovery.menu("pin","chapel")[0];
+  assert.equal(pinMenu.label,"Al ver este POI");
   assert.equal(pinMenu.children[2].label,"Avisar y pausar");
   state = { ...state, explorePaused: true, discoveries: {
     "npc:h": { kind:"npc", id:"h", mode:"pause", firedBy:"v", key:"k" },
@@ -1461,6 +1462,7 @@ w.location.hash = "#map-scene?id=s";
 await w.ABNMapScene.init();
 assert(!map.get("#map-scene-end").parentElement.classList.contains("hidden"));
 assert(map.get('#map-scene-tools [data-toolbar-item="lighting"]'));
+assert.equal(map.get('#map-scene-tools [data-toolbar-item="pin"] button').textContent, "POI");
 assert(map.get("#map-scene-side button"));
 const opacity = map.get('#map-scene-grid-opacity [role="slider"]');
 assert.equal(opacity.getAttribute("aria-valuetext"), "67%");

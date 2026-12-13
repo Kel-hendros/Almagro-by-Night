@@ -401,7 +401,7 @@ button.map-scene__menu-row:disabled {
     background-color: var(--map-scene-swatch);
 }
 
-/* La pantalla de una chincheta: su nota, y los íconos entre los que se elige. */
+/* Nota y selector de íconos del POI. */
 .map-scene__pin-title {
     display: flex;
     align-items: center;
