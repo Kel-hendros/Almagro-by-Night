@@ -4,6 +4,7 @@
     3: ["auspex"],
     5: ["celeridad", "celerity"],
     9: ["dominacion", "dominación", "dominate"],
+    10: ["extinción", "quietus"],
     11: ["fortaleza", "fortitude"],
     24: ["necromancia", "necromancy"],
     27: ["obtenebracion", "obtenebración", "obtenebration"],

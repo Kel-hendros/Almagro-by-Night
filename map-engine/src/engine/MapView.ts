@@ -895,8 +895,10 @@ export class MapView {
     return true;
   }
 
-  /** Sigue un token mientras sea visible. Un radio cero retira la marca de pantalla. */
-  followToken(id: string, place: (x: number, y: number, radius: number, scale: number, lift: number) => void): () => void {
+  /** Un aura puede seguir en pantalla aunque su centro ya esté fuera. El margen en
+   * píxeles de mundo no revela tokens ocultos ni fuera del campo de visión. */
+  followToken(id: string, place: (x: number, y: number, radius: number, scale: number, lift: number) => void,
+    areaRadius = 0): () => void {
     let lastX = NaN, lastY = NaN, lastRadius = NaN, lastLift = NaN;
     const update = () => {
       const token = this.tokens.visibleToken(id);
@@ -908,9 +910,11 @@ export class MapView {
       const { x, y } = this.viewport.toScreen(token.x, token.y);
       const radius = token.radius * this.viewport.scale.x;
       const { width, height } = this.app.screen;
-      const shown = x + radius > 0 && y + radius > 0 && x - radius < width && y - radius < height;
-      const r = shown ? radius : 0;
       const lift = token.lift * this.viewport.scale.x;
+      const extent = Math.max(radius, areaRadius * this.viewport.scale.x);
+      const centerY = areaRadius ? y + lift : y;
+      const shown = x + extent > 0 && centerY + extent > 0 && x - extent < width && centerY - extent < height;
+      const r = shown ? radius : 0;
       if (x === lastX && y === lastY && r === lastRadius && lift === lastLift) return;
       lastLift = lift;
       lastX = x;

@@ -494,6 +494,69 @@ load(w, "features/map-scene/shrouds.js");
   console.log("OK: Mantos superpuestos, pérdida de captura, arrastres consecutivos, confirmaciones tardías y cambio de turno");
 }
 load(w, "features/map-scene/token-magic.js");
+{
+  const spell = w.AEEncounterPowers.getPowerById("power_quietus_silence_sphere");
+  const profile = w.ABNMapScene.participants.describe({}, { stats: { Quietus: 1 } });
+  assert.equal(profile.availablePowers[0], spell);
+  const grid = { size: 50, metersPerCell: 1 };
+  const tokens = { hero: { id: "hero" }, bruno: { id: "bruno" }, guard: { id: "guard" } };
+  const rows = Object.values(tokens).map(token => ({ id: token.id, token, effects: {} }));
+  rows.push({ ...rows[0], id: "bonus", isExtraAction: true });
+  let active = "bruno";
+  const marks = new Map();
+  const view = {
+    store: { getState: () => ({ grid, tokens }) },
+    setShrouds: noop,
+    followToken(id, place, range) {
+      marks.set(id, { place, range });
+      return () => marks.delete(id);
+    },
+  };
+  const magic = w.ABNMapScene.tokenMagic.bind({
+    opening: { view, scene: { role: "player", controlsToken: token => token.id === "hero" } },
+    panel: map.get("#map-turns"), notify: noop, gm: () => false, preview: () => false,
+    participants: { get: row => ({ canRead: true, token: row.token, profile }) },
+    roster: () => rows, activeId: () => active,
+  });
+  const action = () => magic.entries("hero").find(e => e.label === "Poderes").children()[0];
+  const count = () => w.document.querySelectorAll(".map-silence-badge:not([hidden])").length;
+  assert(action().disabled);
+  active = "hero";
+  assert.equal(action().detail, "Radio 6 m");
+  assert(!action().disabled);
+  rows[0].effects.silence_sphere = true;
+  magic.render(rows);
+  assert.equal(marks.get("hero").range, 300);
+  assert.equal(w.document.querySelectorAll(".is-silent").length, 1);
+  marks.get("hero").place(100, 90, 20, 1, 10);
+  marks.get("bruno").place(400, 100, 20, 1);
+  marks.get("guard").place(401, 100, 20, 1);
+  assert.equal(count(), 2, "El centro justo a 6 m queda dentro incluso durante el vuelo");
+  marks.get("hero").place(0, 0, 0, 1);
+  assert.equal(count(), 0, "Una fuente oculta no delata su ubicación");
+  marks.get("hero").place(200, 200, 40, 2);
+  marks.get("bruno").place(800, 200, 40, 2);
+  marks.get("guard").place(802, 200, 40, 2);
+  assert.equal(count(), 2);
+  rows[2].effects.silence_sphere = true;
+  magic.render(rows);
+  marks.get("guard").place(1300, 200, 40, 2);
+  assert.equal(count(), 3, "Una sola marca para Bruno en la intersección");
+  marks.get("hero").place(100, 200, 40, 2);
+  assert.equal(count(), 3, "La segunda esfera todavía cubre a Bruno");
+  rows[2].effects.silence_sphere = false;
+  magic.render(rows);
+  assert.equal(count(), 1);
+  grid.metersPerCell = 2;
+  magic.render(rows);
+  assert.equal(marks.get("hero").range, 150);
+  rows[0].effects.silence_sphere = false;
+  magic.render(rows);
+  assert.equal(marks.size, 0);
+  assert(!map.get(".map-silence-badge"));
+  magic.stop();
+  console.log("OK: Extinción, turnos, vuelo, visibilidad, escala y superposición de esferas");
+}
 load(w, "features/map-scene/encounter.js");
 load(w, "features/map-scene/index.js");
 await w.ABNMapScene.init();

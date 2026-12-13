@@ -86,7 +86,7 @@
           const value = settings.get(kind) ?? action.defaultCount ?? action.defaultDiameterMeters ?? 1;
           const disabled = pending.has(item.id) || (!!wait && !current);
           rows.push({ type: "item", icon: icons[kind], label: count && current ? "Retirar brazos" : power.label,
-            detail: wait && !current ? "Fuera de turno" : kind === "silence_sphere" ? action.radiusMeters + " m"
+            detail: wait && !current ? "Fuera de turno" : kind === "silence_sphere" ? "Radio " + action.radiusMeters + " m"
               : diameter && current ? "Ø " + current + " m" : count && current ? String(current) : undefined,
             checked: !!current, disabled, keepOpen: true, onClick: () => change(id, power.id, current ? 0 : value) });
           if (!current && !disabled && (count || diameter)) {
@@ -112,12 +112,30 @@
       return result;
     }
 
-    function marker(row, grid) {
+    // Solo se consideran los centros que ve esta cámara. La posición en pantalla
+    // incluye los arrastres locales y remotos. El alcance se mide sobre el suelo.
+    const spheres = new Set();
+    function updateSilence(mark) {
+      if (!mark.mute) return;
+      let inside = false;
+      for (const source of spheres) {
+        if (mark.visible && source.visible && Math.hypot(mark.x - source.x, mark.y - source.y) <= source.range + 1e-6) {
+          inside = true;
+          break;
+        }
+      }
+      if (mark.mute.hidden !== !inside) mark.mute.hidden = !inside;
+    }
+    function refreshSilence() {
+      for (const mark of marks.values()) updateSilence(mark);
+    }
+
+    function marker(row, grid, tracking) {
       const flags = states.filter(([key]) => row.conditions?.[key]);
       const silent = !!row.effects?.silence_sphere;
       const veil = !!row.effects?.obfuscateActive;
       const id = row.token.id;
-      const key = JSON.stringify([row.serial, row.token.color, flags, silent, veil, grid.size, grid.metersPerCell]);
+      const key = JSON.stringify([row.serial, row.token.color, flags, silent, tracking, veil, grid.size, grid.metersPerCell]);
       if (marks.get(id)?.key === key) return;
       marks.get(id)?.remove();
       const anchor = document.createElement("div");
@@ -133,37 +151,65 @@
         badges.append(icon);
       }
       anchor.append(badges);
-      function area(name, meters) {
+      const mark = { key, visible: false };
+      marks.set(id, mark);
+      let range = 0;
+      if (silent) {
+        const action = global.AEEncounterPowers.getPowerById("power_quietus_silence_sphere").mapAction;
+        range = action.radiusMeters * grid.size / grid.metersPerCell;
         const ring = document.createElement("span");
-        ring.className = "map-traits__area " + name;
-        ring.style.setProperty("--diameter", String(meters * grid.size / grid.metersPerCell));
-        anchor.append(ring);
+        ring.className = "map-traits__area is-silent";
+        ring.setAttribute("aria-hidden", "true");
+        ring.style.setProperty("--diameter", String(2 * range));
+        anchor.prepend(ring);
+        spheres.add(mark);
       }
-      if (silent) area("is-silent", global.AEEncounterPowers.getPowerById("power_quietus_silence_sphere").mapAction.radiusMeters * 2);
+      if (tracking) {
+        const mute = document.createElement("span");
+        mute.className = "map-silence-badge" + (silent ? " is-source" : "");
+        mute.setAttribute("role", "img");
+        mute.setAttribute("aria-label", silent ? "Esfera de Silencio activa" : "Dentro de una Esfera de Silencio");
+        mute.hidden = true;
+        mute.append(ns.atlasControls.icon(icons.silence_sphere));
+        global.ABNMapEngine?.drawAtlasIcons?.(mute);
+        anchor.append(mute);
+        mark.mute = mute;
+      }
       if (row.serial) anchor.append(numberBadge(row.token, row.serial));
       panel.before(anchor);
       const unfollow = view.followToken(id, (x, y, radius, scale, lift = 0) => {
         anchor.hidden = !radius;
+        if (tracking) {
+          mark.visible = !!radius;
+          mark.x = x;
+          mark.y = y + lift;
+          mark.range = range * scale;
+          if (silent) refreshSilence();
+          else updateSilence(mark);
+        }
         if (!radius) return;
         anchor.style.transform = "translate(" + x + "px," + y + "px)";
         if (silent) anchor.style.setProperty("--flight-lift", lift + "px");
         anchor.style.setProperty("--scale", String(scale));
         anchor.style.setProperty("--radius", radius + "px");
-      });
-      marks.set(id, { key, remove() { unfollow(); anchor.remove(); } });
+      }, range);
+      mark.remove = () => { spheres.delete(mark); unfollow(); anchor.remove(); };
     }
     function render(rows) {
       const keep = new Set(), flying = new Set();
+      const tracking = rows.some(row => row.token && !row.isExtraAction && row.effects?.silence_sphere);
+      const grid = view.store.getState().grid;
       for (const row of rows) {
         if (!row.token || row.isExtraAction) continue;
         if (row.conditions?.flying) flying.add(row.token.id);
-        if (!row.serial && !states.some(([k]) => row.conditions?.[k]) && !row.effects?.silence_sphere) continue;
+        if (!tracking && !row.serial && !states.some(([k]) => row.conditions?.[k])) continue;
         keep.add(row.token.id);
-        marker(row, view.store.getState().grid);
+        marker(row, grid, tracking);
       }
       shrouds.render();
       view.setFlyingTokens?.(flying);
       for (const [id, mark] of marks) if (!keep.has(id)) { mark.remove(); marks.delete(id); }
+      if (tracking) refreshSilence();
       refresh();
     }
     return { entries, render, stop() {
