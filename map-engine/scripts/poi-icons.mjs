@@ -17,7 +17,7 @@ try {
     await server.ssrLoadModule('/src/atlas/types/pinIcons.ts');
   const { stampGlyph, stampIconName, MAP_ICON_SVG } = await server.ssrLoadModule('/src/atlas/pixi/mapIcons.ts');
 
-  assert.deepEqual(PIN_ICON_GROUPS.map(group => group.name), ['Íconos', 'Urbano', 'Gobierno', 'Interior']);
+  assert.deepEqual(PIN_ICON_GROUPS.map(group => group.name), ['Íconos', 'Urbano', 'Gobierno', 'Mundo de Tinieblas', 'Interior']);
   assert.deepEqual(PIN_PALETTE.filter(slot => slot.kind === 'label').map(slot => slot.id), ['number', 'letter']);
   const visible = PIN_ICON_GROUPS.flatMap(group => group.places.map(icon => icon.id));
   assert.equal(new Set(visible).size, visible.length);
@@ -27,8 +27,16 @@ try {
   assert.deepEqual(PIN_ICON_GROUPS[2].places.map(icon => icon.id), [
     'police', 'ambulance', 'fire-department', 'military', 'guard-booth',
   ]);
+  const darkness = PIN_ICON_GROUPS[3].places;
+  assert.deepEqual(darkness.map(icon => icon.id), [
+    'pentagram', 'rag-doll', 'candle', 'altar', 'phalanx', 'cainite-ankh', 'werewolf', 'mage', 'fae', 'wraith',
+  ]);
+  for (const icon of darkness) {
+    assert(PIN_ICON_PATHS[icon.id]);
+    assert.equal(stampIconName(icon.id), icon.name);
+  }
   assert.equal(stampIconName('signpost'), 'Cartel');
-  for (const id of ['castle', 'forest', 'ruins', 'house', 'location']) {
+  for (const id of ['castle', 'forest', 'ruins', 'house', 'location', 'ritual-circle']) {
     assert(!visible.includes(id));
     assert(PIN_ICON_PATHS[id]);
   }

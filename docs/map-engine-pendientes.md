@@ -91,7 +91,7 @@ La tecla D permite comprobar cómo se ve en la vista de jugador.
 Atlas aporta el dibujo, los íconos y el menú (`PinRenderer`). La edición y la lectura están en
 `engine/Pins.ts` y `pin-note.js`. Cada POI se guarda en `map_pins` (`sql/map_pins.sql`, aplicada el 2026-12-08).
 
-Los POI y los sellos del lápiz comparten **Íconos**, **Urbano**, **Gobierno** e **Interior**.
+Los POI y los sellos del lápiz comparten **Íconos**, **Urbano**, **Gobierno**, **Mundo de Tinieblas** e **Interior**.
 Los POI también tienen **Secuencias**. Las siluetas nuevas están en `engine/poiIcons.ts`.
 Se conserva el id `signpost` para Cartel. Los símbolos retirados se siguen dibujando en las
 escenas guardadas y se pueden conservar al editar el POI. Verificar con `node scripts/poi-icons.mjs` desde `map-engine`.

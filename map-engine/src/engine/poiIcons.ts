@@ -47,12 +47,47 @@ export const POI_PATHS = {
   'guard-booth':
     'M26 65H271V126H26Z M52 151H245V430H271V474H26V430H52Z M94 191V288H203V191Z ' +
     'M350 304H419V474H350Z M275 225H490V280H275Z M305 225L280 280H318L343 225Z M383 225L358 280H396L421 225Z M461 225L436 280H474L490 245V225Z',
+  pentagram:
+    'M256 18a238 238 0 1 1 0 476a238 238 0 1 1 0 -476Z M256 53a203 203 0 1 0 0 406a203 203 0 1 0 0 -406Z ' +
+    'M256 37L310 184H463L340 278L387 430L256 339L125 430L172 278L49 184H202Z ' +
+    'M256 132L238 184H274Z M151 218L183 243L191 218Z M321 218L329 243L361 218Z ' +
+    'M226 218L212 263L256 296L300 263L286 218Z M201 298L184 347L226 318Z M311 298L286 318L328 347Z',
+  'rag-doll':
+    'M256 18C386 18 416 156 330 213L445 178Q498 174 488 230Q485 252 461 262L338 303L391 432C410 486 344 516 312 473L256 379L200 473C168 516 102 486 121 432L174 303L51 262Q26 252 24 230Q14 174 67 178L182 213C96 156 126 18 256 18Z ' +
+    'M165 100L186 121L165 142L186 163L207 142L228 163L249 142L228 121L249 100L228 79L207 100L186 79Z ' +
+    'M302 92a29 29 0 1 0 0 58a29 29 0 1 0 0 -58Z M256 269C210 225 178 295 256 340C334 295 302 225 256 269Z',
+  candle:
+    'M237 17C271 91 130 121 212 204Q256 240 302 203C375 137 285 43 237 17Z ' +
+    'M152 238L184 245V320a18 18 0 0 0 36 0V250L260 245V363a19 19 0 0 0 38 0V236Q332 228 360 240V429H152Z ' +
+    'M69 452H443L405 492H107Z',
+  phalanx:
+    'M302 66Q336 12 392 45L434 82Q468 118 450 154C425 206 382 178 346 214Q263 297 235 360C212 406 252 433 212 468Q174 495 138 464L54 388Q15 347 48 309C82 271 112 310 161 273Q234 216 284 151C308 121 282 98 302 66Z M78 343Q107 417 190 446L200 414Q145 391 108 327Z',
+  // El ankh del ping (features/map-scene/Ankh.svg), con trazos más gruesos para 24 px.
+  'cainite-ankh':
+    'M256 14C142 14 134 118 194 186Q96 191 83 140Q25 214 80 249Q72 208 135 217Q233 225 222 278Q213 410 256 500Q299 410 290 278Q279 225 377 217Q440 208 432 249Q487 214 429 140Q416 191 318 186C378 118 370 14 256 14Z ' +
+    'M256 50C318 50 326 127 275 183L276 148L293 135Q267 130 256 94Q245 130 219 135L236 148L237 183C186 127 194 50 256 50Z',
+  werewolf:
+    'M34 26L182 119L210 92L222 115L256 81L290 115L302 92L330 119L478 26L440 202L493 296L429 274L466 372L375 324L319 432L256 491L193 432L137 324L46 372L83 274L19 296L72 202Z ' +
+    'M97 115L119 211L154 157Z M415 115L358 157L393 211Z M118 222L165 287L222 291L200 254Z M394 222L312 254L290 291L347 287Z M202 377L256 433L310 377L256 362Z',
+  mage:
+    'M256 24L500 449H12Z M256 110L86 407H426Z ' +
+    'M256 201Q341 201 410 289Q256 472 102 289Q171 201 256 201Z ' +
+    'M256 237Q198 237 152 289Q256 396 360 289Q314 237 256 237Z M256 249a40 40 0 1 1 0 80a40 40 0 1 1 0 -80Z',
+  fae:
+    'M256 49a46 46 0 1 1 0 92a46 46 0 1 1 0 -92Z M204 170H308L277 300L310 362H278L256 492L234 362H202L235 300Z ' +
+    'M188 185Q118 77 20 43Q16 241 206 272Z M324 185Q394 77 492 43Q496 241 306 272Z ' +
+    'M202 306Q54 233 45 439Q156 433 202 306Z M310 306Q458 233 467 439Q356 433 310 306Z',
+  wraith:
+    'M256 15C351 20 406 139 412 282Q427 358 493 429L372 378L390 479L282 402L240 495L189 392L89 470L126 364L18 415Q91 332 104 213Q140 29 256 15Z ' +
+    'M256 92Q163 158 164 239Q171 315 256 368Q341 315 348 239Q349 158 256 92Z ' +
+    'M183 203L242 228L235 268Q193 256 183 203Z M329 203L270 228L277 268Q319 256 329 203Z',
 } as const;
 
 // Los ids guardados también los usan los sellos del lápiz.
 export function poiPlaces(atlas: PinPlaceGroup[], tones: typeof PIN_TONES): PinPlaceGroup[] {
   const interior = atlas.find((group) => group.places.some(({ id }) => id === 'door'));
-  if (!interior) throw new Error('Falta el grupo Interior de Atlas');
+  const altar = interior?.places.find(({ id }) => id === 'altar');
+  if (!interior || !altar) throw new Error('Falta el altar de Interior en Atlas');
   return [
     {
       name: 'Urbano',
@@ -77,6 +112,24 @@ export function poiPlaces(atlas: PinPlaceGroup[], tones: typeof PIN_TONES): PinP
         { id: 'guard-booth', name: 'Caseta de seguridad', tone: tones.stone },
       ],
     },
-    interior,
+    {
+      name: 'Mundo de Tinieblas',
+      places: [
+        { id: 'pentagram', name: 'Ritual', tone: tones.gules },
+        { id: 'rag-doll', name: 'Muñeco', tone: tones.earth },
+        { id: 'candle', name: 'Vela', tone: tones.amber },
+        altar,
+        { id: 'phalanx', name: 'Huesos', tone: tones.stone },
+        { id: 'cainite-ankh', name: 'Ankh cainita', tone: tones.gules },
+        { id: 'werewolf', name: 'Hombre lobo', tone: tones.tenne },
+        { id: 'mage', name: 'Mago', tone: tones.purpure },
+        { id: 'fae', name: 'Hada', tone: tones.rose },
+        { id: 'wraith', name: 'Wraith', tone: tones.sea },
+      ],
+    },
+    {
+      ...interior,
+      places: interior.places.filter(({ id }) => id !== 'altar' && id !== 'ritual-circle'),
+    },
   ];
 }
