@@ -614,6 +614,10 @@ export class MapView {
     this.lighting.resetExplored();
   }
 
+  setSceneMemory(narrator: boolean, manual: string | null): void {
+    this.lighting.setSceneMemory(narrator, manual);
+  }
+
   /** Toma lo explorado que se guardó desde otra pantalla: lo reemplaza (`replace`) o lo suma a lo visto acá. */
   takeExplored(mask: string | null, replace: boolean): void {
     this.lighting.takeExplored(mask, replace);

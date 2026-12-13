@@ -1,51 +1,54 @@
--- Mapa de encuentros nuevo (map-engine): lo que los tokens ya exploraron de una escena.
---
--- Solo agrega: una tabla nueva. No toca ni borra datos, ni cambia nada de lo que ya existe.
--- Requiere map_scenes.sql (usa map_scene_role).
---
--- Lo explorado se guarda como en Atlas: una imagen (PNG, hecha texto `data:`) del tamaño del
--- mapa donde está marcado lo que algún token ya vio. Hay una sola por escena. La ve quien puede
--- ver la escena (el motor la necesita para mostrar lo recordado); la guarda el narrador, cuya
--- pantalla es la que lleva la memoria de la escena.
---
--- No va por los avisos de cambios de las tablas (la imagen es grande): el narrador avisa por el
--- canal de la escena y cada pantalla la vuelve a leer.
-
+-- Aplicar después de map_scenes.sql. Conservar las imágenes antiguas fuera
+-- de las memorias individuales. No se puede separar lo que vio cada jugador.
+begin;
 create table if not exists public.map_explored (
   scene_id uuid primary key references public.map_scenes(id) on delete cascade,
-  -- La imagen de lo explorado; null cuando se olvidó todo.
   mask text,
   updated_at timestamptz not null default now()
 );
-
--- ---------------------------------------------------------------------------
--- Permisos
--- ---------------------------------------------------------------------------
-
 alter table public.map_explored enable row level security;
+drop policy if exists map_explored_select on public.map_explored;
+create policy map_explored_select on public.map_explored for select to authenticated
+  using (public.map_scene_role(scene_id) = 'narrator');
+drop policy if exists map_explored_insert on public.map_explored;
+drop policy if exists map_explored_update on public.map_explored;
+drop policy if exists map_explored_delete on public.map_explored;
 
-do $$
-begin
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'map_explored' and policyname = 'map_explored_select') then
-    create policy map_explored_select on public.map_explored
-      for select to authenticated
-      using (public.map_scene_role(scene_id) is not null);
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'map_explored' and policyname = 'map_explored_insert') then
-    create policy map_explored_insert on public.map_explored
-      for insert to authenticated
-      with check (public.map_scene_role(scene_id) = 'narrator');
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'map_explored' and policyname = 'map_explored_update') then
-    create policy map_explored_update on public.map_explored
-      for update to authenticated
-      using (public.map_scene_role(scene_id) = 'narrator')
-      with check (public.map_scene_role(scene_id) = 'narrator');
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'map_explored' and policyname = 'map_explored_delete') then
-    create policy map_explored_delete on public.map_explored
-      for delete to authenticated
-      using (public.map_scene_role(scene_id) = 'narrator');
-  end if;
-end;
-$$;
+-- Una máscara por cuenta y escena. La identidad viene de la sesión, también
+-- cuando una persona controla más de una ficha o cambia de seguidor.
+create table if not exists public.map_player_explored (
+  scene_id uuid not null references public.map_scenes(id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  mask text not null,
+  revision integer not null default 1,
+  primary key (scene_id, user_id)
+);
+create index if not exists map_player_explored_user on public.map_player_explored(user_id);
+alter table public.map_player_explored enable row level security;
+revoke all on public.map_player_explored from public, anon, authenticated;
+grant select,insert,update on public.map_player_explored to authenticated;
+drop policy if exists own_map_memory on public.map_player_explored;
+create policy own_map_memory on public.map_player_explored for all to authenticated
+  using (user_id = (select auth.uid()) and public.map_scene_role(scene_id) = 'player')
+  with check (user_id = (select auth.uid()) and public.map_scene_role(scene_id) = 'player');
+
+-- Solo las pinceladas deliberadas del narrador son comunes a todos.
+create table if not exists public.map_revealed (
+  scene_id uuid primary key references public.map_scenes(id) on delete cascade,
+  mask text
+);
+alter table public.map_revealed enable row level security;
+revoke all on public.map_revealed from public, anon, authenticated;
+grant select,insert,update on public.map_revealed to authenticated;
+drop policy if exists map_revealed_select on public.map_revealed;
+create policy map_revealed_select on public.map_revealed for select to authenticated
+  using (public.map_scene_role(scene_id) is not null);
+drop policy if exists map_revealed_insert on public.map_revealed;
+create policy map_revealed_insert on public.map_revealed for insert to authenticated
+  with check (public.map_scene_role(scene_id) = 'narrator');
+drop policy if exists map_revealed_update on public.map_revealed;
+create policy map_revealed_update on public.map_revealed for update to authenticated
+  using (public.map_scene_role(scene_id) = 'narrator')
+  with check (public.map_scene_role(scene_id) = 'narrator');
+notify pgrst, 'reload schema';
+commit;

@@ -188,6 +188,14 @@ El área verde indica hasta dónde se mantiene la acción. En naranja se puede s
 
 La última marca abre la ronda siguiente para todos. Si alguien se desconecta, el narrador puede marcar su turno y también reabrirlo mientras la ronda siga en curso. Los PJ visibles incorporados durante una ronda participan desde ese momento. Los metros y el cierre se guardan en el encuentro y se recuperan al recargar.
 
+### Memoria individual
+
+Aplicar `sql/map_explored.sql` después de `sql/map_scenes.sql` y antes de publicar el motor. La máscara común anterior queda conservada en `map_explored` y solo la puede consultar el narrador. No se puede distinguir qué parte descubrió cada jugador.
+
+Con iluminación dinámica y memoria activas, cada cuenta recuerda en `map_player_explored` las zonas vistas por sus PJ y los seguidores visibles que controla con visión habilitada. Perder el control de un seguidor conserva lo ya descubierto. Los personajes ajenos que queden fuera de vista no aparecen en las áreas recordadas.
+
+El pincel del narrador y **Marcar todo como explorado** actúan sobre `map_revealed`. Solo se comparte esa capa manual. Al borrar una zona pintada se conserva lo que cada jugador descubrió por sí mismo.
+
 ## Biblioteca de recursos
 
 En la crónica, solo el narrador ve Encuentros con Listado, Arquetipos y Decorados. La ficha del jugador muestra el encuentro en juego en su encabezado y lo despliega sobre la hoja. El gestor usa la crónica y el usuario del panel. Los arquetipos siguen siendo propios del usuario o del sistema.

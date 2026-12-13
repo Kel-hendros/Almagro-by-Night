@@ -2,6 +2,7 @@ import { Matrix, type Application, type Container, type Texture } from 'pixi.js'
 import type { ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { ExploredMemory } from '../atlas/pixi/lighting/ExploredMemory';
 import { exploredShapes, type ExploredShapes } from '../atlas/vision/exploredShapes';
+import { RevealedAreas } from './RevealedAreas';
 import { ShroudBarriers } from './ShroudBarriers';
 import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
@@ -127,6 +128,8 @@ export class Lighting {
   private readonly reaches = new LightReaches();
   private readonly shroudBarriers = new ShroudBarriers();
   private readonly memory: ExploredMemory;
+  private readonly revealed: RevealedAreas;
+  private manualOnly = false;
   private hidden: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
   private confirmedSight = false;
@@ -160,15 +163,19 @@ export class Lighting {
 
   constructor(private readonly deps: LightingDeps) {
     this.engine = new LightingEngine(deps.app.renderer);
+    this.revealed = new RevealedAreas(deps.app.renderer, texture => {
+      this.engine.setExplored(texture);
+      requestRender(deps.app);
+    });
     this.memory = new ExploredMemory({
       renderer: deps.app.renderer,
       store: deps.store,
       onTexture: (texture) => {
-        if (texture) this.engine.setExplored(texture);
+        this.revealed.setPersonal(texture);
         deps.onExploredTexture(texture);
       },
       onTravel: () => undefined,
-      onChange: () => requestRender(deps.app),
+      onChange: () => { this.revealed.changed(); requestRender(deps.app); },
       guard: (work) => work(),
       stampEveryMs: EXPLORED_STAMP_MS,
     });
@@ -211,6 +218,13 @@ export class Lighting {
     this.dirty = true;
   }
 
+  /** La mesa del narrador solo publica trazos explícitos, incluso en previsualización. */
+  setSceneMemory(narrator: boolean, manual: string | null): void {
+    this.manualOnly = narrator;
+    void this.revealed.setManual(narrator ? null : manual);
+    this.refresh();
+  }
+
   /** Edita la memoria a mano: un trazo que revela u olvida, o el mapa entero. Devuelve si cambió algo. */
   editExplored(edit: ExploredEdit): boolean {
     return this.deps.store.getState().lighting.enabled && this.memory.edit(edit);
@@ -235,6 +249,7 @@ export class Lighting {
     this.unsubscribe();
     this.deps.app.ticker.remove(this.tick);
     this.memory.destroy();
+    this.revealed.destroy();
     this.engine.destroy();
   }
 
@@ -245,7 +260,8 @@ export class Lighting {
       requestRender(this.deps.app);
     }
     // Lo que un arrastre vio y esperaba su turno entra en la memoria.
-    if (this.memory.stampDue(this.held.size > 0 ? performance.now() : undefined)) requestRender(this.deps.app);
+    if (this.memory.stampDue(this.held.size > 0 ? performance.now() : undefined)) this.revealed.changed();
+    this.revealed.update();
     if (!this.engine.layer.visible || !this.engine.busy()) return;
     const camera = cameraBox(this.deps.viewport);
     const view = camera ? grownBox(camera, FLICKER_MARGIN) : undefined;
@@ -323,7 +339,10 @@ export class Lighting {
     if (playerView) this.deps.onDoors(doorsInSight(segments, sight, ambient, reaches));
     if (dynamic) this.memory.sync(bounds, state.exploredMask);
     const explored = exploredShapes(sight, ambient, reaches);
-    if (dynamic && explored) this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
+    if (dynamic && explored && !this.manualOnly && playerView && state.lighting.exploredMemory !== false) {
+      this.memory.record(explored, this.held.size > 0 ? performance.now() : undefined);
+      this.revealed.changed();
+    }
     this.hide(playerView ? this.unseen(placedTokens(state.tokens, this.held), sight, explored, ambient, reaches) : new Set());
 
     this.engine.update({
@@ -337,7 +356,7 @@ export class Lighting {
       ambient: level,
       zones: dynamic ? this.zones.list : NO_ZONES,
       ...(dynamic && state.lighting.ambientColor !== undefined && { ambientColor: state.lighting.ambientColor }),
-      exploredMemory: dynamic,
+      exploredMemory: dynamic && state.lighting.exploredMemory !== false,
     });
   }
 

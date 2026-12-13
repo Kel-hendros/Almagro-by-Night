@@ -197,6 +197,7 @@ interface LightZoneRow {
 }
 
 interface ExploredRow {
+  revision?: number;
   /** La imagen de lo explorado, hecha una dirección `data:`; null cuando no hay nada. */
   mask: string | null;
 }
@@ -614,7 +615,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
   const store = view.store;
 
-  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, exploredResult, zonesResult, measuresResult, annotationsResult, pinsResult] = await Promise.all([
+  const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, personalResult, manualResult, zonesResult, measuresResult, annotationsResult, pinsResult] = await Promise.all([
     client.from('map_scenes').select('*').eq('id', sceneId).maybeSingle(),
     client.rpc('map_scene_role', { p_scene_id: sceneId }),
     client.from('map_tokens').select('*').eq('scene_id', sceneId),
@@ -622,14 +623,15 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client.from('map_walls').select('*').eq('scene_id', sceneId),
     client.from('map_lights').select('*').eq('scene_id', sceneId),
     client.from('map_fog').select('*').eq('scene_id', sceneId),
-    client.from('map_explored').select('mask').eq('scene_id', sceneId).maybeSingle(),
+    client.from('map_player_explored').select('mask,revision').eq('scene_id', sceneId).maybeSingle(),
+    client.from('map_revealed').select('mask').eq('scene_id', sceneId).maybeSingle(),
     client.from('map_light_zones').select('*').eq('scene_id', sceneId).order('created_at'),
     client.from('map_measures').select('*').eq('scene_id', sceneId).order('created_at'),
     client.from('map_annotations').select('*').eq('scene_id', sceneId),
     client.from('map_pins').select('*').eq('scene_id', sceneId).order('created_at'),
   ]);
   const failed = sceneResult.error ?? roleResult.error ?? tokensResult.error ?? sheetsResult.error
-    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? exploredResult.error ?? zonesResult.error ?? measuresResult.error ?? annotationsResult.error ?? pinsResult.error;
+    ?? wallsResult.error ?? lightsResult.error ?? fogResult.error ?? personalResult.error ?? manualResult.error ?? zonesResult.error ?? measuresResult.error ?? annotationsResult.error ?? pinsResult.error;
   if (failed) throw failed;
   const sceneRow = sceneResult.data as SceneRow | null;
   const role = roleResult.data as SceneRole | null;
@@ -726,14 +728,13 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     put: (text) => runUntracked(store, () => store.getState().putText(text)),
     remove: (id) => runUntracked(store, () => store.getState().removeText(id)),
   });
-  /**
-   * Lo explorado según lo guardado. Como en Atlas, la memoria de la escena la lleva la pantalla
-   * del narrador: de ahí se guarda, y las de los jugadores toman la suya.
-   */
-  let savedExplored = (exploredResult.data as ExploredRow | null)?.mask ?? null;
-  /** Cuántas ediciones a mano llevaba lo explorado cuando se guardó: si cambió, puede haber menos que antes. */
-  let savedExploredEdits = store.getState().exploredEdits;
-  let exploredFetch = 0;
+  // La sesión determina la única fila personal accesible. Nunca cargar la máscara histórica común.
+  const manual = (manualResult.data as ExploredRow | null)?.mask ?? null;
+  const personal = personalResult.data as ExploredRow | null;
+  let revision = personal?.revision ?? 0;
+  let savedExplored = role === 'narrator' ? manual : personal?.mask ?? null;
+  let manualFetch = 0;
+  view.setSceneMemory(role === 'narrator', manual);
   /** La iluminación según lo guardado. */
   let savedLighting = lightingFromRow(sceneRow);
   /** Avisos que faltan llegar de la iluminación guardada desde acá. */
@@ -817,8 +818,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       options.onClosed?.();
       return;
     }
-    // Lo que el narrador guardó de lo explorado mientras no había conexión.
-    void takeExplored(false);
+    void readManual();
+    if (role === 'player') void mergePersonal();
     lightingEchoes = 0;
     applySceneRow(sceneAgain.data as SceneRow);
     loadRows(
@@ -833,22 +834,31 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     );
   };
 
-  /**
-   * Lo explorado se guardó desde otra pantalla: se vuelve a leer y se toma. Con `replace` pasa a
-   * ser lo explorado acá (el narrador olvidó algo a mano); si no, se suma a lo que se vio acá. La
-   * pantalla de un narrador lleva su propia memoria de lo que ven los tokens: solo toma los reemplazos.
-   */
-  async function takeExplored(replace: boolean): Promise<void> {
-    if (role === 'narrator' && !replace) return;
-    const fetch = ++exploredFetch;
-    const { data, error } = await client.from('map_explored').select('mask').eq('scene_id', sceneId).maybeSingle();
-    if (closed || error || fetch !== exploredFetch) return;
+  async function readManual(): Promise<void> {
+    const fetch = ++manualFetch;
+    const { data, error } = await client.from('map_revealed').select('mask').eq('scene_id', sceneId).maybeSingle();
+    if (closed || error || fetch !== manualFetch) return;
     const mask = (data as ExploredRow | null)?.mask ?? null;
-    if (role === 'narrator') {
+    if (role === 'player') view.setSceneMemory(false, mask);
+    else if (mask !== savedExplored) {
       savedExplored = mask;
-      savedExploredEdits = store.getState().exploredEdits;
+      view.takeExplored(mask, true);
     }
-    view.takeExplored(mask, replace);
+  }
+
+  // Si dos pestañas de la misma cuenta exploran a la vez, sumar la otra huella
+  // antes de volver a guardar. No se transmiten imágenes por el canal de la mesa.
+  async function mergePersonal(): Promise<unknown> {
+    const { data, error } = await client.from('map_player_explored').select('mask,revision')
+      .eq('scene_id', sceneId).maybeSingle();
+    if (closed || error) return error;
+    const row = data as ExploredRow | null;
+    if (row?.revision && row.revision > revision) {
+      revision = row.revision;
+      savedExplored = row.mask;
+      if (row.mask !== store.getState().exploredMask) view.takeExplored(row.mask, false);
+    }
+    return null;
   }
 
   store.getState().setGrid(gridFromRow(sceneRow));
@@ -890,15 +900,27 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     return null;
   };
   const saveExplored = async (): Promise<unknown> => {
-    const { exploredMask: mask, exploredEdits: edits } = store.getState();
+    const mask = store.getState().exploredMask;
     if (mask === savedExplored) return null;
-    const { error } = await client.from('map_explored').upsert({ scene_id: sceneId, mask, updated_at: new Date().toISOString() });
-    if (error) return error;
-    const replace = edits !== savedExploredEdits;
-    savedExplored = mask;
-    savedExploredEdits = edits;
-    // La imagen no viaja por los avisos de las tablas: cada pantalla la vuelve a leer.
-    send('explored', { replace });
+    if (role === 'narrator') {
+      const { error } = await client.from('map_revealed').upsert({ scene_id: sceneId, mask });
+      if (error) return error;
+      savedExplored = mask;
+      send('manual-reveal', {});
+      return null;
+    }
+    if (!mask) return null;
+    const next = revision + 1;
+    const table = client.from('map_player_explored');
+    const { data, error } = revision
+      ? await table.update({ mask, revision: next }).eq('scene_id', sceneId).eq('revision', revision).select('revision')
+      : await table.insert({ scene_id: sceneId, mask }).select('revision');
+    if (error && error.code !== '23505') return error;
+    if (!data?.length) return mergePersonal();
+    if (next >= revision) {
+      savedExplored = mask;
+      revision = next;
+    }
     return null;
   };
   /**
@@ -916,7 +938,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   };
   const save = async (): Promise<void> => {
     saveTimer = undefined;
-    const errors = await Promise.all([savePins(), walls.flush(), lights.flush(), fog.flush(), zones.flush(), measures.flush(), drawings.flush(), texts.flush(), saveLighting(), saveExplored()]);
+    // Los jugadores solo escriben su memoria, nunca las herramientas de edición.
+    const errors = role === 'player' ? [await saveExplored()] : await Promise.all([savePins(), walls.flush(), lights.flush(), fog.flush(), zones.flush(), measures.flush(), drawings.flush(), texts.flush(), saveLighting(), saveExplored()]);
     const error = errors.find(Boolean);
     if (error && !closed) options.onError?.('No se pudieron guardar los cambios del mapa.', error);
   };
@@ -935,9 +958,11 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       });
     }, SAVE_INTERVAL_MS);
   };
-  const stopSaving = role !== 'narrator' ? null : store.subscribe((state, previous) => {
+  const stopSaving = store.subscribe((state, previous) => {
+    if (state.exploredMask !== previous.exploredMask) scheduleSave();
+    if (role !== 'narrator') return;
     if (state.walls !== previous.walls || state.lights !== previous.lights || state.lighting !== previous.lighting || state.weather !== previous.weather
-      || state.fog !== previous.fog || state.lightZones !== previous.lightZones || state.measures !== previous.measures || state.pins !== previous.pins || state.drawings !== previous.drawings || state.texts !== previous.texts || state.exploredMask !== previous.exploredMask) scheduleSave();
+      || state.fog !== previous.fog || state.lightZones !== previous.lightZones || state.measures !== previous.measures || state.pins !== previous.pins || state.drawings !== previous.drawings || state.texts !== previous.texts) scheduleSave();
   });
 
   // El canal privado comprueba el acceso con la sesión de quien entra.
@@ -981,7 +1006,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     })
     // Un jugador no recibe el aviso de una escena que deja de poder ver: el narrador lo dice por acá.
     .on('broadcast', { event: 'scene-status' }, () => { void reload(); })
-    .on('broadcast', { event: 'explored' }, ({ payload }) => { void takeExplored(!!(payload as { replace?: boolean }).replace); })
+    .on('broadcast', { event: 'manual-reveal' }, () => { void readManual(); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_tokens', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
       const token = tokenFromRow(row as TokenRow);
       saved.set(token.id, { x: token.x, y: token.y });
@@ -1227,8 +1252,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     async close() {
       doors.close();
       // Lo último que se editó puede estar esperando su tanda.
-      if (role === 'narrator') view.flushExplored();
-      stopSaving?.();
+      view.flushExplored();
+      stopSaving();
       if (saveTimer !== undefined) {
         window.clearTimeout(saveTimer);
         saving = save();

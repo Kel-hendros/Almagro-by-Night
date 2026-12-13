@@ -27,15 +27,20 @@ Para probar el arrastre de tokens en Chrome, compilar el motor y ejecutar desde 
 ```sh
 npm --prefix map-engine run build
 npm install --prefix "$pruebas" --ignore-scripts playwright@1.65.1
-cp tests/map-encounters/group-drag.mjs tests/map-encounters/shrouds.mjs tests/map-encounters/exploration-sight.mjs "$pruebas/"
+cp tests/map-encounters/group-drag.mjs tests/map-encounters/shrouds.mjs tests/map-encounters/exploration-sight.mjs tests/map-encounters/player-memory.mjs "$pruebas/"
 node "$pruebas/group-drag.mjs"
 node "$pruebas/shrouds.mjs"
 node "$pruebas/exploration-sight.mjs"
+node "$pruebas/player-memory.mjs"
 ```
 
 La prueba de visión coloca un enemigo detrás de una cortina. Simula arrastrar el PJ en dos pantallas, volver al origen, esperar la respuesta de la mesa y recibir un rechazo. El enemigo solo aparece al confirmar el cruce con el gasto de metros. Al cambiar a combate se comprueba que la visión vuelva a acompañar el arrastre.
 
+La prueba `player-memory.mjs` compara las imágenes guardadas en una escena de cuatro salas con dos jugadores, un ghoul con visión y un PNJ oculto. Comprueba la recarga tras perder el control del ghoul y la separación de las revelaciones manuales. `database.mjs` verifica los permisos de cada cuenta y la restricción de la memoria histórica.
+
 ## Antes de publicar
+
+Aplicar `sql/map_explored.sql` después de `sql/map_scenes.sql`. La migración conserva la memoria común anterior sin copiarla a los jugadores.
 
 Aplicar `sql/map_grid_scale.sql` y `sql/map_grid_opacity.sql` después de `sql/map_scenes.sql`. La visibilidad inicial es del 67 %. La columna `grid_meters_per_cell` empieza en 1 para las escenas existentes y las nuevas.
 
