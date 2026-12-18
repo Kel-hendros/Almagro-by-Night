@@ -1070,6 +1070,12 @@ export class MapView {
     this.scheduler.requestRender();
   }
 
+  /** Mantener el punto de mira al volver del tablero en perspectiva. */
+  centerFloor(x: number, y: number): void {
+    this.viewport.moveCenter(x, y);
+    this.scheduler.requestRender();
+  }
+
   /** Encuadra el mapa entero. */
   fit(): void {
     const rect = this.map.worldRect;

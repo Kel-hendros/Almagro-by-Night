@@ -2383,52 +2383,15 @@ button.turn-person:hover {
     background: var(--color-bg-surface);
     z-index: 2;
 }
-.mesa-volume[data-camera="room"] {
+.mesa-volume:is([data-camera="room"], [data-camera="first"]) {
     z-index: 1;
     touch-action: none;
     cursor: default;
 }
 .mesa-volume[data-camera="plan"] { pointer-events: none; }
 .mesa-volume + canvas { position: relative; }
-.mesa-camera:not([hidden]),
-.mesa-camera__switch {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-.mesa-camera {
-    margin-left: auto;
-    flex: none;
-    font: 13px system-ui, sans-serif;
-    color: var(--color-text-secondary);
-}
-.mesa-camera:not([hidden]) + .mesa-state { margin-left: 0; }
-.mesa-camera__switch {
-    border: 1px solid var(--color-border-strong);
-    border-radius: 8px;
-    padding: 2px;
-    gap: 2px;
-}
-.mesa-camera__switch .btn {
-    min-height: 26px;
-    font: 600 13px system-ui, sans-serif;
-    padding: 3px 10px;
-    border: 0;
-    color: var(--color-text-secondary);
-}
-.mesa-camera__switch [aria-pressed=true] {
-    background: var(--color-accent-soft);
-    color: var(--color-text-primary);
-}
-@media (max-width: 760px) {
-    .mesa-camera__switch .btn { padding-inline: 7px; }
-}
-
-.mesa-camera__switch input[type=range] {
-    width: clamp(58px, 9vw, 140px);
-    margin: 0;
-    accent-color: var(--color-accent);
-    cursor: ew-resize;
+#map-scene-canvas.is-free-camera #map-scene-toolbar {
+    display: none;
 }
 .mesa-rulers, .mesa-rulers svg {
     position: absolute;

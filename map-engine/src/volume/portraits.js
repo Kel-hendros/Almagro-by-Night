@@ -147,7 +147,7 @@ export function portrait(token, source) {
     const width=diameter*(1-.058*t);
     const upright=Math.max(.01,height-thickness);
     const span=width*t, rise=upright*(1-cap), lift=upright*cap;
-    const yaw=camera.isOrthographicCamera ? 0 : Math.atan2(-dir.x,-dir.z);
+    const yaw=camera.isOrthographicCamera ? camera.rotation.y : Math.atan2(-dir.x,-dir.z);
     const length=Math.hypot(rise,span);
     plane.rotation.set(-Math.atan2(span,rise),yaw,0,'YXZ');
     plane.scale.set(width,length,1);

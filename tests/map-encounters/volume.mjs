@@ -69,17 +69,22 @@ try {
       canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%';
       container.prepend(canvas);
       window.layer = await mount(canvas,view,err=>{throw err;},source,'http://localhost/room.json');
-      window.layer.show(false);
+      window.layer.show();
     };
   });
   await page.waitForFunction(()=>window.pos);
-  await page.addStyleTag({ content: 'canvas[data-camera=room]{z-index:1}canvas[data-camera=plan]{pointer-events:none}.mesa-rulers{position:absolute;inset:0;pointer-events:none;overflow:hidden}' });
+  await page.addStyleTag({ content: 'canvas:is([data-camera=room],[data-camera=first]){z-index:1}canvas[data-camera=plan]{pointer-events:none}.mesa-rulers{position:absolute;inset:0;pointer-events:none;overflow:hidden}' });
   const stroke = async (button,x,y,dx,dy) => {
     await page.mouse.move(x,y);
     await page.mouse.down({button});
     await page.mouse.move(x+dx,y+dy,{steps:6});
     await page.mouse.up({button});
     await page.waitForTimeout(160);
+  };
+  const wheel=async (pixels,x=480,y=320)=>{
+    await page.mouse.move(x,y);
+    await page.mouse.wheel(0,pixels);
+    await page.waitForTimeout(810);
   };
   const center = () => page.evaluate(()=>[view.viewport.center.x,view.viewport.center.y]);
   const checkPan = async () => {
@@ -102,6 +107,25 @@ try {
   assert.equal(downloads,1);
   await page.evaluate(()=>{window.gm=true;view.refreshPermissions()});
   await page.waitForTimeout(650);
+  await page.waitForSelector('canvas[data-camera=plan]');
+  await wheel(-530);
+  // En primera persona el narrador desplaza su cámara, sin tocar las fichas.
+  await page.evaluate(()=>{window.frontStop=layer.followPing({x:1500,y:670,hue:2},x=>{window.frontX=x;})});
+  await wheel(-650);
+  await page.waitForSelector('canvas[data-camera=first]');
+  const walk=async key=>{
+    await page.keyboard.down(key);
+    await page.waitForTimeout(350);
+    await page.keyboard.up(key);
+    await page.waitForTimeout(90);
+  };
+  const from=await page.evaluate(()=>window.frontX);
+  await walk('d');
+  assert(await page.evaluate(()=>window.frontX)<from-12);
+  assert.equal(await page.evaluate(()=>window.drop),undefined);
+  await page.evaluate(()=>{window.frontStop();layer.reset()});
+  await page.waitForSelector('canvas[data-camera=plan]');
+  await wheel(-530);
   // El mismo punto de Atlas sigue al suelo al girar, y al pasar al plano.
   await page.evaluate(()=>{
     window.unmarkOffset=layer.followPing({x:1600,y:1000,hue:33},x=>{window.offsetX=x;});
@@ -127,13 +151,14 @@ try {
   // La regla usa el mismo gesto de Atlas desde un ángulo intermedio.
   // Uno de los puntos está a un metro del centro de la escena.
   await page.evaluate(()=>{
+    // El primer gesto al dejar el botón de la barra no se cancela por su blur.
+    document.body.appendChild(document.createElement('button')).focus();
     view.setMeasureMode('ruler');
     view.setMeasureSnap(false);
     view.setMeasureTool({keep:true,players:false});
     view.setTool('measure');
-    layer.show(.5,true,t=>{window.tilt=t;});
   });
-  await page.waitForFunction(()=>window.tilt===.5 && window.mark.spatial && window.offsetX>480);
+  await page.waitForFunction(()=>window.mark.spatial && window.offsetX>480);
   const startRuler=await page.evaluate(()=>({x:window.mark.x,y:window.mark.y,end:window.offsetX}));
   await stroke('left',startRuler.x,startRuler.y,startRuler.end-startRuler.x,0);
   const readRulers=()=>page.evaluate(()=>view.spatialRulers());
@@ -157,21 +182,29 @@ try {
     view.setMeasureTool({keep:false,players:true});
     view.setTool('move');
     layer.reset();
-    layer.show(0,true);
+
   });
   await page.waitForTimeout(200);
+  await wheel(-530);
   await page.evaluate(()=>window.unmarkOffset());
-  // En Sala se puede tomar el retrato por la cara. Navegar sobre él no lo mueve.
+  // El derecho traslada el encuadre y el izquierdo sigue agarrando la ficha.
   await stroke('right',175,230,90,45);
   await page.waitForFunction(()=>Math.abs(window.mark.x-480)>10);
   assert.equal(await page.evaluate(()=>window.drop),undefined);
   assert.deepEqual(await page.evaluate(()=>view.selectedTokens),[]);
   await page.evaluate(()=>layer.reset());
   await page.waitForTimeout(150);
-  await page.mouse.click(175,230);
+  await wheel(-530);
+  await page.evaluate(()=>{
+    window.unpj=layer.followPing({x:1250,y:1050,hue:33},(x,y)=>{window.pj={x,y}});
+  });
+  await page.waitForFunction(()=>window.pj);
+  const {x:px,y:py}=await page.evaluate(()=>window.pj);
+  const step=(480-px)/2.5;
+  await page.mouse.click(px,py-25);
   assert.deepEqual(await page.evaluate(()=>view.selectedTokens),['pj']);
   await page.evaluate(()=>{view.setSelectSnap(false);window.path=[];});
-  await stroke('left',175,230,22,0);
+  await stroke('left',px,py-25,step*.23,0);
   const {path,drop} = await page.evaluate(()=>({path:window.path,drop:window.drop}));
   assert(path.length>0 && path.every(p=>p.x>=1250 && p.x<1300 && Math.abs(p.y-1050)<.01),
     'El mapa de fondo también interpretó el arrastre');
@@ -182,7 +215,7 @@ try {
   assert(Math.abs(distance-(drop.x-1250)/100)<.001);
   await page.evaluate(()=>{view.setSelectSnap(true);state().moveToken('pj',1250,1050);window.drop=null;});
   await page.waitForTimeout(550);
-  await stroke('left',175,230,120,0);
+  await stroke('left',px,py-25,step,0);
   assert.deepEqual(await page.evaluate(()=>window.drop),{x:1350,y:1050});
   await page.evaluate(()=>{view.clearSelection();state().moveToken('pj',1250,1050);window.drop=null;});
   await page.waitForTimeout(550);
@@ -195,6 +228,20 @@ try {
       color:'#ffaa55',intensity:1,elevation:1.4,animation:'none'});
   });
   await page.waitForFunction(()=>view.tools.nearby.has('door'));
+  // Volver desde una vista muy descentrada, orbitar y mirar a la puerta.
+  await stroke('right',200,300,500,15);
+  await wheel(-710,130,500);
+  const pj=await page.evaluate(()=>window.pj);
+  assert(Math.abs(pj.x-480)<70,JSON.stringify(pj));
+  await page.keyboard.down('Shift');
+  await stroke('right',130,310,396,0);
+  await page.keyboard.up('Shift');
+  await wheel(-510);
+  await page.waitForSelector('canvas[data-camera=first]');
+  // Mirar desde el personaje permite pedir la puerta pero no caminar con WASD.
+  const fixed=await page.evaluate(()=>window.mark.x);
+  await walk('d');
+  assert.equal(await page.evaluate(()=>window.mark.x),fixed);
   await page.mouse.click(480,320);
   assert.deepEqual(await page.evaluate(()=>window.ask),{id:'door',pj:'pj'});
   assert.equal(await page.evaluate(()=>!!state().walls.door.open),false);
@@ -208,8 +255,9 @@ try {
   await stroke('left',420,180,140,30);
   await stroke('right',420,180,140,30);
   assert.equal(await page.evaluate(()=>window.drop),null);
-  await page.evaluate(()=>layer.reset());
-  await page.evaluate(()=>layer.show(true));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('canvas[data-camera=room]');
+  await page.evaluate(()=>{window.unpj();layer.reset();view.fit()});
   await page.waitForSelector('canvas[data-camera="plan"]');
   await page.waitForFunction(()=>!window.mark.spatial);
   await page.evaluate(()=>window.unmark());
@@ -219,16 +267,19 @@ try {
   const flat=await readRulers();
   assert.equal(flat.length,1);
   const zoom=await page.evaluate(()=>view.viewport.scale.x);
-  assert(Math.abs(flat[0].points[1].x-flat[0].points[0].x-125/zoom)<1);
+  assert(Math.abs(flat[0].points[1].x-flat[0].points[0].x-125/zoom)<1,JSON.stringify([flat,zoom,await center()]));
   assert.equal(await page.locator('.mesa-rulers').count(),0);
   await page.evaluate(()=>view.setTool('move'));
   await checkPan();
   const discVisible = () => page.evaluate(()=>view.tokens.containers().pj.getChildByLabel('tokenArtDisc',true).renderable);
   assert.equal(await discVisible(),false);
-  await page.evaluate(()=>layer.show(false));
-  await page.waitForTimeout(150);
-  await page.evaluate(()=>layer.show(true));
+  await wheel(-300);
+  await wheel(300);
   await page.waitForSelector('canvas[data-camera="plan"]');
+  const back=await position();
+  assert(Math.abs(back.x-480)<Math.abs(start.x-480),'El zoom no recuperó al PJ');
+  await page.evaluate(()=>view.fit());
+  await page.waitForTimeout(300);
   assert.deepEqual(await position(),start);
   assert.equal(await measure(),meters);
   const drag = async (dx,dy) => {
@@ -252,11 +303,11 @@ try {
   await page.evaluate(()=>layer.destroy());
   assert.equal(await discVisible(),true);
   assert.equal(await page.locator('canvas').count(),1);
-  await page.evaluate(async()=>{await window.attach();layer.show(true);layer.destroy();});
+  await page.evaluate(async()=>{await window.attach();layer.destroy();});
   assert.equal(await page.locator('canvas').count(),1);
   assert.deepEqual(await page.evaluate(()=>[state().tokens.pj.x,state().tokens.pj.y]),[open.x,open.y]);
   assert.deepEqual(errors,[]);
-  console.log('OK navegación 2D y 3D, arrastre en Sala, GLB, reutilización, medida, fichas, muro, puerta, grilla y desmontaje');
+  console.log('OK navegación 2D y 3D, órbita, cámara libre, ojos del jugador, arrastre, GLB, reutilización, medida, fichas, muro, puerta, grilla y desmontaje');
 } finally {
   await browser.close();
 }

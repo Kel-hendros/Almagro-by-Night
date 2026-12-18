@@ -18,13 +18,12 @@ export function pick(ray, entries, people) {
   return hit && {point:hit.point,target:targets.get(hit.object)};
 }
 
-export function roomControls(canvas, view, roomCam, entries, people, origin, unit, ceiling, rulers) {
-  let camera = roomCam;
-  const angles = {yaw:0,pitch:0,zoom:1,lift:0};
+export function roomControls(canvas,view,path,entries,people,origin,unit,rulers) {
+  let camera, enabled=false, player=false, drag, orbitPointer;
   const ray = new T.Raycaster(), point = new T.Vector3();
   const events = new AbortController();
   const on = (name,fn) => canvas.addEventListener(name,fn,{signal:events.signal});
-  let drag, active = false, player;
+  const navigable = () => view.tool==='move' || (view.tool==='measure' && (player || view.measureTool.mode==='ruler'));
   const at = e => {
     const box = canvas.getBoundingClientRect();
     return new T.Vector2(2*(e.clientX-box.left)/box.width-1,1-2*(e.clientY-box.top)/box.height);
@@ -50,13 +49,13 @@ export function roomControls(canvas, view, roomCam, entries, people, origin, uni
     if (d.grab) return d.grab.release();
     if (d.moved || view.tool==='measure') return;
     const hit = d.right ? targetAt(at(e)) : d.hit;
-    if (hit?.id && (d.right || player)) view.showTokenMenu(hit.id,e);
+    if (hit?.id && (d.right || path.first)) view.showTokenMenu(hit.id,e);
     else if (!d.right && hit?.door) view.useDoor(hit.door);
-    else if (!d.right && !player && !hit && !e.shiftKey) view.clearSelection();
+    else if (!d.right && !path.first && !hit && !e.shiftKey) view.clearSelection();
   }
   on('contextmenu',e=>e.preventDefault());
   on('pointerdown',e=>{
-    if (!active || drag || !e.isPrimary || (e.button!==0 && e.button!==2)) return;
+    if (!enabled || drag || !e.isPrimary || (e.button!==0 && e.button!==2)) return;
     const right = e.button===2;
     if (!right && view.tool==='measure') {
       if (!rulers.point(e,camera)) return;
@@ -67,9 +66,9 @@ export function roomControls(canvas, view, roomCam, entries, people, origin, uni
     const start = at(e);
     const hit = right ? null : targetAt(start);
     canvas.setPointerCapture(e.pointerId);
-    drag = {pointer:e.pointerId,right,hit,x:e.clientX,y:e.clientY,...angles,
-      elevate:right && e.shiftKey && !player};
-    if (!right && !player && hit?.id) {
+    drag = {pointer:e.pointerId,right,hit,x:e.clientX,y:e.clientY};
+    if (right) drag.navigate = path.begin(start,e.shiftKey);
+    if (!right && !path.first && hit?.id) {
       drag.grab = view.grabToken(hit.id,e);
       if (drag.grab) {
         // El cursor mantiene su distancia en pantalla respecto de los pies.
@@ -81,7 +80,7 @@ export function roomControls(canvas, view, roomCam, entries, people, origin, uni
   });
   on('pointermove',e=>{
     const d = drag;
-    if (active && view.tool==='measure' && (!d || d.measure) && e.isPrimary) {
+    if (enabled && view.tool==='measure' && (!d || d.measure) && e.isPrimary) {
       rulers.point(e,camera);
       return;
     }
@@ -91,13 +90,9 @@ export function roomControls(canvas, view, roomCam, entries, people, origin, uni
     d.moved = true;
     if (d.right) {
       canvas.style.cursor = 'grabbing';
-      if (d.elevate) {
-        const base = roomCam.position.y-angles.lift;
-        angles.lift = T.MathUtils.clamp(base+d.lift-dy*.008,.15,ceiling)-base;
-      } else {
-        angles.yaw = d.yaw+dx*.003/d.zoom;
-        angles.pitch = T.MathUtils.clamp(d.pitch+dy*.003/d.zoom,-1.5,1.5);
-      }
+      d.navigate(dx/canvas.clientWidth,dy/canvas.clientHeight);
+      d.x=e.clientX;
+      d.y=e.clientY;
     } else if (d.grab) {
       canvas.style.cursor = 'grabbing';
       ray.setFromCamera(at(e).add(d.offset),camera);
@@ -107,24 +102,73 @@ export function roomControls(canvas, view, roomCam, entries, people, origin, uni
     }
   });
   for (const name of ['pointerup','pointercancel','lostpointercapture']) on(name,finish);
-  window.addEventListener('blur',()=>finish(),{signal:events.signal});
-  on('wheel',e=>{
+  const options={capture:true,signal:events.signal};
+  function clear() {
+    finish();
+    orbitPointer=null;
+    path.keys.clear();
+  }
+  // Perder el foco de un botón al pulsar el mapa no cancela el arrastre.
+  window.addEventListener('blur',clear,{signal:events.signal});
+  window.addEventListener('focusin',()=>path.keys.clear(),options);
+  function key(e) {
+    if (e.type==='keyup') { path.keys.delete(e.code); return; }
+    if (!enabled || !path.first || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea,select,[contenteditable=true]') ||
+        document.querySelector('dialog[open], [popover]:popover-open, [role=menu]:not([hidden]):not(.hidden)')) return;
+    if (e.key==='Escape') path.back();
+    else if (player && !['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE'].includes(e.code)) return;
+    else if (!player && ['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight'].includes(e.code)) path.keys.add(e.code);
+    else if (e.key.length!==1 && !['Delete','Backspace'].includes(e.key)) return;
     e.preventDefault();
-    if (active && !drag) angles.zoom = T.MathUtils.clamp(angles.zoom*Math.exp(-.001*e.deltaY),.85,4);
-  });
+    e.stopImmediatePropagation();
+  }
+  window.addEventListener('keydown',key,options);
+  window.addEventListener('keyup',key,options);
+  function connect() {
+    // Capturar también la rueda sobre Pixi en cenital. El resto de sus
+    // herramientas conserva el zoom y los gestos planos de Atlas.
+    const host=canvas.parentElement;
+    const fromMap=e=>e.target.tagName==='CANVAS' && e.target.parentElement===host;
+    host.addEventListener('wheel',e=>{
+      if (!enabled || !fromMap(e) || !navigable() || !e.deltaY) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!drag && !orbitPointer && !e.buttons) path.zoom(e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?600:1),at(e));
+    },{...options,passive:false});
+    host.addEventListener('pointerdown',e=>{
+      if (!enabled || !path.aligned || !fromMap(e) || !e.isPrimary || e.button!==2 || !e.shiftKey || !navigable()) return;
+      e.stopPropagation();
+      e.preventDefault();
+      e.target.setPointerCapture(e.pointerId);
+      orbitPointer={id:e.pointerId,x:e.clientX,y:e.clientY,move:path.begin(at(e),true)};
+    },options);
+    host.addEventListener('pointermove',e=>{
+      const d=orbitPointer;
+      if (d?.id!==e.pointerId) return;
+      e.stopPropagation();
+      d.move((e.clientX-d.x)/canvas.clientWidth,(e.clientY-d.y)/canvas.clientHeight);
+      d.x=e.clientX;
+      d.y=e.clientY;
+    },options);
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) host.addEventListener(type,e=>{
+      if (orbitPointer?.id!==e.pointerId) return;
+      orbitPointer=null;
+      e.stopPropagation();
+    },options);
+  }
   return {
-    angles,
-    enable(inside,firstPerson,current) {
-      if (!inside || player!==firstPerson) finish();
-      camera = current;
+    connect,
+    enable(active,isPlayer,current) {
+      if (!active || player!==isPlayer) clear();
+      camera=current;
       if (!drag) {
-        const cursor = inside && view.tool==='measure' ? 'crosshair' : '';
-        if (canvas.style.cursor!==cursor) canvas.style.cursor = cursor;
+        const cursor = active && view.tool==='measure' ? 'crosshair' : '';
+        if (canvas.style.cursor!==cursor) canvas.style.cursor=cursor;
       }
-      active = inside;
-      player = firstPerson;
+      enabled=active;
+      player=isPlayer;
     },
-    reset() { finish(); Object.assign(angles,{yaw:0,pitch:0,zoom:1,lift:0}); },
-    destroy() { finish(); events.abort(); },
+    reset() { clear(); path.reset(); },
+    destroy() { clear(); events.abort(); },
   };
 }

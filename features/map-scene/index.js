@@ -409,7 +409,7 @@
 
   /** Pasa al motor lo elegido en la barra y la muestra. */
   function applyTool() {
-    if (!current) return;
+    if (!current || current.freeCamera) return;
     const tool = engineTool();
     if (LIGHT_KINDS.includes(picked.lightKind)) current.view.setLightKind(picked.lightKind);
     if (tool === "wall") current.view.setWallDraw(picked.wallDraw === "freeform" ? "freeform" : "point-to-point");
@@ -436,6 +436,9 @@
     else if (tool === "draw") hint = { line: TOOL_HINTS.drawLine, text: TOOL_HINTS.drawText, stamp: TOOL_HINTS.drawStamp, cells: TOOL_HINTS.drawCells, eraser: TOOL_HINTS.drawEraser }[picked.drawMode] ?? TOOL_HINTS.draw;
     else if (tool) hint = TOOL_HINTS[tool];
     else if (picked.tool === "lighting" && picked.lightingMode === "explored-memory") hint = TOOL_HINTS.memoryNeeded;
+    if (tool === "move" && current.hasVolume) {
+      hint = "Arrastrá con el derecho para desplazar el tablero. Mayús + derecho orbita. Con la rueda te acercás hasta entrar en primera persona. WASD desplaza la cámara, Q baja, E sube y Escape vuelve al tablero.";
+    }
     toolHint = current.scene?.role === "narrator" ? hint : "";
   }
 
@@ -763,6 +766,7 @@
 
   function menuAction(id) {
     if (playerPreview || current?.scene?.role !== "narrator") {
+      if (id === "fit" || id === "center") current?.spatial?.reset();
       if (id === "fit") current?.view.fit();
       if (id === "center" && !current?.centerCharacter?.(playerPreview ? el("map-preview-player").value : undefined)) {
         setMessage("El personaje no está visible en este mapa.");
@@ -1077,6 +1081,7 @@
   }
 
   function onKey(event) {
+    if (current?.freeCamera) return;
     if (!current || current.forgetting || !el("map-scene-toolbar") || el("map-library")?.open) return;
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
     if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen() || ns.pinNote.isOpen()) return;
@@ -1306,22 +1311,22 @@
 
   // La cámara es local a esta pantalla. Cambiarla conserva la partida y el turno. Las herramientas de plano se usan en Cenital.
   function bindCamera(opening, container) {
-    const box = el("map-camera");
-    box.hidden = true;
     const source = opening.scene.scene.volume;
     if (source?.format !== "babn.room/1" || !/^[a-z0-9_-]+\/[a-f0-9]{64}\.json$/.test(source.manifest)) return;
 
     opening.hasVolume = true;
     // El escenario 3D empieza con colocación libre. Mover → Ajustar rige las dos cámaras.
     opening.view.setSelectSnap(false);
-    const room = el("map-camera-room"), plan = el("map-camera-plan");
-    const tilt = el("map-camera-tilt");
-    let layer, stopped = false, position = 0;
-    function indicate(amount) {
-      const percent = Math.round(amount * 100);
-      if (tilt.valueAsNumber !== percent) tilt.value = String(percent);
-      const text = percent === 0 ? "Sala" : percent === 100 ? "Cenital" : percent + " % hacia cenital";
-      if (tilt.getAttribute("aria-valuetext") !== text) tilt.setAttribute("aria-valuetext", text);
+    let layer, stopped = false;
+    function firstPerson(free) {
+      container.classList.toggle("is-free-camera", free);
+      opening.freeCamera = free;
+      if (current !== opening || stopped) return;
+      if (free) {
+        closeContextMenu();
+        opening.view.setTool("move");
+      }
+      else applyTool();
     }
     const canvas = document.createElement("canvas");
     canvas.className = "mesa-volume";
@@ -1330,58 +1335,33 @@
     notice.setAttribute("role", "status");
     notice.textContent = "Cargando la sala 3D…";
     container.append(notice);
-    function select(amount, direct = false) {
-      position = Math.max(0, Math.min(1, amount));
-      if (position < 1 && opening.view.tool !== "move" && !usesSpatialRuler(opening.view.tool)) {
-        choose({ tool: "move", moveMode: "move" });
-      }
-      room.setAttribute("aria-pressed", String(position === 0));
-      plan.setAttribute("aria-pressed", String(position === 1));
-      layer?.show(position, direct, indicate);
-      if (direct) indicate(position);
-    }
-    function wheel(event) {
-      if (!event.altKey || event.buttons || !event.deltaY) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 600 : 1);
-      const next = Math.max(0, Math.min(1, position + pixels / 600));
-      if (next !== position) select(next, true);
-    }
     function failure(error) {
       if (stopped) return;
       console.error("Vista 3D", error);
-      container.removeEventListener("wheel", wheel, true);
       layer?.destroy();
       opening.spatial = layer = null;
-      box.hidden = true;
       notice.textContent = "No se pudo cargar la sala 3D. Recargá la página para reintentar.";
       container.append(notice);
     }
-    opening.flatCamera = () => { if (position !== 1) select(1); };
+    opening.flatCamera = () => layer?.reset();
     opening.closeCamera = () => {
       stopped = true;
       opening.spatial = null;
       layer?.destroy();
       notice.remove();
-      room.onclick = plan.onclick = tilt.oninput = null;
-      container.removeEventListener("wheel", wheel, true);
-      box.hidden = true;
+      container.classList.remove("is-free-camera");
     };
     async function start() {
       const module = await import(new URL("map-engine/dist/abn-volume.js", document.baseURI).href);
       if (stopped) return;
       const url = global.ABN_SUPABASE_URL + "/storage/v1/object/public/encounter-assets/" + source.manifest;
-      const mounted = await module.mount(canvas, opening.view, failure, source, url);
+      const ownCharacter = token => !!token.characterSheetId &&
+        (playerPreview ? token.characterSheetId === el("map-preview-player").value : opening.scene.ownsSheet(token.characterSheetId));
+      const mounted = await module.mount(canvas, opening.view, failure, source, url, firstPerson, ownCharacter);
       if (stopped) { mounted.destroy(); return; }
       opening.spatial = layer = mounted;
       container.insertBefore(canvas, container.querySelector("canvas"));
-      room.onclick = () => position === 0 ? layer.reset() : select(0);
-      plan.onclick = () => select(1);
-      tilt.oninput = () => select(tilt.valueAsNumber / 100, true);
-      container.addEventListener("wheel", wheel, { capture: true, passive: false });
-      select(position, true);
-      box.hidden = false;
+      layer.show();
       notice.remove();
     }
     start().catch(failure);

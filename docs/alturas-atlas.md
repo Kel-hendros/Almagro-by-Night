@@ -34,17 +34,17 @@ Los cambios en la escena se sincronizan por Supabase. Para cambiar el código de
 
 En una escena sin `map_scenes.volume` se usa el mapa habitual de Atlas y no se descarga Three. La migración `sql/map_volume.sql` agrega una referencia opcional al escenario. El prototipo del gabinete se cargó en la base y el almacenamiento locales.
 
-Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrador mira desde la cámara del archivo y el jugador desde los ojos de su primera ficha controlable. **Cenital** usa una cámara ortográfica sobre los mismos GLB, sin techo. Cada pantalla elige su cámara. Arrastrá el deslizador entre **Sala** y **Cenital** o usá **Alt + rueda** sobre el mapa para detenerte en cualquier punto del recorrido. Un clic en cada extremo recorre la distancia restante.
+Cada encuentro con un paquete `babn.room/1` válido empieza en cenital. La cámara es local a cada pantalla. Su posición y orientación no cambian las fichas ni los permisos del encuentro.
 
-**Regla** mantiene la perspectiva elegida. El clic izquierdo mide en el piso con la escala y el ajuste de Atlas. Podés trazar esquinas, usar Alt para invertir el ajuste y conservar una distancia como narrador. El trazo sigue al suelo al cambiar de cámara. Las áreas, los alcances, la edición de medidas conservadas, el dibujo y la iluminación se trabajan en Cenital. Salir de Cenital con una herramienta exclusiva del plano activa Mover.
+### Navegación en 3D
 
-### Controles del mouse
-
-- En 2D, Cenital y Sala el izquierdo interactúa y el arrastre derecho navega. La rueda ajusta el zoom. El clic derecho sin arrastrar sobre una ficha conserva el menú según los permisos.
-- En Sala, arrastrá con el derecho para mirar alrededor. El narrador también puede mantener Mayús y arrastrar con el derecho en vertical para cambiar su altura. En primera persona la altura sigue a los ojos del personaje. Volvé a pulsar **Sala** para recuperar el encuadre inicial.
-- Los encuentros 3D empiezan con **Mover → Ajustar** desactivado. Al activarlo, tanto Sala como Cenital ajustan el destino a la grilla. Los mapas 2D conservan el ajuste inicial. La regla de movimiento usa la misma opción que el arrastre.
-- Con **Mover**, el izquierdo selecciona y arrastra fichas permitidas, y un clic en una puerta vinculada usa las reglas de Atlas. En primera persona se puede solicitar una puerta e interactuar con las fichas permitidas. Para mover personajes hay que pasar a Cenital.
-- En 2D y Cenital el derecho desplaza el mapa para ambos roles. El izquierdo queda disponible para la herramienta activa.
+- El botón izquierdo usa la herramienta activa. Con **Mover**, selecciona y arrastra fichas permitidas o interactúa con una puerta. El arrastre derecho desplaza el tablero.
+- **Mayús + derecho** gira en horizontal e inclina en vertical. El narrador orbita alrededor del punto indicado sobre el piso. El jugador orbita alrededor de su ficha. Se puede girar también en cenital.
+- La rueda acerca la cámara y la lleva progresivamente a la altura de los ojos. El narrador se acerca al punto bajo el cursor. El jugador puede dejar su ficha fuera de pantalla al alejarse. Cada acercamiento vuelve hacia ella. La panorámica lateral pierde recorrido de forma progresiva en el tramo cercano.
+- En primera persona, el arrastre derecho dirige la mirada y el izquierdo permite interactuar. El jugador mira desde los ojos de su personaje. Para moverlo, debe volver al tablero. El narrador puede volar libremente, incluso a través de paredes. **WASD** desplaza su cámara, **Q** baja, **E** sube y **Mayús** acelera. La barra y los atajos de edición del narrador quedan suspendidos.
+- Con la rueda hacia atrás o **Escape** se vuelve al tablero conservando el rumbo de la mirada.
+- La **Regla** funciona sobre el piso desde la perspectiva elegida. Las herramientas de edición de áreas, dibujo e iluminación usan la cenital alineada de Atlas. Con esas herramientas la rueda mantiene el zoom del plano. Elegí **Mover** o **Regla** para volver a inclinar la cámara.
+- Los encuentros 3D empiezan con **Mover → Ajustar** desactivado. Al activarlo, la regla de movimiento y el arrastre ajustan el destino a la grilla.
 
 ### Grilla y señales
 
@@ -54,7 +54,7 @@ Al 200 %, cada casilla cubre dos metros de Blender por lado. Una ficha mediana s
 
 La visibilidad de la grilla se ajusta con el mismo deslizador de Atlas. Las líneas se dibujan sobre la tarima y la alfombra, con el tamaño y los desplazamientos de la escena. Mostrar la grilla y ajustar las fichas son opciones independientes.
 
-En juego, un doble clic con **Mover** señala un punto. La cámara 3D localiza la superficie bajo el cursor y transmite las coordenadas del plano de Atlas. En Sala el Ankh mide 1,80 m y cae por un haz del color del participante. Al tocar el suelo se ilumina el halo y se expanden las ondas. Con movimiento reducido aparece directamente en el suelo. El efecto es visual y no modifica la iluminación ni la visión. Cenital y los mapas 2D conservan el marcador clásico.
+En juego, un doble clic con **Mover** señala un punto. La cámara 3D localiza la superficie bajo el cursor y transmite las coordenadas del plano de Atlas. En perspectiva el Ankh mide 1,80 m y cae por un haz del color del participante. Al tocar el suelo se ilumina el halo y se expanden las ondas. Con movimiento reducido aparece directamente en el suelo. El efecto es visual y no modifica la iluminación ni la visión. La cenital alineada y los mapas 2D conservan el marcador clásico.
 
 ### Retratos y luz
 

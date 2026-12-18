@@ -83,9 +83,8 @@ export function signals(scene,origin,level) {
   }
   return {
     follow,
-    update(camera,frame,unit,time,scale) {
+    update(camera,frame,unit,time,scale,plan) {
       for (const {root,ping,place,sign,glow,wave,start} of live) {
-        const plan=camera.isOrthographicCamera;
         root.position.set((ping.x-origin[0])/unit,level+.005,(ping.y-origin[1])/unit);
         root.visible=!plan;
         root.scale.setScalar(scale);
