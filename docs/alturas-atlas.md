@@ -105,7 +105,13 @@ El módulo usa WebGPU cuando está disponible y WebGL 2 para la conexión HTTP p
 
 ### Mapa de varias habitaciones
 
-La prueba Pasaje de las Violetas usa la misma versión del visor que el gabinete. Combina tres piezas de parquet y dieciséis tramos de mosaico. Cada instancia de tipo `floor` aporta su rectángulo en XZ al encuadre, la grilla, el zoom del Narrador y los indicadores. El espacio entre piezas queda fuera de las superficies. Las puertas y los muros que tocan dos piezas se conservan al mirar desde adentro. El tipo antiguo `hall` se traduce a piso compuesto al cargar la biblioteca.
+La prueba Pasaje de las Violetas usa la misma versión del visor que el gabinete. Combina tres piezas de parquet y dieciséis tramos de mosaico. Cada instancia de tipo `floor` aporta su rectángulo en XZ al encuadre, la grilla, el zoom del Narrador y los indicadores. El espacio entre piezas queda fuera de las superficies. El tipo antiguo `hall` se traduce a piso compuesto al cargar la biblioteca.
+
+### Máscara de cámara en perspectiva
+
+La vista inclinada recorta el primer plano de forma continua. La máscara sigue el punto de mira y el ángulo de la cámara del narrador aun sin fichas seleccionadas. Para el jugador, el centro del recorte se acerca a su personaje durante el zoom y sigue aplicándose la visibilidad de Atlas. La máscara se desactiva en planta y en primera persona.
+
+Una misma superficie curva baja las paredes, puertas y ventanas próximas a la cámara hasta dejar unos 10 cm de zócalo en el centro. Hacia los costados y el fondo sube hasta el techo. Los muebles de tipo `decor` conservan al menos el primer metro para mantener visibles las mesas. Las medidas corresponden al modelo de Blender. El borde del corte se oscurece. Los clics, las señales y los nombres usan el mismo límite de corte. Las sombras, las reglas de paso y el estado de las puertas siguen siendo los de la escena.
 
 El alcance actual es un nivel de pisos rectangulares alineados a los ejes. Un piso en L se arma por tramos. Las mallas de mobiliario se pueden girar libremente. Para el mapa local sin imagen se usan 3000 × 2000 unidades. Ajustar el origen para que los tramos queden adentro.
 

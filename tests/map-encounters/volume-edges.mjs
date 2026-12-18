@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { feather, visibility } from '../../map-engine/src/volume/visibility.js';
+import { viewMask } from '../../map-engine/src/volume/cutaway.js';
+import { pick } from '../../map-engine/src/volume/controls.js';
 import { cameraPath } from '../../map-engine/src/volume/camera.js';
 
 // El margen del marco y la penumbra del suelo son independientes. El filtro
@@ -59,3 +61,52 @@ for (let step=1;step<=1051;step++) {
 assert(camera.first);
 assert.equal(camera.update(frame,eye,1,1/60).near,.025);
 console.log('OK máscara, materiales y precisión de profundidad en el zoom');
+
+// Un único muro largo cruza el encuadre. Con la misma cámara y sin ficha
+// seleccionada se conserva el zócalo, el extremo lateral y todo el fondo.
+const entry=kind=>{
+  const mesh={isMesh:true,material:{customProgramCacheKey:()=>kind}};
+  return {d:{kind},meshes:[mesh],root:{traverseVisible:visit=>visit(mesh)}};
+};
+const wallEntry=entry('wall'), door=entry('door'), shelf=entry('decor'), tile=entry('floor');
+const mask=viewMask([wallEntry,door,shelf,tile],{level:0,highest:4});
+const path={first:false,sight:camera.sight};
+const {start,end}=path.sight;
+start.set(0,3,4);
+end.set(0,1,0);
+const lens={projectionMatrix:{elements:[1]}};
+mask.update(lens,path);
+const cut=(e,x,y,z)=>mask.clipped({object:e.meshes[0],point:{x,y,z}});
+assert(cut(wallEntry,0,2,1));
+assert(cut(door,0,2,1));
+assert(!cut(wallEntry,0,.08,1));
+assert(!cut(wallEntry,5,2,1));
+assert(!cut(wallEntry,0,2,-1));
+assert(!cut(tile,0,2,1));
+assert(!cut(shelf,0,.95,1));
+assert(cut(shelf,0,2,1));
+const rev=mask.revision;
+mask.update(lens,path);
+assert.equal(mask.revision,rev);
+// El raycast atraviesa solo la parte efectivamente recortada.
+const portrait=entry('portrait');
+const people=new Map([['pj',portrait.root]]);
+const ray={intersectObjects:()=>[
+  {object:door.meshes[0],point:{x:0,y:2,z:1}},
+  {object:portrait.meshes[0],point:{x:0,y:1,z:0}},
+]};
+door.doorId='cerrada';
+assert.equal(pick(ray,[door],people,mask).target.id,'pj');
+start.set(4,3,0);
+mask.update(lens,path);
+assert(mask.revision>rev);
+assert(!cut(wallEntry,0,2,1));
+assert(cut(wallEntry,1,2,0));
+assert.equal(pick(ray,[door],people,mask).target.door,'cerrada');
+path.first=true;
+mask.update(lens,path);
+assert(!cut(wallEntry,1,2,0));
+path.first=false;
+mask.update({isOrthographicCamera:true},path);
+assert(!cut(wallEntry,1,2,0));
+console.log('OK máscara continua por cámara, giro, clics, planta y primera persona');

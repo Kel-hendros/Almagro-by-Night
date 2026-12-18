@@ -2,19 +2,18 @@ import { Box3, Raycaster, Vector3 } from 'three/webgpu';
 
 // Las marcas siguen el panel del retrato, que cambia de forma al inclinarse.
 // El plano conserva sus propias marcas de Pixi y las reglas siguen en Atlas.
-export function tokenMarkers(canvas,view,entries) {
+export function tokenMarkers(canvas,view,entries,cutaway) {
   const labels=new Map(), positions=new Map(), active=new Set();
   const center=new Vector3(), top=new Vector3(), bottom=new Vector3(), ray=new Raycaster();
   const walls=entries.filter(e=>['wall','door','window','decor','seat'].includes(e.d.kind))
     .map(entry=>({entry,box:new Box3().setFromObject(entry.root)}));
   const hits=[], cache=new WeakMap();
-  let revision=0;
-  // Solo una puerta animada cambia de geometría. Un cambio de cámara
-  // también puede retirar una pared o volver a mostrar un mueble.
+  let revision=0, lastCut;
   function updateWalls() {
+    if (lastCut!==cutaway.revision) { lastCut=cutaway.revision; revision++; }
     for (const wall of walls) {
       const {entry}=wall;
-      const shown=!entry.cut && entry.root.visible;
+      const shown=entry.root.visible;
       if (entry.progress!==wall.progress) {
         wall.progress=entry.progress;
         wall.box.setFromObject(entry.root);
@@ -35,7 +34,9 @@ export function tokenMarkers(canvas,view,entries) {
       for (const mesh of entry.meshes) {
         if (!mesh.visible || !mesh.material.depthWrite || !mesh.material.colorWrite) continue;
         ray.intersectObject(mesh,false,hits);
-        if (hits.length) { hits.length=0; return true; }
+        const blocked=hits.some(hit=>!cutaway.clipped(hit));
+        hits.length=0;
+        if (blocked) return true;
       }
     }
     return false;

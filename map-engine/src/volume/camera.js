@@ -180,7 +180,8 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
       pivot=null;
     }
     sight.start.copy(camera.position);
-    sight.end.copy(eye && u>.24 ? actor : focus);
+    sight.end.copy(focus);
+    if (eye) sight.end.lerp(actor,smoothstep(u,.08,.36));
     sight.end.y=eye ? eyes(eye)*scale*.72 : Math.min(1,scale);
     const aligned=overhead && u===0 && yaw===0;
     if (aligned && !native) view.centerFloor(ox+focus.x*unit,oy+focus.z*unit);

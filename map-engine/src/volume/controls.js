@@ -2,7 +2,7 @@ import * as T from 'three/webgpu';
 
 // Sólo se consulta la geometría al pulsar. La primera superficie opaca impide
 // elegir una ficha detrás del mobiliario, pero nunca decide si se puede caminar.
-export function pick(ray, entries, people) {
+export function pick(ray, entries, people, cutaway) {
   const targets = new Map(), meshes = [];
   function collect(root, target) {
     root.traverseVisible(o => {
@@ -14,11 +14,11 @@ export function pick(ray, entries, people) {
   }
   for (const [id,root] of people) collect(root,{id,root});
   for (const e of entries) collect(e.root,e.doorId ? {door:e.doorId} : null);
-  const hit = ray.intersectObjects(meshes,false)[0];
+  const hit = ray.intersectObjects(meshes,false).find(hit=>!cutaway.clipped(hit));
   return hit && {point:hit.point,target:targets.get(hit.object)};
 }
 
-export function roomControls(canvas,view,path,entries,people,origin,unit,rulers,openings) {
+export function roomControls(canvas,view,path,entries,people,origin,unit,rulers,openings,cutaway) {
   let camera, enabled=false, player=false, drag, orbitPointer;
   const ray = new T.Raycaster(), point = new T.Vector3();
   const events = new AbortController();
@@ -31,7 +31,7 @@ export function roomControls(canvas,view,path,entries,people,origin,unit,rulers,
   function targetAt(screen) {
     ray.layers.mask = camera.layers.mask;
     ray.setFromCamera(screen,camera);
-    return pick(ray,entries,people)?.target;
+    return pick(ray,entries,people,cutaway)?.target;
   }
   function finish(e) {
     const d = drag;

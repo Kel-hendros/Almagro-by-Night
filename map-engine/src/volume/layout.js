@@ -45,8 +45,6 @@ export function layout(entries) {
   return {
     bounds,sections,highest,level:Number.isFinite(top) ? top+.003 : 0,
     contains:p=>sections.some(b=>contains(b,p)),
-    partition:box=>sections.filter(b=>box.min.x<=b.max.x && box.max.x>=b.min.x &&
-      box.min.z<=b.max.z && box.max.z>=b.min.z).length>1,
     clamp(p) {
       let distance=Infinity,x=p.x,z=p.z;
       for (const box of sections) {

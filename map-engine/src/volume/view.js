@@ -1,3 +1,4 @@
+import { viewMask } from './cutaway.js';
 import { layout, validatePackage } from './layout.js';
 import { BACKGROUND, visibility } from './visibility.js';
 import { DEFAULT_BODY } from '../engine/heights';
@@ -100,7 +101,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   scene.add(sky);
   const floor=layout(entries);
   const {level,bounds,sections}=floor;
-  const roof = 1, exterior = 2, occluded = 3;
+  const roof = 1, exterior = 2;
   for (const e of entries) {
     scene.add(e.root);
     const layer = e.d.kind==='ceiling' ? roof : e.d.kind==='exterior' ? exterior : 0;
@@ -116,39 +117,14 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const air = atmosphere(scene,entries,exterior);
   const finish = film(renderer,air.beam);
   const path = cameraPath(view,source.origin,unit,floor,level);
-  // Recortar solo lo que queda entre la cámara y el centro de interés.
-  // Cambiar de capa conserva la geometría en los mapas de sombras.
-  const blockers = entries.filter(e=>['wall','door','window','decor'].includes(e.d.kind))
-    .map(e=>{
-      const box=new T.Box3().setFromObject(e.root).expandByScalar(.07);
-      // Desde adentro se mira por el vano. Retirar el muro compartido
-      // dejaría ver el cielo entre piezas contiguas.
-      const partition=(e.d.kind==='wall' || e.d.kind==='door') &&
-        floor.partition(box);
-      return {e,box,partition};
-    });
-  const sightRay = new T.Ray(), hit = new T.Vector3();
-  function cutaway(camera,inside) {
-    const {start,end}=path.sight;
-    sightRay.origin.copy(start);
-    sightRay.direction.subVectors(end,start).normalize();
-    const length=start.distanceTo(end);
-    const overFloor=floor.contains(start);
-    for (const {e,box,partition} of blockers) {
-      const hide=!inside && !camera.isOrthographicCamera &&
-        (box.containsPoint(start) || (!(partition && overFloor) &&
-          sightRay.intersectBox(box,hit) && start.distanceTo(hit)<length-.12));
-      if (e.cut===hide) continue;
-      e.cut=hide;
-      for (const mesh of e.meshes) mesh.layers.set(hide ? occluded : 0);
-    }
-  }
+  // Componer el corte después de instalar la visibilidad de Atlas.
+  const cutaway=viewMask(entries,floor);
   const openings = projectedOpenings(canvas,source.origin,unit,level);
   const rulers = projectedRulers(canvas,view,source.origin,unit,level,floor);
   const people = new Map();
-  const markers = tokenMarkers(canvas,view,entries);
+  const markers = tokenMarkers(canvas,view,entries,cutaway);
   const emitters = sceneLights(scene,source.origin,unit);
-  const controls = roomControls(canvas,view,path,entries,people,source.origin,unit,rulers,openings);
+  const controls = roomControls(canvas,view,path,entries,people,source.origin,unit,rulers,openings,cutaway);
   let frame, connected=false, dead=false, raf, last, lastTime=0;
 
   function lights(scale) {
@@ -170,6 +146,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     const eye = controlled.find(ownCharacter) ?? controlled[0];
     const camera=path.update(frame,eye,scale,T.MathUtils.clamp((time-lastTime)/1000,0,.1));
     const plan=path.aligned, inside=path.first;
+    cutaway.update(camera,path);
     controls.enable(!player || !!eye,player,camera);
     const free=inside && !player;
     if (free!==(last?.free ?? false)) onFirst(free);
@@ -178,7 +155,6 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     if (inside || (!camera.isOrthographicCamera && (bounds.isEmpty() || floor.contains(camera.position)))) {
       camera.layers.enable(exterior);
     }
-    cutaway(camera,inside);
     camera.updateMatrixWorld();
     const mode = plan ? 'plan' : inside ? 'first' : 'room';
     if (canvas.dataset.camera!==mode) canvas.dataset.camera=mode;
@@ -268,7 +244,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
       ray.setFromCamera(new T.Vector2((clientX-box.left)*2/box.width-1,
         1-(clientY-box.top)*2/box.height),currentCamera);
       // Si se señaló una ficha o un mueble, apoyar la señal justo debajo.
-      const hit=pick(ray,entries,people)?.point;
+      const hit=pick(ray,entries,people,cutaway)?.point;
       if (!hit || !floor.contains(hit) || !frame.visible(ox+hit.x*unit,oy+hit.z*unit)) return null;
       return {x:ox+hit.x*unit,y:oy+hit.z*unit};
     },
