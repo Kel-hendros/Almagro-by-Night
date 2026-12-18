@@ -50,6 +50,7 @@ for o in sorted(scene.objects,key=lambda x:x.name):
  elif kind in ('door','solid','window'):
   X,Y=o['end']
   walls.append(dict(type='solid' if kind=='window' else kind,blocks='movement' if kind=='window' else None,start=[x,-y],end=[X,-Y],elevation=z,height=o['height'],bind=o.get('bind'),open=bool(o.get('open'))))
+  if kind=='door' and o.get('locked'):walls[-1]['locked']=True
  elif o.instance_collection:
   key=publish(o.instance_collection)
   matrix=basis@o.matrix_basis@basis.inverted()

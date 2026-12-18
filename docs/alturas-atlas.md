@@ -117,13 +117,15 @@ Los muebles de tipo `decor` de más de 1,50 m de alto admiten el mismo corte que
 
 El alcance actual es un nivel de pisos rectangulares alineados a los ejes. Un piso en L se arma por tramos. Las mallas de mobiliario se pueden girar libremente. Para el mapa local sin imagen se usan 3000 × 2000 unidades. Ajustar el origen para que los tramos queden adentro.
 
+En un escenario abierto, la calle, las veredas y los callejones jugables son pisos (`floor`), igual que el salón. Las fachadas próximas forman parte del tablero y se dibujan con sus tramos de Atlas. El cordón no implica un muro. Reservar `exterior` para el cielo y la ciudad distante que pueden desaparecer al alejarse. En un escenario cerrado, los pisos pueden terminar en los muros del local y el paisaje visto por la ventana puede ser enteramente decorativo.
+
 ### Exportación e importación local
 
 Los scripts de `scripts/volume-local` usan Blender 5.3, Python 3 y el proyecto Supabase local `localdb`. No se envían archivos a producción. El paquete experimental `.babn3d` es un ZIP con GLB autocontenidos y manifiesto `babn.room/1` identificados por SHA-256, más `atlas.json` con el origen y las reglas de colocación. El importador exige referencias válidas, IDs únicos, matrices invertibles, al menos un piso y una relación uno a uno entre las hojas y las puertas de reglas. Rechaza una bisagra a más de 35 cm de ambos extremos de su tramo.
 
 - En la escena de Blender, `roomId` nombra el paquete, `ambient` controla la base visual, `atlasAmbient` fija el ambiente de reglas y `origin` es el par de coordenadas del cero del modelo en Atlas.
 - Una instancia independiente lleva un `babn_id` persistente y único. Su colección lleva `assetId` y `kind`. Para una puerta, `angle` indica el giro en grados y un único nodo tiene la propiedad `role` igual a `leaf`. Una colección con `libraryFile` reutiliza un GLB de `biblioteca/base.json` junto al archivo de Blender. Para publicar un modelo nuevo se omite ese campo.
-- Los marcadores independientes `rule=solid` y `rule=door` usan su ubicación como inicio y elevación, `end` como el extremo en XY de Blender y `height` como altura. Para una puerta, `bind` contiene el ID de la instancia y `open` su estado inicial. Las luces `rule=light` llevan `color`, `power` y `dim` en metros. Los marcadores pueden estar en una colección oculta. Se leen las transformaciones locales sin padres ni restricciones.
+- Los marcadores independientes `rule=solid` y `rule=door` usan su ubicación como inicio y elevación, `end` como el extremo en XY de Blender y `height` como altura. Para una puerta, `bind` contiene el ID de la instancia y `open` su estado inicial. La opción `locked=true` en el marcador de una puerta cerrada importa la cerradura de Atlas. Si se omite, queda sin llave. Las luces `rule=light` llevan `color`, `power` y `dim` en metros. Los marcadores pueden estar en una colección oculta. Se leen las transformaciones locales sin padres ni restricciones.
 - Los modelos y el manifiesto se comparten dentro de la carpeta indicada por `--biblioteca`. En la prueba se usó la carpeta existente del gabinete. Los personajes se colocan en Atlas después de importar.
 
 ```sh

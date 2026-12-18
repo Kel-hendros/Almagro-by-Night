@@ -47,6 +47,8 @@ def validate(filename):
   for wall in rules['walls']:
    check(wall['type'] in ['solid','door'] and wall['height']>0 and wall['start']!=wall['end'],'Tramo inválido')
    check(wall.get('blocks') is None or (wall['type']=='solid' and wall['blocks']=='movement'),'Bloqueo inválido')
+   locked=wall.get('locked',False)
+   check(isinstance(locked,bool) and (not locked or (wall['type']=='door' and wall['open'] is False)),'Solo las puertas cerradas admiten llave')
    for p in (wall['start'],wall['end']):checkPoint(*p)
    if wall['type']=='door':
     check(wall['bind'] in doors,'Puerta sin instancia o repetida')

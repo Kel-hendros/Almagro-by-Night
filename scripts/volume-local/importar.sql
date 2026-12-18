@@ -8,10 +8,10 @@ select pair->>'id' as eid, pair->>'scene_id' as sid from paquete,
 select (d->'origin'->>0)::float as ox,(d->'origin'->>1)::float as oy from paquete \gset
 create temp table tramos on commit drop as
  select gen_random_uuid() as id,w from paquete,jsonb_array_elements(d->'walls') w;
-insert into map_walls(id,scene_id,type,x1,y1,x2,y2,wall_height,elevation,is_open,blocks)
+insert into map_walls(id,scene_id,type,x1,y1,x2,y2,wall_height,elevation,is_open,blocks,locked)
  select id,:'sid',w->>'type',:ox+100*(w->'start'->>0)::float,:oy+100*(w->'start'->>1)::float,
  :ox+100*(w->'end'->>0)::float,:oy+100*(w->'end'->>1)::float,
- (w->>'height')::float,(w->>'elevation')::float,(w->>'open')::boolean,w->>'blocks' from tramos;
+ (w->>'height')::float,(w->>'elevation')::float,(w->>'open')::boolean,w->>'blocks',coalesce((w->>'locked')::boolean,false) from tramos;
 insert into map_lights(scene_id,x,y,bright,dim,color,intensity,elevation)
  select :'sid',:ox+100*(l->>'x')::float,:oy+100*(l->>'z')::float,least(.85,(l->>'dim')::float),
  (l->>'dim')::float,l->>'color',(l->>'power')::float,(l->>'elevation')::float
