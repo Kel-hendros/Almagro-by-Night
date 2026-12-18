@@ -9,7 +9,8 @@ import { atmosphere } from './atmosphere.js';
 import { projectedRulers } from './rulers.js';
 import { cameraPath } from './camera.js';
 import * as T from 'three/webgpu';
-import { biblioteca, configureShadow } from './models.js';
+import { sceneLights } from './emitters.js';
+import { biblioteca } from './models.js';
 import { animateWicks } from './flames.js';
 import { portrait } from './portraits.js';
 
@@ -101,38 +102,13 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     }
   }
   const rulers = projectedRulers(canvas,view,source.origin,unit,level,floor);
-  const people = new Map(), emitters = new Map();
+  const people = new Map();
+  const emitters = sceneLights(scene,source.origin,unit);
   const controls = roomControls(canvas,view,path,entries,people,source.origin,unit,rulers);
   let frame, connected=false, dead=false, raf, last, lastTime=0;
 
   function lights(scale) {
-    const active = new Map((frame.snapshot?.lights ?? []).filter(l=>!l.darkness).map(l=>[l.key,l]));
-    // Las fuentes de Atlas viven en la escena y nunca son hijas de un mueble.
-    for (const [key,light] of emitters) if (!active.has(key)) {
-      light.removeFromParent();
-      light.dispose();
-      emitters.delete(key);
-    }
-    for (const [key,lamp] of active) {
-      const placed = key.startsWith('light:') && frame.state.lights[key.slice(6)];
-      let light = emitters.get(key);
-      if (!light) {
-        light = new T.PointLight();
-        if (placed) {
-          configureShadow(light);
-          light.shadow.camera.layers.enableAll();
-        }
-        scene.add(light);
-        emitters.set(key,light);
-      }
-      light.visible = frame.visible(lamp.x,lamp.y);
-      light.position.set((lamp.x-ox)/unit,(lamp.elevation ?? 1)*scale,(lamp.y-oy)/unit);
-      if (placed) light.color.set(placed.color);
-      else light.color.setRGB(...lamp.color);
-      // Compensar la atenuación cuadrática a igual distancia de juego.
-      light.intensity = lamp.intensity*5*scale*scale;
-      light.distance = lamp.dim/unit;
-    }
+    emitters(frame,scale);
     sky.intensity = room.ambient*(frame.state.lighting.enabled ? frame.state.lighting.ambient/.65 : 1);
   }
 

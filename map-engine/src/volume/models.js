@@ -1,36 +1,7 @@
 import * as T from 'three/webgpu'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {installWicks} from './flames.js'
-import {lightShadowMatrix, mix, normalWorld, pointShadow, reference, renderGroup, shadowPositionWorld} from 'three/tsl'
-
-// Los focos de Atlas proyectan sombras opacas. Conservar la profundidad y el
-// filtro PCF de Three sin muestrear además una textura de color por cada foco.
-// Se configura por luz, sin modificar las sombras de la luna ni otros visores.
-function opaquePointShadow(light){
- const node=pointShadow(light)
- node.setupShadow=function(builder){
-  const shadow=light.shadow
-  const {shadowMap,depthTexture}=this.setupRenderTarget(shadow,builder)
-  this.shadowMap=shadow.map=shadowMap
-  shadow.camera.updateProjectionMatrix()
-  const parameter=name=>reference(name,'float',shadow).setGroup(renderGroup)
-  const position=shadowPositionWorld.add(normalWorld.mul(parameter('normalBias')))
-  const shadowCoord=this.setupShadowCoord(builder,lightShadowMatrix(light).mul(position))
-  const filterFn=this.getShadowFilterFn(builder.renderer.shadowMap.type)
-  const visibility=this.setupShadowFilter(builder,{filterFn,depthTexture,shadowCoord,shadow})
-  return mix(1,visibility,parameter('intensity')).toVar()
- }
- return node
-}
-
-export function configureShadow(light){
- light.castShadow=true
- light.shadow.shadowNode=opaquePointShadow(light)
- light.shadow.mapSize.set(256,256)
- light.shadow.normalBias=.018
- light.shadow.bias=-.00018
- light.shadow.camera.near=.04
-}
+import {configureShadow} from './emitters.js'
 
 // Biblioteca de VTT-Revolution. Solo se importan las mallas.
 // El encuentro asigna las reglas a las entidades de Atlas por separado.
