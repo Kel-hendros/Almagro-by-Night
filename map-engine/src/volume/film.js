@@ -1,9 +1,9 @@
 import * as T from 'three/webgpu';
-import { abs, clamp, dot, floor, getViewPosition, length, fract, max, min, mix, screenUV, smoothstep,
+import { Fn, Loop, float, uniformArray, abs, clamp, dot, floor, getViewPosition, length, fract, max, min, mix, screenUV, smoothstep,
   texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 
 // Acabado del laboratorio después de iluminar. Misma curva y misma exposición en las dos cámaras.
-export function film(renderer,beam) {
+export function film(renderer,{beams,settings}) {
   const image=new T.RenderTarget(1,1,{type:T.HalfFloatType,samples:4});
   const blurA=new T.RenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
   const blurB=blurA.clone();
@@ -28,27 +28,38 @@ export function film(renderer,beam) {
     return screen(sum);
   }
   const horizontal=soften(blurA,vec2(1,0)), vertical=soften(blurB,vec2(0,1));
-  const inverse=uniform(new T.Matrix4()), toBeam=uniform(new T.Matrix4());
+  const inverse=uniform(new T.Matrix4()), active=uniform(0,'int');
+  // Una sola pasada para todas las ventanas. Compactar sólo los haces
+  // visibles para esta cámara, sin recompilar al abrir una puerta.
+  const matrices=Array.from({length:Math.min(128,beams.length)},()=>new T.Matrix4());
   let linear=max(pixel.rgb,vec3(0));
-  if (beam) {
-    // Integrar el tramo visible del rayo dentro del haz oblicuo del ventanal.
-    // Dos profundidades sobre el mismo píxel sirven para ambas proyecciones.
+  if (matrices.length) {
     image.depthTexture=new T.DepthTexture(1,1);
     const depth=texture(image.depthTexture,screenUV).r;
-    const point=d=>toBeam.mul(vec4(getViewPosition(screenUV,d,inverse),1)).xyz;
-    const start=point(0), span=point(depth).sub(start);
-    const safe=span.add(vec3(.000001));
-    const a=vec3(-1.26,-1.22,.04).sub(start).div(safe);
-    const b=vec3(1.26,1.22,6.2).sub(start).div(safe);
-    const lo=min(a,b), hi=max(a,b);
-    const enter=clamp(max(max(lo.x,lo.y),lo.z),0,1);
-    const leave=clamp(min(min(hi.x,hi.y),hi.z),0,1);
-    const mid=start.add(span.mul(enter.add(leave).mul(.5)));
-    const feather=smoothstep(.94,1.26,abs(mid.x)).oneMinus()
-      .mul(smoothstep(.98,1.22,abs(mid.y)).oneMinus());
-    const path=max(leave.sub(enter),0).mul(length(span));
-    const haze=path.mul(smoothstep(.2,6.2,mid.z).oneMinus()).mul(feather).mul(pixel.a);
-    linear=linear.add(vec3(.0026,.006,.012).mul(haze));
+    const transforms=uniformArray(matrices,'mat4');
+    const reach=settings.beamDepth;
+    const haze=Fn(()=>{
+      const origin=getViewPosition(screenUV,0,inverse).toVar();
+      const ray=getViewPosition(screenUV,depth,inverse).sub(origin).toVar();
+      const amount=float(0).toVar();
+      Loop({start:0,end:active,type:'int'},({i})=>{
+        const matrix=transforms.element(i);
+        const start=matrix.mul(vec4(origin,1)).xyz;
+        const span=matrix.mul(vec4(ray,0)).xyz;
+        const safe=span.add(vec3(.000001));
+        const a=vec3(-1,-1,.04).sub(start).div(safe);
+        const b=vec3(1,1,reach).sub(start).div(safe);
+        const lo=min(a,b), hi=max(a,b);
+        const enter=clamp(max(max(lo.x,lo.y),lo.z),0,1);
+        const leave=clamp(min(min(hi.x,hi.y),hi.z),0,1);
+        const mid=start.add(span.mul(enter.add(leave).mul(.5)));
+        const feather=smoothstep(.75,1,max(abs(mid.x),abs(mid.y))).oneMinus();
+        amount.addAssign(max(leave.sub(enter),0).mul(smoothstep(.2,reach,mid.z).oneMinus()).mul(feather));
+      });
+      return amount.mul(length(ray)).mul(pixel.a);
+    })();
+    const color=new T.Color(settings.moonColor).multiplyScalar(.012*settings.haze*settings.moonPower/5.3);
+    linear=linear.add(vec3(color.r,color.g,color.b).mul(haze));
   }
   const c=linear.div(linear.add(.78)).pow(.47);
   const luma=dot(c,vec3(.299,.587,.114));
@@ -74,9 +85,14 @@ export function film(renderer,beam) {
       clock.value=reduced.matches?0:Math.floor(time*.024);
       renderer.setRenderTarget(image);
       renderer.render(scene,camera);
-      if (beam) {
+      if (matrices.length) {
         inverse.value.copy(camera.projectionMatrixInverse);
-        toBeam.value.multiplyMatrices(beam,camera.matrixWorld);
+        active.value=0;
+        for (const {matrix,pane} of beams) {
+          if (!pane.visible) continue;
+          matrices[active.value++].multiplyMatrices(matrix,camera.matrixWorld);
+          if (active.value===matrices.length) break;
+        }
       }
       renderer.setRenderTarget(blurA); extract.render(renderer);
       renderer.setRenderTarget(blurB); horizontal.render(renderer);

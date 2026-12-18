@@ -8,6 +8,14 @@ export function validatePackage(data,origin) {
     throw Error('Sala 3D vacía');
   if (!Array.isArray(origin) || origin.length!==2 || !origin.every(Number.isFinite) ||
       !Number.isFinite(room.ambient) || room.ambient<0) throw Error('Origen o ambiente 3D inválido');
+  if (room.atmosphere!==undefined) {
+    const a=room.atmosphere;
+    if (!a || !['moonColor','skyColor','groundColor'].every(k=>/^#[0-9a-f]{6}$/i.test(a[k])) ||
+        !['rain','dust','haze','moonPower','beamDepth'].every(k=>Number.isFinite(a[k]) && a[k]>=0 && a[k]<=100) ||
+        a.beamDepth<=.2 || !Array.isArray(a.moonDirection) || a.moonDirection.length!==3 ||
+        !a.moonDirection.every(Number.isFinite) || a.moonDirection[1]<=0)
+      throw Error('Ambientación 3D inválida');
+  }
   const ids=new Set();
   for (const {id,asset,matrix,overrides} of room.instances) {
     if (!id || ids.has(id)) throw Error('Instancia 3D sin ID o repetida: '+id);

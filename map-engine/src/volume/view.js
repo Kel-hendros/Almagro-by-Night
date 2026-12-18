@@ -97,7 +97,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  const sky = new T.HemisphereLight(0xc6e6ff,0xc19783,room.ambient);
+  const sky = new T.HemisphereLight(room.atmosphere?.skyColor ?? 0xc6e6ff,room.atmosphere?.groundColor ?? 0xc19783,room.ambient);
   scene.add(sky);
   const floor=layout(entries);
   const {level,bounds,sections}=floor;
@@ -114,8 +114,8 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const grids=sections.map(box=>floorGrid(scene,box,level,source.origin,unit,sight.ink));
   const marks = signals(scene,source.origin,level);
   let currentCamera;
-  const air = atmosphere(scene,entries,exterior);
-  const finish = film(renderer,air.beam);
+  const air = atmosphere(scene,entries,exterior,floor,room.atmosphere);
+  const finish = film(renderer,air);
   const path = cameraPath(view,source.origin,unit,floor,level);
   // Componer el corte después de instalar la visibilidad de Atlas.
   const cutaway=viewMask(entries,floor);
@@ -214,7 +214,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     animateWicks(entries,time/1000);
     scene.visible = !player || !!eye;
     if (changed) renderer.shadowMap.needsUpdate = true;
-    air(time,camera);
+    air.update(time,camera,p=>!player || frame.visible(ox+p.x*unit,oy+p.z*unit));
     currentCamera = camera;
     for (const grid of grids) grid(state.grid,frame.gridOpacity);
     marks.update(camera,frame,unit,time,scale,plan);

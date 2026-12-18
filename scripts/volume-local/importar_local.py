@@ -15,6 +15,13 @@ def validate(filename):
   data=json.loads(files[key]);room=data['room'];cat=data['catalog']
   check(room['format']=='babn.room/1' and 0<=rules['ambient']<=1 and 0<=room['ambient']<100,'Formato o ambiente')
   check(len(rules['origin'])==2 and all(math.isfinite(x) for x in rules['origin']),'Origen')
+  if 'atmosphere' in room:
+   a=room['atmosphere']
+   for k in ('moonColor','skyColor','groundColor'):check(re.fullmatch('#[a-fA-F0-9]{6}',a[k]),'Color '+k)
+   for k in ('rain','dust','haze','moonPower','beamDepth'):
+    check(type(a[k]) in (float,int) and 0<=a[k]<=100,'Intensidad '+k)
+   d=a['moonDirection']
+   check(len(d)==3 and all(type(x) in (float,int) and math.isfinite(x) for x in d) and d[1]>0 and a['beamDepth']>.2,'Dirección o alcance')
   used=set();doors={};floors=0
   for k,file in data['models'].items():
    b=files[file]=read(file,'.glb')
@@ -39,6 +46,7 @@ def validate(filename):
    check(0<=ox+x*100<=3000 and 0<=oy+z*100<=2000,'Fuera del lienzo local')
   for wall in rules['walls']:
    check(wall['type'] in ['solid','door'] and wall['height']>0 and wall['start']!=wall['end'],'Tramo inválido')
+   check(wall.get('blocks') is None or (wall['type']=='solid' and wall['blocks']=='movement'),'Bloqueo inválido')
    for p in (wall['start'],wall['end']):checkPoint(*p)
    if wall['type']=='door':
     check(wall['bind'] in doors,'Puerta sin instancia o repetida')

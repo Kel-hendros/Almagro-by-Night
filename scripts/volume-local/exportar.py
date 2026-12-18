@@ -34,8 +34,9 @@ def publish(c):
    bpy.context.window.scene=scene
    bpy.data.scenes.remove(tmp)
   file=hashlib.sha256(blob).hexdigest()+'.glb'
-  info={'name':c.name,'kind':c['kind'],'light':c['kind']!='floor'}
+  info={'name':c.name,'kind':c['kind'],'light':c['kind'] not in ('floor','exterior')}
   if 'angle' in c:info['angle']=c['angle']
+  if c.get('indoor'):info['indoor']=True
  assets[file]=blob;models[key]=file;catalog[key]=info
  return key
 for o in sorted(scene.objects,key=lambda x:x.name):
@@ -46,15 +47,22 @@ for o in sorted(scene.objects,key=lambda x:x.name):
  x,y,z=[round(a,4) for a in o.matrix_basis.translation]
  if kind=='light':
   lights.append(dict(x=x,z=-y,elevation=z,color=o['color'],dim=o['dim'],power=o['power']))
- elif kind in ('door','solid'):
+ elif kind in ('door','solid','window'):
   X,Y=o['end']
-  walls.append(dict(type=kind,start=[x,-y],end=[X,-Y],elevation=z,height=o['height'],bind=o.get('bind'),open=bool(o.get('open'))))
+  walls.append(dict(type='solid' if kind=='window' else kind,blocks='movement' if kind=='window' else None,start=[x,-y],end=[X,-Y],elevation=z,height=o['height'],bind=o.get('bind'),open=bool(o.get('open'))))
  elif o.instance_collection:
   key=publish(o.instance_collection)
   matrix=basis@o.matrix_basis@basis.inverted()
   instances.append(dict(id=o['babn_id'],asset=key,matrix=[round(n,6) for row in matrix for n in row]))
  else:raise ValueError('Objeto sin función: '+o.name)
 room=dict(format='babn.room/1',id=scene['roomId'],name=scene.name,ambient=scene['ambient'],instances=instances)
+# El vector apunta hacia el astro en coordenadas de Blender.
+if any(k in scene for k in ('moonDirection','moonPower','moonColor','skyColor','groundColor','dust','rain','haze','beamDepth')):
+ x,y,z=scene.get('moonDirection',(0,1,1))
+ room['atmosphere']=dict(moonDirection=[x,z,-y],moonPower=scene.get('moonPower',0),
+   moonColor=scene.get('moonColor','#80baff'),skyColor=scene.get('skyColor','#c6e6ff'),
+   groundColor=scene.get('groundColor','#c19783'),rain=scene.get('rain',0),
+   dust=scene.get('dust',0),haze=scene.get('haze',0),beamDepth=scene.get('beamDepth',6))
 def encode(x):return json.dumps(x,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode()
 manifest=encode(dict(room=room,catalog=catalog,models=models))
 name=hashlib.sha256(manifest).hexdigest()+'.json'
