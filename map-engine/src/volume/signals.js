@@ -1,6 +1,10 @@
 import * as T from 'three/webgpu';
 import ankhUrl from '../../../features/map-scene/Ankh.svg?inline';
 
+const FALL_MS = 760;
+const FALL_METERS = 4.6;
+const SIGN_HEIGHT = 1.8;
+
 function paint(w,h,draw) {
   const canvas = document.createElement('canvas');
   canvas.width=w; canvas.height=h;
@@ -62,14 +66,13 @@ export function signals(scene,origin,level) {
     }
     const shaft=part(new T.PlaneGeometry(1.15,7),art.beam,1.3);
     shaft.position.y=3.5;
-    const height=1.8*1100/964;
+    const height=SIGN_HEIGHT*1100/964;
     const sign=part(new T.PlaneGeometry(height*512/1100,height),art.sign,3);
-    sign.position.y=.9;
     const glow=part(new T.PlaneGeometry(1.6,1.6),art.glow,2.2);
     glow.rotation.x=-Math.PI/2;
     const wave=part(new T.RingGeometry(.47,.49,72),null,2);
     wave.rotation.x=-Math.PI/2;
-    const entry={root,ping,place,wave,start:performance.now()};
+    const entry={root,ping,place,sign,glow,wave,start:performance.now()};
     live.add(entry);
     scene.add(root);
     return ()=>{
@@ -81,15 +84,26 @@ export function signals(scene,origin,level) {
   return {
     follow,
     update(camera,frame,unit,time) {
-      for (const {root,ping,place,wave,start} of live) {
+      for (const {root,ping,place,sign,glow,wave,start} of live) {
         const plan=camera.isOrthographicCamera;
         root.position.set((ping.x-origin[0])/unit,level+.005,(ping.y-origin[1])/unit);
         root.visible=!plan;
         root.rotation.y=Math.atan2(camera.position.x-root.position.x,camera.position.z-root.position.z);
-        const t=Math.max(0,time-start)/2800;
+        // Sólo cae el Ankh. El haz y el punto de llegada quedan anclados al piso.
+        const age=Math.max(0,time-start);
+        const fall=reduced.matches ? 1 : Math.min(1,age/FALL_MS);
+        sign.position.y=SIGN_HEIGHT/2 + FALL_METERS*(1-fall*fall);
+        const t=age/2800;
         const fade=reduced.matches ? 1 : Math.min(1,t*18,Math.max(0,(1-t)*5));
-        const phase=reduced.matches ? .5 : (t*2.5)%1;
         for(const m of root.children) m.material.opacity=fade;
+
+        // El contacto enciende el halo y dispara las ondas, sin cambiar la luz de la sala.
+        const sinceImpact=Math.max(0,age-FALL_MS);
+        const phase=reduced.matches ? .5 : (sinceImpact/1000)%1;
+        wave.visible=fall===1;
+        if (!reduced.matches) {
+          glow.material.opacity*=fall<1 ? .25+.35*fall : 1+.65*Math.exp(-sinceImpact/130);
+        }
         wave.scale.setScalar(.35+phase*1.35);
         wave.material.opacity*=1-phase;
         // El rótulo sigue al pie, incluso durante la transición de cámara.

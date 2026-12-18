@@ -48,7 +48,7 @@ Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrado
 
 La visibilidad de la grilla se ajusta con el mismo deslizador de Atlas. Las líneas se dibujan sobre la tarima y la alfombra, con el tamaño y los desplazamientos de la escena. Mostrar la grilla y ajustar las fichas son opciones independientes.
 
-En juego, un doble clic con **Mover** señala un punto. La cámara 3D localiza la superficie bajo el cursor y transmite las coordenadas del plano de Atlas. En Sala el Ankh mide 1,80 m y se apoya en el suelo bajo ese punto, con un haz del color del participante. El efecto es visual y no modifica la iluminación ni la visión. Cenital y los mapas 2D conservan el marcador clásico.
+En juego, un doble clic con **Mover** señala un punto. La cámara 3D localiza la superficie bajo el cursor y transmite las coordenadas del plano de Atlas. En Sala el Ankh mide 1,80 m y cae por un haz del color del participante. Al tocar el suelo se ilumina el halo y se expanden las ondas. Con movimiento reducido aparece directamente en el suelo. El efecto es visual y no modifica la iluminación ni la visión. Cenital y los mapas 2D conservan el marcador clásico.
 
 ### Retratos y luz
 
