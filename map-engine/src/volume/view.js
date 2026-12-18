@@ -1,5 +1,5 @@
 import { layout, validatePackage } from './layout.js';
-import { visibility } from './visibility.js';
+import { BACKGROUND, visibility } from './visibility.js';
 import { DEFAULT_BODY } from '../engine/heights';
 import { signals } from './signals.js';
 import { floorGrid } from './floorGrid.js';
@@ -51,7 +51,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   }
   canvas.dataset.backend = renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
   renderer.setPixelRatio(Math.min(1.5,window.devicePixelRatio || 1));
-  renderer.setClearColor(0x0b1014);
+  renderer.setClearColor(BACKGROUND);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;

@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu';
-import { eyes } from '../engine/heights';
+import { DEFAULT_BODY, eyes } from '../engine/heights.ts';
 
 const { clamp, lerp, smoothstep } = T.MathUtils;
 const vertical = Math.PI / 2;
@@ -146,7 +146,6 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
       const radius=span/lens;
       travel.aspect=aspect;
       travel.fov=2*Math.atan(lens)*180/Math.PI;
-      travel.near=Math.max(.025,radius-80);
       travel.far=radius+140;
       travel.rotation.set(-inclination,yaw,0,'YXZ');
       travel.getWorldDirection(forward);
@@ -154,6 +153,17 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
       travel.position.copy(focus);
       travel.position.y=lerp(0,head,smoothstep(t,.18,1));
       travel.position.addScaledVector(forward,-radius);
+      // Al salir de planta la lente es muy estrecha y la cámara puede
+      // estar a decenas de metros. Reservar profundidad desde el techo,
+      // con margen para el haz del indicador y las fichas elevadas.
+      let highest=Math.max(floor.highest,level+7*scale);
+      for (const token of Object.values(frame.state.tokens)) {
+        highest=Math.max(highest,((token.elevation??0)+(token.bodyHeight??DEFAULT_BODY))*scale+.1);
+      }
+      // La componente vertical de cualquier rayo por unidad de profundidad
+      // está acotada por la longitud del rayo en el borde superior.
+      const clear=(travel.position.y-highest)/Math.hypot(1,lens);
+      travel.near=Math.max(.025,radius-80,clear*.8);
     }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();

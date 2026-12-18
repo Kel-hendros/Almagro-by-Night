@@ -1,5 +1,33 @@
 import * as T from 'three/webgpu';
-import { positionWorld, texture, vec2 } from 'three/tsl';
+import { color, mix, output, positionWorld, smoothstep, texture, vec2, vec4 } from 'three/tsl';
+
+export const BACKGROUND=0x0b1014;
+
+// Filtro separable sobre la máscara, una vez por cambio de visión.
+// R y G conservan el recorte original. B y A gradúan sólo el lado visible.
+export function feather(pixels,temp,w,h) {
+  // Pesos 1, 2, 3, 4, 3, 2, 1 en cada eje. Normalizar por 16² al final.
+  for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
+    const k=4*(j*w+i);
+    for (let c=k;c<=k+1;c++) {
+      let total=4*pixels[c];
+      for (let r=1;r<=3;r++) {
+        total+=(4-r)*(pixels[c-4*Math.min(i,r)]+pixels[c+4*Math.min(w-1-i,r)]);
+      }
+      temp[c]=total;
+    }
+  }
+  for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
+    const k=4*(j*w+i);
+    for (let c=k;c<=k+1;c++) {
+      let total=4*temp[c];
+      for (let r=1;r<=3;r++) {
+        total+=(4-r)*(temp[c-4*w*Math.min(j,r)]+temp[c+4*w*Math.min(h-1-j,r)]);
+      }
+      pixels[c+2]=(total+128)>>8;
+    }
+  }
+}
 
 // Muestrear la misma función de Atlas que decide la visión de las fichas.
 // El canal verde conserva el espesor de los marcos sobre el límite de visión.
@@ -12,18 +40,33 @@ export function visibility(entries,bounds,[ox,oy],unit) {
   const density=Math.min(16,Math.sqrt(65536/(dx*dz)));
   const w=Math.min(2048,Math.ceil(dx*density)),h=Math.min(2048,Math.ceil(dz*density));
   const pixels=new Uint8Array(w*h*4);
+  const temp=new Uint16Array(pixels.length);
   const map=new T.DataTexture(pixels,w,h);
   map.minFilter=map.magFilter=T.LinearFilter;
   const uv=positionWorld.xz.sub(vec2(min.x,min.z)).div(vec2(dx,dz));
   const mask=texture(map,uv), ground=mask.r.greaterThan(.5),edge=mask.g.greaterThan(.5);
+  // Conservar el alfa que usa el bloom, sin mezclar píxeles de la escena.
+  const shade=coverage=>smoothstep(.50,.995,coverage).pow(2);
+  const fade=weight=>vec4(mix(color(BACKGROUND),output.rgb,weight),output.a);
+  const ink=shade(mask.b), floorColor=fade(ink),wallColor=fade(shade(mask.a));
+  const configured=new Set();
   for (const {d,meshes} of entries) {
     const solid=['wall','door','window'].includes(d.kind) || d.composite;
     if (!solid && !['floor','rug'].includes(d.kind)) continue;
-    for (const mesh of meshes) mesh.material.maskNode=solid ? edge : ground;
+    for (const {material} of meshes) {
+      if (configured.has(material)) continue;
+      configured.add(material);
+      // Los materiales GLB se convierten a nodos después de buscar el
+      // programa. Separar los dos cortes aunque compartan tipo y mapas.
+      const key=material.customProgramCacheKey()+(solid ? ':edge' : ':ground');
+      material.customProgramCacheKey=()=>key;
+      material.maskNode=solid ? edge : ground;
+      material.outputNode=solid ? wallColor : floorColor;
+    }
   }
   let unrestricted;
   return {
-    ink:mask.r,
+    ink:ground.select(ink,0),
     update(frame) {
       if (!frame.player && unrestricted) return;
       unrestricted=!frame.player;
@@ -41,6 +84,7 @@ export function visibility(entries,bounds,[ox,oy],unit) {
             if (j+r<h) pixels[k+4*r*w+1]=255;
           }
         }
+        feather(pixels,temp,w,h);
       }
       map.needsUpdate=true;
     },

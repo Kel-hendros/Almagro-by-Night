@@ -27,12 +27,14 @@ export function validatePackage(data,origin) {
 const contains=(b,p)=>p.x>=b.min.x && p.x<=b.max.x && p.z>=b.min.z && p.z<=b.max.z;
 export function layout(entries) {
   const bounds=new T.Box3(), sections=[];
-  let top=-Infinity;
+  let top=-Infinity, highest=0;
   for (const entry of entries) {
     const {kind,composite}=entry.d;
-    if (kind!=='floor' && kind!=='rug') continue;
+    if (kind==='exterior') continue;
     const box=new T.Box3().setFromObject(entry.root);
     if (box.isEmpty()) continue;
+    highest=Math.max(highest,box.max.y);
+    if (kind!=='floor' && kind!=='rug') continue;
     // Una pieza compuesta puede incluir sus muros hasta el techo.
     top=Math.max(top,composite ? entry.root.position.y : box.max.y);
     if (kind==='floor') {
@@ -41,7 +43,7 @@ export function layout(entries) {
     }
   }
   return {
-    bounds,sections,level:Number.isFinite(top) ? top+.003 : 0,
+    bounds,sections,highest,level:Number.isFinite(top) ? top+.003 : 0,
     contains:p=>sections.some(b=>contains(b,p)),
     partition:box=>sections.filter(b=>box.min.x<=b.max.x && box.max.x>=b.min.x &&
       box.min.z<=b.max.z && box.max.z>=b.min.z).length>1,
