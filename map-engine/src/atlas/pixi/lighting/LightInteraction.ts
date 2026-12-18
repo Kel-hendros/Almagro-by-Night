@@ -304,7 +304,7 @@ export class LightInteraction {
     if (target?.closest('.atlas-light-popover')) return;
     if (target === canvas) {
       const rect = canvas.getBoundingClientRect();
-      const point = viewport.toWorld(event.clientX - rect.left, event.clientY - rect.top);
+      const point = viewport.toWorld(event.clientX - rect.left, (event.clientY - rect.top) * viewport.screenHeight / rect.height);
       if (rings.handleAt(point.x, point.y) || markers.hitTest(point.x, point.y)) return;
       this.dismissedOnMap = true;
     }

@@ -29,3 +29,14 @@ python3 scripts/serve-local.py --project localdb --bind 192.168.1.77 --port 8000
 En ambas máquinas abrí la URL que imprime el servidor. La API de Supabase local también debe ser accesible desde la otra máquina. Usá cuentas de prueba. Sin `--bind` el servidor escucha solo en esta máquina. Para operaciones que necesitan Web Crypto, como importar un archivo, usá localhost o HTTPS.
 
 Los cambios en la escena se sincronizan por Supabase. Para cambiar el código del motor, ejecutá `npm run build` desde `map-engine` y recargá la página. Para comprobar las reglas, ejecutá `node scripts/alturas.mjs` en esa misma carpeta.
+
+## Primera vista 3D en Atlas
+
+El selector **2D / 3D** está en la cabecera del encuentro. La elección, el ángulo de la cámara y **Corte** son locales a cada pantalla. Se puede dirigir en 2D y jugar en 3D en la misma escena. La vista inicial sigue siendo 2D. La calibración de grilla vuelve al plano.
+
+- La inclinación se ajusta entre 15° y 54°. El zoom y el desplazamiento siguen disponibles. **Corte** baja las paredes laterales y las del frente y marca con una guía los límites transitables. No cambia los bloqueos ni guarda una nueva altura.
+- En **Iluminación → Dibujar muros**, el clic derecho en la base del tramo abre las opciones de bloqueo y altura. Un muro sin altura se representa con 2,6 m para que se vea. La regla de bloqueo sigue sin límite.
+- La ficha se puede agarrar por el peón o la base. Las mallas son visuales. Tanto la colisión como el alcance y la medida se calculan en las coordenadas originales del mapa, con los obstáculos ya configurados en Atlas.
+- El suelo, el mobiliario, la niebla, la memoria y la iluminación siguen dibujándose en el plano de Atlas. La capa 3D añade volúmenes de referencia para los muros, puertas, ventanas, personajes y focos. Consulta la luz y visibilidad de Atlas y recorta los tramos por muestras. No hay sombras volumétricas ni importación de modelos GLB en esta etapa.
+
+El módulo de Three.js se descarga al elegir 3D. Intenta usar WebGPU si el navegador lo ofrece y admite WebGL 2 para navegadores sin WebGPU, incluida la conexión HTTP por IP local. Para generar los tres archivos del motor, instalar las dependencias actualizadas y ejecutar `npm run build` en `map-engine`. La prueba `node tests/map-encounters/volume.mjs` se ejecuta desde la raíz con Playwright y Chrome, sin conexión a la base.

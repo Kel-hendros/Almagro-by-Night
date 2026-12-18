@@ -951,6 +951,7 @@
     setMessage("");
     el("map-scene-align").classList.remove("hidden");
     el("map-scene-reference-meters").value = "1";
+    current.flatCamera?.();
     alignment = current.view.startGridAlignment(showAlignment);
   }
 
@@ -1283,6 +1284,68 @@
     } });
   }
 
+  // La cámara es local a esta pantalla. Cambiarla conserva la partida, la herramienta y el turno.
+  function bindCamera(opening, container) {
+    const box = el("map-camera"), options = el("map-camera-options");
+    const flat = el("map-camera-flat"), volume = el("map-camera-volume");
+    const tilt = el("map-camera-tilt"), cut = el("map-camera-cut");
+    let layer, pending, stopped = false;
+    box.hidden = false;
+    function selected(on) {
+      options.hidden = !on;
+      flat.setAttribute("aria-pressed", String(!on));
+      volume.setAttribute("aria-pressed", String(on));
+    }
+    function update() {
+      tilt.nextElementSibling.textContent = tilt.value + "°";
+      layer?.show(tilt.valueAsNumber, cut.checked);
+    }
+    function reset() {
+      pending?.remove();
+      pending = null;
+      layer?.destroy();
+      layer = null;
+      volume.disabled = false;
+      selected(false);
+    }
+    function failure(error) {
+      console.error("Vista 3D", error);
+      reset();
+      setMessage("No se pudo iniciar la vista 3D en este navegador. Seguís en 2D.", true);
+    }
+    flat.onclick = reset;
+    tilt.oninput = cut.onchange = update;
+    volume.onclick = async () => {
+      if (layer || pending || alignment) return;
+      const canvas = document.createElement("canvas");
+      canvas.className = "mesa-volume";
+      canvas.setAttribute("aria-hidden", "true");
+      pending = canvas;
+      volume.disabled = true;
+      try {
+        const module = await import(new URL("map-engine/dist/abn-volume.js", document.baseURI).href);
+        if (pending !== canvas) return;
+        const mounted = await module.mount(canvas, opening.view, failure);
+        if (pending !== canvas || stopped) { mounted.destroy(); return; }
+        pending = null;
+        layer = mounted;
+        container.append(canvas);
+        volume.disabled = false;
+        selected(true);
+        update();
+      } catch (error) {
+        if (!stopped && (pending === canvas || layer)) failure(error);
+      }
+    };
+    opening.flatCamera = reset;
+    opening.closeCamera = () => {
+      stopped = true;
+      reset();
+      flat.onclick = volume.onclick = tilt.oninput = cut.onchange = null;
+      box.hidden = true;
+    };
+  }
+
   async function closeCurrent() {
     closeAlignment();
     closeContextMenu();
@@ -1293,6 +1356,7 @@
     const open = current;
     current = null;
     if (!open) return;
+    open.closeCamera?.();
     open.closeLibrary?.();
     open.doorPrompts?.forEach((prompt) => prompt.remove());
     open.stopWatching?.();
@@ -1414,6 +1478,7 @@
       return;
     }
     current = opening;
+    bindCamera(opening, canvas);
     opening.encounterId = sceneRow.encounter_id;
     if (opening.scene.role === "narrator") {
       opening.playerPreview = ns.bindPlayerPreview(opening, () => setPlayerPreview(false), setMessage);

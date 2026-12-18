@@ -79,7 +79,7 @@ class LocalHandler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         if ROOT / "map-engine" in path.parents and path.name not in {
-            "abn-map-engine.js", "abn-map-engine.css", "abn-decor.js"
+            "abn-map-engine.js", "abn-map-engine.css", "abn-decor.js", "abn-volume.js"
         }:
             self.send_error(404)
             return

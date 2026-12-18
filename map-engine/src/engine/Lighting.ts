@@ -152,6 +152,10 @@ export class Lighting {
   private ambient: { level: number; zones: SceneState['lightZones']; light: AmbientLight } | null = null;
   private zones: { from: SceneState['lightZones']; cellSize: number; list: readonly EngineZone[] } | null = null;
   private dirty = true;
+  // La vista espacial usa el mismo corte que la niebla, incluso durante el arrastre.
+  // No usar onSight para esto: dispara descubrimientos al confirmar la posición.
+  projection: { player: boolean; visible: (point: { x: number; y: number }) => boolean;
+    lights: readonly EngineLight[]; level: (point: { x: number; y: number }) => string } | null = null;
   private shrouds: readonly ShroudLight[] = [];
 
   // Las fuentes del encuentro usan el motor de Atlas sin entrar en el historial
@@ -289,6 +293,8 @@ export class Lighting {
     const dynamic = state.lighting.enabled;
     const hasDarkness = this.shrouds.some(light => !light.exempt);
     if ((!dynamic && !hasDarkness) || !bounds || this.engine.failed) {
+      this.projection = { player: this.deps.playerView(), visible: () => !dynamic && !hasDarkness,
+        lights: [], level: () => 'bright' };
       this.engine.setEnabled(false);
       // Ocultar un token es una decisión del narrador, incluso en escenas sin iluminación.
       const hidden = new Set<string>();
@@ -379,6 +385,7 @@ export class Lighting {
     this.hide(hidden);
     if (playerView && !this.held.size) this.deps.onSight?.(visible, this.pinSight(state, sight, ambient, reaches));
 
+    this.projection = { player: playerView, visible, lights, level: point => lightLevelAt(point, ambient, reaches) };
     this.engine.update({
       bounds,
       albedo: this.deps.albedo(),

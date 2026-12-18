@@ -1,4 +1,5 @@
-import { CanvasSource, Circle, Container, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
+import { DEFAULT_BODY } from './heights';
+import { CanvasSource, Container, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
 import { AnimatedPortrait, ARM, ARM_SHEET } from './animatedPortrait';
 import { flightShadow, TokenFlight } from './tokenFlight';
 import { blockingWalls, containsPoint, decorBox, decorHitArea, holdDecor, isDecor } from './decor';
@@ -185,6 +186,19 @@ function heldArt(texture: Texture): ArtHold {
 
 /** Dibuja los tokens de la escena y deja arrastrarlos. */
 export class TokenLayer {
+  projectionSlope = 0;
+
+  /** Permite agarrar el cuerpo del peón. El movimiento sigue anclado en los pies. */
+  private hits(view: TokenView, x: number, y: number, radius: number): boolean {
+    if (Math.hypot(x, y) <= radius) return true;
+    if (!this.projectionSlope) return false;
+    const grid = this.deps.store.getState().grid;
+    const unit = grid.size / grid.metersPerCell;
+    const h = (view.drawn.bodyHeight ?? DEFAULT_BODY) * unit;
+    const feet = Math.max(0, view.drawn.elevation ?? 0) * unit;
+    const up = ((view.flight?.lift ?? 0) - y) / this.projectionSlope - feet;
+    return up >= 0 && up <= h && Math.abs(x) <= Math.min(radius*.48, h*.16);
+  }
   /** Con el nombre que le da Atlas: las áreas medidas se ponen justo debajo (`placeUnderTokens`). */
   readonly container = new Container({ label: 'tokenContainer', sortableChildren: true });
   private readonly views = new Map<string, TokenView>();
@@ -280,7 +294,7 @@ export class TokenLayer {
     for (const view of views) {
       if (!view.root.visible || isDecor(view.drawn)) continue;
       const { radius } = tokenBounds({ x: view.root.x, y: view.root.y, size: view.drawn.size }, cell);
-      if (Math.hypot(x - view.root.x, y - view.root.y) <= radius) return view.drawn.id;
+      if (this.hits(view, x - view.root.x, y - view.root.y, radius)) return view.drawn.id;
     }
     return null;
   }
@@ -421,7 +435,8 @@ export class TokenLayer {
       this.hiddenIcon.update(group, !!token.hidden);
       if (token.showNameplate && token.name.trim()) view.root.addChild(nameplate(token.name.trim(), group.tokenSize));
       // El grupo de Atlas no atiende al puntero: el token se agarra de todo su círculo, anillo incluido.
-      view.root.hitArea = new Circle(0, 0, getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2);
+      const radius = getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2;
+      view.root.hitArea = { contains: (x, y) => this.hits(view, x, y, radius) };
       this.dress(view, view.drawn);
       this.deps.onShownChange?.();
     });

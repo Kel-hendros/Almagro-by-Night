@@ -128,7 +128,7 @@ export class LightZonePanelHost {
     const handle = areaHandlePoint(zone.polygon);
     const map = canvas.getBoundingClientRect();
     const at = viewport.toScreen(handle.x, handle.y);
-    const anchor = { x: map.left + at.x, y: map.top + at.y };
+    const anchor = { x: map.left + at.x, y: map.top + at.y * map.height / viewport.screenHeight };
     const input = {
       anchor,
       markerClearance: AREA_HANDLE_RADIUS + GAP,

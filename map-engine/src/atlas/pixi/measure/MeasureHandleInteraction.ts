@@ -291,7 +291,7 @@ export class MeasureHandleInteraction {
     const canvas = this.canvas;
     if (target === canvas) {
       const rect = canvas.getBoundingClientRect();
-      if (this.handleAt(viewport.toWorld(event.clientX - rect.left, event.clientY - rect.top))) return;
+      if (this.handleAt(viewport.toWorld(event.clientX - rect.left, (event.clientY - rect.top) * viewport.screenHeight / rect.height))) return;
     }
     this.closedBy = event;
     store.getState().closeMeasurePopover();

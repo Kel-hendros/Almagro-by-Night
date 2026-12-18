@@ -39,6 +39,13 @@ DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 # Se comprueba cada cambio: si cambia el original, revisar antes de regenerar.
 PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
 MAP_EDITS = {
+    # El plano de Atlas puede estar inclinado por la cámara ortográfica.
+    'pixi/lighting/LightInteraction.ts': [
+        (r'event.clientY - rect.top', '(event.clientY - rect.top) * viewport.screenHeight / rect.height'),
+    ],
+    'pixi/measure/MeasureHandleInteraction.ts': [
+        (r'event.clientY - rect.top', '(event.clientY - rect.top) * viewport.screenHeight / rect.height'),
+    ],
     # El catálogo de POI y sellos se mantiene en el motor. Registrar también los
     # lugares retirados para que las escenas guardadas conserven sus siluetas.
     'types/pinIconPaths.ts': [

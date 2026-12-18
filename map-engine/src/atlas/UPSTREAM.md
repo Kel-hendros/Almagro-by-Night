@@ -32,6 +32,7 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `measure/auraArea.ts`
 - `online/movement/movementWalls.ts`
 - `packages/components/toolbar/tool-options-bar.scss`
+- `pixi/lighting/LightInteraction.ts`
 - `pixi/lighting/engine/SceneMaps.ts`
 - `pixi/lighting/engine/TileCache.ts`
 - `pixi/lighting/engine/types.ts`
@@ -42,6 +43,7 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `pixi/lighting/wallJoints.ts`
 - `pixi/measure/AuraPlaces.ts`
 - `pixi/measure/LiveMeasuring.ts`
+- `pixi/measure/MeasureHandleInteraction.ts`
 - `pixi/measurePartsVisibility.ts`
 - `pixi/pinBadgeMarks.ts`
 - `pixi/pinFace.ts`

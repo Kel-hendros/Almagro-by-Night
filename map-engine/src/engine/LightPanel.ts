@@ -401,7 +401,7 @@ export class LightPanelHost {
     const side = this.side;
     const map = canvas.getBoundingClientRect();
     const at = viewport.toScreen(light.x, light.y);
-    const anchor = { x: map.left + at.x, y: map.top + at.y };
+    const anchor = { x: map.left + at.x, y: map.top + at.y * map.height / viewport.screenHeight };
     const handlesOf = (cone: VisionCone | undefined): { x: number; y: number }[] =>
       ringHandlePoints({ center: anchor, radius: { bright: bright * zoom, dim: dim * zoom }, ...(cone && { cone }) }, 1);
     const input = {
