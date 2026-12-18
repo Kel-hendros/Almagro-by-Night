@@ -55,7 +55,8 @@ function rainfall(pane,layer,amount,random) {
   root.add(rain);
   const seeds=Array.from({length:n},()=>[random(),random(),random()]);
   const local=new T.Vector3();
-  return (t,camera)=>{
+  return (t,camera,weight)=>{
+    rain.material.opacity=.24*weight;
     rain.visible=pane.visible && local.copy(camera.position).applyMatrix4(pane.inverse).z>center.z;
     if (!rain.visible || !camera.layers.isEnabled(layer)) return;
     seeds.forEach(([x,y,s],i)=>{
@@ -139,10 +140,10 @@ export function atmosphere(scene,entries,layer,floor,options) {
   }
   const drift=dust(scene,floor,settings.dust,random);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  return {beams,settings,update(time,camera,visible) {
+  return {beams,settings,update(time,camera,visible,weight=1) {
     const t=reduced.matches?0:time*.00025;
     for (const pane of panes) pane.visible=visible(pane.world);
-    for (const shower of showers) shower(t,camera);
+    for (const shower of showers) shower(t,camera,weight);
     drift(t,camera,visible);
   }};
 }

@@ -1,6 +1,6 @@
 import { viewMask } from './cutaway.js';
 import { layout, validatePackage } from './layout.js';
-import { BACKGROUND, visibility } from './visibility.js';
+import { BACKGROUND, exteriorFade, visibility } from './visibility.js';
 import { DEFAULT_BODY } from '../engine/heights';
 import { signals } from './signals.js';
 import { floorRanges } from './floorRanges.js';
@@ -109,6 +109,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     for (const light of e.root.getObjectsByProperty('isPointLight',true)) light.shadow.camera.layers.enableAll();
     if (e.d.kind === 'door') e.doorId = source.bindings?.[e.id];
   }
+  const fadeExterior=exteriorFade(entries);
   const sight=visibility(entries,bounds,source.origin,unit);
   const drawRanges=floorRanges(scene,sections,level,source.origin,unit,sight.ink);
   const grids=sections.map(box=>floorGrid(scene,box,level,source.origin,unit,sight.ink));
@@ -152,9 +153,9 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     if (free!==(last?.free ?? false)) onFirst(free);
     camera.layers.set(0);
     if (inside) camera.layers.enable(roof);
-    if (inside || (!camera.isOrthographicCamera && (bounds.isEmpty() || floor.contains(camera.position)))) {
-      camera.layers.enable(exterior);
-    }
+    const weight=path.exterior;
+    fadeExterior(weight);
+    if (weight>0) camera.layers.enable(exterior);
     camera.updateMatrixWorld();
     const mode = plan ? 'plan' : inside ? 'first' : 'room';
     if (canvas.dataset.camera!==mode) canvas.dataset.camera=mode;
@@ -214,7 +215,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     animateWicks(entries,time/1000);
     scene.visible = !player || !!eye;
     if (changed) renderer.shadowMap.needsUpdate = true;
-    air.update(time,camera,p=>!player || frame.visible(ox+p.x*unit,oy+p.z*unit));
+    air.update(time,camera,p=>!player || frame.visible(ox+p.x*unit,oy+p.z*unit),weight);
     currentCamera = camera;
     for (const grid of grids) grid(state.grid,frame.gridOpacity);
     marks.update(camera,frame,unit,time,scale,plan);

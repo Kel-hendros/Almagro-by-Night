@@ -1,3 +1,4 @@
+import { Vector2 } from '../../map-engine/node_modules/three/build/three.webgpu.js';
 import assert from 'node:assert/strict';
 import { feather, visibility } from '../../map-engine/src/volume/visibility.js';
 import { viewMask } from '../../map-engine/src/volume/cutaway.js';
@@ -47,6 +48,9 @@ assert(camera.update(frame,eye,1,1/60).isOrthographicCamera);
 for (let step=1;step<=1051;step++) {
   camera.zoom(-1);
   const c=camera.update(frame,eye,1,1/60);
+  assert(camera.exterior>=0 && camera.exterior<=1);
+  if(step<360) assert.equal(camera.exterior,0);
+  if(step>700) assert.equal(camera.exterior,1);
   const {near,far}=c;
   assert(near>0 && far>near);
   if (c.position.y>10) {
@@ -59,6 +63,7 @@ for (let step=1;step<=1051;step++) {
   }
 }
 assert(camera.first);
+assert.equal(camera.exterior,1);
 assert.equal(camera.update(frame,eye,1,1/60).near,.025);
 console.log('OK máscara, materiales y precisión de profundidad en el zoom');
 
@@ -158,3 +163,28 @@ mask.update({isOrthographicCamera:true},path);
 assert(!cut(wallEntry,1,2,0));
 assert(!cut(shelf,.04,.25,.48));
 console.log('OK máscara, cilindro de cámara, muebles altos, giro, clics, planta y primera persona');
+
+// El narrador puede llegar fuera de la mesa caminando. Si vuelve al plano,
+// la ciudad se atenúa sin dejar el foco en el vacío.
+const edgeFloor={highest:4,sections:[{}],contains:p=>p.z>=-2,clamp:p=>{p.z=Math.max(-2,p.z)}};
+const free=cameraPath({centerFloor(){}},[1500,1000],100,edgeFloor,0);
+const table={...frame,center:{x:1500,y:1000},player:false};
+free.update(table,null,1,1/60);
+free.zoom(-1050,new Vector2());
+free.update(table,null,1,1/60);
+free.keys.add('KeyW');
+for(let i=0;i<25;i++) free.update(table,null,1,.1);
+assert(free.sight.end.z < -5);
+assert.equal(free.exterior,1);
+free.zoom(90);
+free.update(table,null,1,1/60);
+assert.equal(free.sight.end.z,-2);
+let opacity=free.exterior;
+for (let j=0;j<80;j++) {
+  free.zoom(10);
+  free.update(table,null,1,1/60);
+  assert(free.exterior<=opacity && opacity-free.exterior<.1);
+  opacity=free.exterior;
+}
+assert.equal(opacity,0);
+console.log('OK transición de la calle a cenital y recuperación del plano desde el exterior');

@@ -1,7 +1,25 @@
 import * as T from 'three/webgpu';
-import { color, mix, output, positionWorld, smoothstep, texture, vec2, vec4 } from 'three/tsl';
+import { color, mix, output, positionWorld, smoothstep, texture, uniform, vec2, vec4 } from 'three/tsl';
 
 export const BACKGROUND=0x0b1014;
+
+// Fundir hacia el color de la mesa conserva la profundidad de las
+// fachadas opacas y evita ordenar como transparentes los paños del fondo.
+export function exteriorFade(entries) {
+  const weight=uniform(0), materials=new Set();
+  for (const {d,meshes} of entries) {
+    if (d.kind!=='exterior') continue;
+    for (const {material} of meshes) {
+      if (materials.has(material)) continue;
+      materials.add(material);
+      const base=material.outputNode ?? output;
+      material.outputNode=vec4(mix(color(BACKGROUND),base.rgb,weight),base.a);
+      const key=material.customProgramCacheKey()+':exterior';
+      material.customProgramCacheKey=()=>key;
+    }
+  }
+  return value=>{weight.value=value;};
+}
 
 // Filtro separable sobre la máscara, una vez por cambio de visión.
 // R y G conservan el recorte original. B y A gradúan sólo el lado visible.

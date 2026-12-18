@@ -56,7 +56,8 @@ export function film(renderer,{beams,settings}) {
         const feather=smoothstep(.75,1,max(abs(mid.x),abs(mid.y))).oneMinus();
         amount.addAssign(max(leave.sub(enter),0).mul(smoothstep(.2,reach,mid.z).oneMinus()).mul(feather));
       });
-      return amount.mul(length(ray)).mul(pixel.a);
+      // La profundidad de borrado corresponde al vacío fuera del tablero.
+      return depth.lessThan(1).select(amount.mul(length(ray)).mul(pixel.a),0);
     })();
     const color=new T.Color(settings.moonColor).multiplyScalar(.012*settings.haze*settings.moonPower/5.3);
     linear=linear.add(vec3(color.r,color.g,color.b).mul(haze));

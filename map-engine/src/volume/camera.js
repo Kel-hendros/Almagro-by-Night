@@ -18,7 +18,7 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
   const sight = new T.Line3();
   let camera, player, lastActor, native = true, span, scale = 1;
   let u = 0, goal = 0, yaw = 0, tilt = 0, look = 0, lift = 0;
-  let destination, cursor, previous = .65, pivot;
+  let recovery, destination, cursor, previous = .65, pivot;
 
   function under(screen) {
     ray.setFromCamera(screen,camera);
@@ -45,7 +45,7 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
   }
 
   function begin(screen,orbit) {
-    cursor = destination = null;
+    recovery = cursor = destination = null;
     const anchor = under(screen);
     const aspect = camera.isPerspectiveCamera ? camera.aspect : plan.right/plan.top;
     const slope = Math.max(.28,-camera.getWorldDirection(forward).y);
@@ -84,7 +84,7 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
 
   function reset() {
     u = goal = yaw = tilt = lift = look = 0;
-    pivot = destination = cursor = null;
+    recovery = pivot = destination = cursor = null;
     keys.clear();
     native = true;
   }
@@ -101,6 +101,20 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
     const amount = reduced.matches ? 1 : 1-Math.exp(-dt*14);
     u = lerp(u,goal,amount);
     if (Math.abs(goal-u)<.001) u=goal;
+    // Al salir de la cámara libre sobre el decorado, recuperar la superficie
+    // jugable más cercana antes de que desaparezca el fondo. No limita WASD.
+    if (old===1 && u<1 && !player && floor.sections?.length && !floor.contains(focus)) {
+      const to=focus.clone();
+      floor.clamp(to);
+      recovery={from:focus.clone(),to};
+    }
+    if (recovery) {
+      if (u>old) recovery=null;
+      else {
+        focus.lerpVectors(recovery.from,recovery.to,smoothstep(1-u,0,.24));
+        if (u<=.76) recovery=null;
+      }
+    }
     if (native) focus.set((center.x-ox)/unit,0,(center.y-oy)/unit);
     if (eye) {
       const x=(eye.x-ox)/unit, z=(eye.y-oy)/unit;
@@ -192,6 +206,14 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
   return {
     update,begin,zoom,reset,keys,sight,
     back() { goal=previous; keys.clear(); },
+    // La escenografía acompaña la transición de perspectiva. El encuadre
+    // puede cruzar el límite de un piso sin salir del espacio de la escena.
+    get exterior() {
+      if (u===1) return 1;
+      if (!camera?.isPerspectiveCamera) return 0;
+      const down=-Math.sin(camera.rotation.x);
+      return smoothstep(u,.36,.62)*(1-smoothstep(down,.76,.98));
+    },
     get first() { return u===1; },
     get aligned() { return native; },
   };
