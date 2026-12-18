@@ -2428,3 +2428,42 @@ button.turn-person:hover {
     padding: 3px 7px;
     white-space: nowrap;
 }
+
+/* Encuadres del editor de fichas. El arco mantiene la misma escala hasta 2,18 m. */
+.token-portraits__pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.token-portraits__item {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+}
+.token-portraits canvas {
+    width: 100%;
+    max-width: 196px;
+    justify-self: center;
+    border-radius: 8px;
+    background: radial-gradient(ellipse at 50% 40%, #293533, #101719 82%);
+    box-shadow: inset 0 0 0 1px var(--color-border-subtle);
+}
+.token-portraits canvas.is-draggable { cursor: grab; touch-action: none; }
+.token-portraits canvas.is-draggable:active { cursor: grabbing; }
+.token-portraits__controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.token-portraits__controls input[type=range] {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+    accent-color: var(--color-accent);
+}
+.token-portraits__controls output {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.token-portraits__controls .btn { width: 26px; height: 26px; }

@@ -1,3 +1,4 @@
+import { readFrames, type PortraitFrames } from './portraitFrames';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
@@ -47,6 +48,7 @@ export interface NewToken {
   hidden?: boolean;
   showNameplate?: boolean;
   elevation?: number;
+  portraitFrames?: PortraitFrames;
   bodyHeight?: number;
   eyeHeight?: number;
   rotation?: number;
@@ -243,6 +245,7 @@ interface TokenRow {
   show_nameplate: boolean;
   /** Altura sobre el piso, en metros; null es en el piso. */
   elevation: number | null;
+  portrait_frames?: PortraitFrames | null;
   body_height?: number | null;
   eye_height?: number | null;
   /** Giro, en grados; null es sin girar. */
@@ -282,6 +285,11 @@ const gridFromRow = (row: SceneRow): SceneGrid => ({
   offsetY: row.grid_offset_y,
 });
 
+const tokenFrames = (row: TokenRow) => {
+  const portraitFrames = readFrames(row.portrait_frames);
+  return portraitFrames ? { portraitFrames } : {};
+};
+
 const readTokenRow = (row: TokenRow, assetUrl: ReturnType<typeof sceneAssetUrl>): MapToken => ({
   id: row.id,
   name: row.name,
@@ -297,6 +305,7 @@ const readTokenRow = (row: TokenRow, assetUrl: ReturnType<typeof sceneAssetUrl>)
   ...(row.hidden && { hidden: true }),
   ...(row.show_nameplate && { showNameplate: true }),
   ...(typeof row.elevation === 'number' && row.elevation !== 0 && { elevation: row.elevation }),
+  ...tokenFrames(row),
   ...(row.body_height != null && { bodyHeight: row.body_height }),
   ...(row.eye_height != null && { eyeHeight: row.eye_height }),
   ...(typeof row.rotation === 'number' && { rotation: row.rotation }),
@@ -321,6 +330,7 @@ const tokenRowOf = (sceneId: string, token: NewToken): Omit<TokenRow, 'id'> => (
   hidden: !!token.hidden,
   show_nameplate: !!token.showNameplate,
   elevation: token.elevation ?? null,
+  ...(token.portraitFrames && { portrait_frames: token.portraitFrames }),
   ...(token.bodyHeight !== undefined && { body_height: token.bodyHeight }),
   ...(token.eyeHeight !== undefined && { eye_height: token.eyeHeight }),
   rotation: token.rotation ?? null,
@@ -340,6 +350,7 @@ function tokenRowChanges(changes: TokenChanges): Partial<TokenRow> {
   if ('hidden' in changes) row.hidden = !!changes.hidden;
   if ('showNameplate' in changes) row.show_nameplate = !!changes.showNameplate;
   if ('elevation' in changes) row.elevation = changes.elevation ?? null;
+  if ('portraitFrames' in changes) row.portrait_frames = changes.portraitFrames ?? null;
   if ('bodyHeight' in changes) row.body_height = changes.bodyHeight ?? null;
   if ('eyeHeight' in changes) row.eye_height = changes.eyeHeight ?? null;
   if ('rotation' in changes) row.rotation = changes.rotation ?? null;

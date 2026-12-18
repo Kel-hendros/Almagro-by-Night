@@ -1451,7 +1451,7 @@
         const copies = ns.numberCopies(tokens, opening.view.store.getState().tokens);
         return (await opening.scene.addTokens(copies)).map((token) => token.id);
       },
-      onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
+      onTokenDialog: (dialog) => ns.tokenDialog.show(dialog, opening.scene?.scene.volume, opening.spatial?.preview),
       onForgetExplored: forgetAll,
       onLightingSettings: (settings) => ns.lightingSettings.show(settings),
       // Los enlaces de la nota se buscan en la crónica de la escena.

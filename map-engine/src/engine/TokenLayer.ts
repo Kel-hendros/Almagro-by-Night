@@ -1,3 +1,4 @@
+import { circleBox } from './portraitFrames';
 import { CanvasSource, Circle, Container, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
 import { AnimatedPortrait, ARM, ARM_SHEET } from './animatedPortrait';
 import { flightShadow, TokenFlight } from './tokenFlight';
@@ -132,6 +133,7 @@ interface TokenView {
   /** El cartel de su altura, si no está en el piso. */
   chip?: HeightChip;
   animation?: AnimatedPortrait;
+  cropped?: Texture;
 }
 
 /** El nombre de un token debajo de él, como lo dibuja Atlas (`TokenUIRenderer`): un cartel redondeado contra su borde de abajo. */
@@ -383,7 +385,9 @@ export class TokenLayer {
         this.views.set(token.id, created);
         continue;
       }
+      const oldFrame = view.drawn.portraitFrames?.circle, nextFrame = token.portraitFrames?.circle;
       const sameLook = view.drawn.resource === token.resource && view.drawn.name === token.name && view.drawn.size === token.size
+        && oldFrame?.x === nextFrame?.x && oldFrame?.y === nextFrame?.y && oldFrame?.zoom === nextFrame?.zoom
         && view.drawn.color === token.color && view.drawn.imageUrl === token.imageUrl && view.drawnGridSize === gridSize
         && !view.drawn.hidden === !token.hidden && !view.drawn.showNameplate === !token.showNameplate;
       if (!sameLook) this.draw(view, token, gridSize);
@@ -436,16 +440,29 @@ export class TokenLayer {
     const art = this.artOf(token);
     const animation = token.imageUrl === ARM && this.portraits.get(ARM) === art
       ? new AnimatedPortrait(art, token.id) : null;
-    const texture = animation?.texture ?? art;
+    let cropped: Texture | undefined;
+    const frame = token.portraitFrames?.circle;
+    if (!animation && frame && token.imageUrl && this.portraits.get(token.imageUrl) === art) {
+      const { x, y, width: side } = circleBox(art.width, art.height, frame);
+      const size = Math.min(768, Math.ceil(side));
+      const target = textureCanvas(size, size);
+      if (target) {
+        target.context.drawImage(art.source.resource, x-side/2, y-side/2, side, side, 0, 0, size, size);
+        cropped = new Texture({ source: new CanvasSource({ resource: target.canvas, autoGenerateMipmaps: true }) });
+      }
+    }
+    const texture = animation?.texture ?? cropped ?? art;
     void this.factory.createTokenSprite(entity, texture, heldArt(texture)).then((group) => {
       if (this.destroyed || drawing !== view.drawing || view.root.destroyed) {
         this.factory.destroyTokenSprite(group);
         animation?.texture.destroy(false);
+        cropped?.destroy(true);
         return;
       }
       this.clearView(view);
       view.group = group;
       if (animation) view.animation = animation;
+      if (cropped) view.cropped = cropped;
       view.root.addChild(group);
       // Un token oculto lo ve solo el narrador: a medias y con el ojo tachado, como en Atlas.
       group.alpha = token.hidden ? HIDDEN_TOKEN_ALPHA : 1;
@@ -500,6 +517,8 @@ export class TokenLayer {
     view.group = null;
     view.animation?.texture.destroy(false);
     delete view.animation;
+    view.cropped?.destroy(true);
+    delete view.cropped;
   }
 
   /** El retrato del token si ya cargó; si no, sus iniciales, y el retrato se pide. */

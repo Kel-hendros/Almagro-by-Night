@@ -29,6 +29,44 @@ function release(scene) {
   scene.removeFromParent();
 }
 
+// El editor dibuja a demanda y no interrumpe el render ni la cámara de la partida.
+// El mismo arco, material y base con luz neutra, sin el grano ni el haz del mapa.
+async function portraitPreview(source,id,image,width,height) {
+  const canvas=document.createElement('canvas');
+  const renderer=new T.WebGPURenderer({canvas,forceWebGL:true,alpha:true,antialias:true});
+  const scene=new T.Scene();
+  const dispose=()=>{
+    release(scene);
+    renderer.dispose();
+    canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+  };
+  try {
+    await renderer.init();
+    renderer.setClearColor(0,0);
+    renderer.setSize(width,height,false);
+    const camera=new T.OrthographicCamera(0,1,1,0,.01,100);
+    const token=portrait({id,imageUrl:image.src},source,image);
+    const key=new T.DirectionalLight(0xffecd4,2.2);
+    key.position.set(2,4,3);
+    scene.add(token,key,new T.HemisphereLight(0xffffff,0x998877,1.65));
+    return {
+      draw(ctx,state,pixels,baseline) {
+        const w=width/(4*pixels), top=baseline/pixels, bottom=(baseline-height/2)/pixels;
+        Object.assign(camera,{left:-w,right:w,top,bottom});
+        camera.position.set(0,0,12);
+        camera.rotation.x=-.052;
+        camera.position.y=12*Math.tan(.052);
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld();
+        token.present(camera,state.diameter,state.height,false,state.color,false,1,state.frames);
+        renderer.render(scene,camera);
+        ctx.drawImage(canvas,0,0,width/2,height/2);
+      },
+      dispose,
+    };
+  } catch (e) { dispose(); throw e; }
+}
+
 export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, ownCharacter=()=>false) {
   const result = await fetch(url);
   if (!result.ok) throw Error('No se encontró el paquete 3D');
@@ -186,7 +224,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
         Object.assign(root.userData,{height,diameter});
       }
       const self = token===eye && (inside || camera.position.distanceTo(root.position)<height+.35*scale);
-      root.present(camera,diameter,height,self,token.color,selected?.includes(token.id),scale);
+      root.present(camera,diameter,height,self,token.color,selected?.includes(token.id),scale,token.portraitFrames);
     }
     animateWicks(entries,time/1000);
     scene.visible = !player || !!eye;
@@ -208,6 +246,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     raf = requestAnimationFrame(tick);
   }
   return {
+    preview: (id,image,w,h)=>portraitPreview(source,id,image,w,h),
     reset: controls.reset,
     followPing: marks.follow,
     pingPosition(clientX,clientY) {

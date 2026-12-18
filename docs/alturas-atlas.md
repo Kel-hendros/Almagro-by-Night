@@ -62,6 +62,14 @@ La visibilidad de la grilla se ajusta con el mismo deslizador de Atlas. Las lín
 
 En juego, un doble clic con **Mover** señala un punto. La cámara 3D localiza la superficie bajo el cursor y transmite las coordenadas del plano de Atlas. En perspectiva el Ankh mide 1,80 m y cae por un haz del color del participante. Al tocar el suelo se ilumina el halo y se expanden las ondas. Con movimiento reducido aparece directamente en el suelo. El efecto es visual y no modifica la iluminación ni la visión. La cenital alineada y los mapas 2D conservan el marcador clásico.
 
+### Editar token → Retratos
+
+Cada ficha conserva dos encuadres independientes sobre su imagen. **Circular** corresponde al disco de Atlas y al medallón cenital. **Pedestal 3D** es el arco vertical. Arrastrá la foto o usá las flechas con el foco en el retrato. Mayús acelera el ajuste. Cada deslizador controla el zoom de su propia imagen. La flecha de restablecer recupera el encuadre original de esa vista. Guardar aplica los cambios de la ficha y Cancelar descarta el borrador.
+
+En un mapa 3D, el editor usa el pedestal de la partida con iluminación neutra. En uno plano muestra una referencia en lienzo que evita cargar Three. La marca dorada indica la altura de los ojos desde los pies, limitada por la estatura. Cambiar el encuadre no cambia la elevación, la visión, el tamaño de la base ni los obstáculos que puede cruzar la ficha. La estatura sí cambia el alto del pedestal y del cuerpo de juego.
+
+Aplicar `sql/map_token_portraits.sql` antes de guardar encuadres. La columna opcional `map_tokens.portrait_frames` guarda `circle` y `arch` con centro normalizado `x`, `y` y `zoom`. En el círculo 100 % corresponde al lado menor de la imagen, en el arco corresponde al alto. Sin personalización se conserva la presentación anterior de cada mapa, incluidos los recortes heredados del paquete. Las fichas sin imagen usan iniciales y las invocaciones animadas conservan su arte.
+
 ### Retratos y luz
 
 Al subir la cámara el arco se inclina, el borde inferior se redondea y el encuadre pasa de la figura al rostro. La base conserva el diámetro y la silueta que proyecta sombras mantiene la altura del personaje. La cámara cenital se encuadra sobre la tarima. Atlas recibe el arrastre y dibuja el nombre, la altura y los controles. El tamaño visual del medallón no altera la distancia de movimiento.

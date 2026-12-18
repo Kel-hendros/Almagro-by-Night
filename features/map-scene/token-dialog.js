@@ -160,9 +160,9 @@
   }
 
   /** De qué está hecho el diálogo: mientras no cambie, se pone al día sin armarlo de nuevo. */
-  const shapeOf = (dialog) => [dialog.tokenId, ...dialog.columns.map((column) => column.map((section) => `${section.id}(${section.rows.map((row) => `${row.id}:${row.type}`).join(",")})`).join("+"))].join("/");
+  const shapeOf = (dialog) => [dialog.tokenId, dialog.portrait?.url, ...dialog.columns.map((column) => column.map((section) => `${section.id}(${section.rows.map((row) => `${row.id}:${row.type}`).join(",")})`).join("+"))].join("/");
 
-  function build(dialog, host) {
+  function build(dialog, host, source, preview) {
     const drawnRows = [];
     const modal = element("div", "atlas-modal atlas-edit-token-modal");
     modal.setAttribute("role", "dialog");
@@ -185,6 +185,9 @@
       body.append(node);
     }
 
+    const portraits = dialog.portrait && ns.tokenPortraits(dialog.tokenId, dialog.portrait.url, source, preview);
+    if (portraits) body.lastElementChild.prepend(portraits.node);
+
     const footer = element("div", "atlas-modal-footer");
     const cancel = element("button", "btn btn--outline btn--sm", dialog.cancelLabel);
     cancel.type = "button";
@@ -196,7 +199,7 @@
 
     modal.append(header, body, footer);
     host.replaceChildren(modal);
-    return { rows: drawnRows, modal, shape: shapeOf(dialog) };
+    return { rows: drawnRows, modal, portraits, shape: shapeOf(dialog) };
   }
 
   /**
@@ -219,10 +222,11 @@
   }
 
   /** Muestra el diálogo, o lo saca con `null`. */
-  function show(dialog) {
+  function show(dialog, source, preview) {
     const host = root();
     if (!host) return;
     if (!dialog) {
+      drawn?.portraits?.destroy();
       drawn = null;
       host.classList.add("hidden");
       host.replaceChildren();
@@ -232,8 +236,10 @@
     const same = !opening && drawn.shape === shapeOf(dialog);
     const mark = same || opening ? null : focusMark(drawn.modal);
     const top = opening ? null : drawn.modal.style.getPropertyValue(ANCHORED_TOP);
-    const built = same ? drawn : build(dialog, host);
-    drawn = { dialog, rows: built.rows, modal: built.modal, shape: built.shape };
+    if (!same) drawn?.portraits?.destroy();
+    const built = same ? drawn : build(dialog, host, source, preview);
+    drawn = { dialog, rows: built.rows, modal: built.modal, shape: built.shape, portraits: built.portraits };
+    drawn.portraits?.update(dialog.portrait);
     rows(dialog).forEach((row, index) => drawn.rows[index].update(row));
     host.classList.remove("hidden");
     controls().drawIcons();
@@ -276,6 +282,7 @@
 
   /** Engancha el diálogo de la pantalla que se acaba de cargar. */
   function init() {
+    drawn?.portraits?.destroy();
     drawn = null;
     const host = root();
     if (!host) return;

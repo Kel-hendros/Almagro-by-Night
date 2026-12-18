@@ -1,4 +1,5 @@
 // Adaptación de arch.js del laboratorio. El mismo material TSL funciona en WebGPU y WebGL 2.
+import { portraitLayout } from '../engine/portraitFrames.ts';
 import * as T from 'three/webgpu';
 import { abs, dot, fwidth, length, max, min, mix, normalView, positionViewDirection,
   smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
@@ -20,12 +21,12 @@ function panel(art, ornament, u) {
   const aa = max(fwidth(dist).mul(.55),.001);
 
   // Las dos ventanas de la foto interpolan el centro y el tamaño, sin estirar la cara.
-  const span = upright.w.div(ratio.mul(coverage));
-  const full = upright.xy.add(vec2(p.x,half.sub(p.y)).mul(span));
+  const span = u.arch.z.div(ratio);
+  const full = u.arch.xy.add(vec2(p.x,half.sub(p.y)).mul(span));
   const src = mix(full, closeup.xy.add(vec2(p.x,p.y.negate()).mul(closeup.z)), round);
   const pixel = texture(art,vec2(src.x.div(dim.x),src.y.div(dim.y).oneMinus()));
   const fade = mix(.16,.015,smoothstep(.93,1,coverage));
-  const mask = smoothstep(fade.oneMinus(),1,src.y.sub(upright.y).div(upright.w)).oneMinus()
+  const mask = src.y.greaterThanEqual(upright.y).select(1,0).mul(smoothstep(fade.oneMinus(),1,src.y.sub(upright.y).div(upright.w)).oneMinus())
     .mul(smoothstep(.445,.5,abs(src.x.sub(upright.x)).div(upright.z)).oneMinus());
   const photo = mix(vec3(.005,.006,.008),pixel.rgb.mul(gain),pixel.a.mul(mask));
   const ink = mix(vec3(.006,.006,.009),photo,smoothstep(0,.15,dist).mul(.41).add(.59));
@@ -49,13 +50,10 @@ function panel(art, ornament, u) {
   return mat;
 }
 
-export function portrait(token, source) {
+export function portrait(token, source, previewImage) {
   const root = new T.Group();
   root.userData.image = token.imageUrl;
-  const file = token.imageUrl?.split(/[?#]/)[0].split('/').pop();
-  const crop = source.portraits?.[token.id];
-  const face = source.closeups?.[file];
-  const style = source.portraitStyles?.[file];
+  let loaded=false,last;
   const art = paint(768,1152,g=>{
     g.scale(3,4.5);
     g.fillStyle='#152323'; g.fillRect(0,0,256,256);
@@ -65,28 +63,29 @@ export function portrait(token, source) {
   art.colorSpace=T.SRGBColorSpace;
   art.anisotropy=4;
   const u = {
-    ratio:uniform(1), round:uniform(0), coverage:uniform(1), gain:uniform(style?.gain ?? 1),
+    ratio:uniform(1), round:uniform(0), coverage:uniform(1), gain:uniform(1),
+    arch:uniform(new T.Vector3(128,0,256)),
     dim:uniform(new T.Vector2(256,256)), upright:uniform(new T.Vector4(128,0,256,256)),
     closeup:uniform(new T.Vector3(128,128,256)),
   };
   if (token.imageUrl) {
-    const image=new Image();
-    image.crossOrigin='anonymous';
-    image.onload=()=>{
+    const image=previewImage ?? new Image();
+    const upload=()=>{
       const w=image.naturalWidth, h=image.naturalHeight;
-      const [left,top,width,height]=crop ?? [0,0,w,h];
-      const side=Math.min(width,height)*.72;
-      const [x,y,size]=face ?? [left+(width-side)/2,top+height*.05,side];
       u.dim.value.set(w,h);
-      u.upright.value.set(left+width/2,top,width,height);
-      u.closeup.value.set(x+size/2,y+size/2,size);
+      loaded=true;
       const ctx=art.image.getContext('2d');
       ctx.resetTransform();
       ctx.clearRect(0,0,art.image.width,art.image.height);
       ctx.drawImage(image,0,0,art.image.width,art.image.height);
       art.needsUpdate=true;
     };
-    image.src=token.imageUrl;
+    if (previewImage) upload();
+    else {
+      image.crossOrigin='anonymous';
+      image.onload=upload;
+      image.src=token.imageUrl;
+    }
   }
   const ornament=paint(256,128,g=>{
     g.translate(128,10)
@@ -99,6 +98,7 @@ export function portrait(token, source) {
     g.fillStyle='white';g.fill(new Path2D('M0 68 L8 81 L0 95 L-8 81 Z'))
   })
   const plane=new T.Mesh(new T.PlaneGeometry(),panel(art,ornament,u))
+  if (previewImage) plane.material.blending=T.NormalBlending;
   plane.renderOrder=5
   // La base se mantiene fija al variar el ángulo.
   const foot=new T.Group()
@@ -133,7 +133,17 @@ export function portrait(token, source) {
   shade.castShadow=true;
   root.add(plane,foot,veil,shade);
   const dir=new T.Vector3(), center=new T.Vector3();
-  root.present = (camera,diameter,height,firstPerson,color,selected,scale) => {
+  root.present = (camera,diameter,height,firstPerson,color,selected,scale,frames) => {
+    if (loaded && (frames!==last?.frames || height!==last?.height || diameter!==last?.diameter || scale!==last?.scale)) {
+      const {circle,arch,crop,coverage,gain}=portraitLayout(token.id,token.imageUrl,source,
+        u.dim.value.x,u.dim.value.y,frames,height/scale,diameter/scale);
+      u.upright.value.set(crop.left+crop.width/2,crop.top,crop.width,crop.height);
+      u.arch.value.set(arch.x,arch.y-arch.height/2,arch.height);
+      u.closeup.value.set(circle.x,circle.y,circle.width);
+      u.coverage.value=coverage;
+      u.gain.value=gain;
+      last={frames,height,diameter,scale};
+    }
     brass.emissiveIntensity = selected ? 1.55 : .17;
     plane.visible=foot.visible=!firstPerson;
     band.color.setHex(color ?? 0x75152b);
@@ -163,7 +173,6 @@ export function portrait(token, source) {
     const projected=rise*Math.cos(elevation)+span*Math.sin(elevation);
     u.ratio.value=Math.max(1,(projected+correction)/width);
     u.round.value=cap;
-    u.coverage.value=style ? style.coverage*(1.85*scale-thickness)/1.85/upright : 1;
     // En planta la ficha se lee también sobre el respaldo del asiento.
     plane.material.depthTest=!camera.isOrthographicCamera;
   };

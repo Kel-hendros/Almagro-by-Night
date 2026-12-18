@@ -25,6 +25,7 @@ export interface MapPin extends NotePin {
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
+  portraitFrames?: import('./portraitFrames').PortraitFrames;
   id: string;
   name: string;
   x: number;
@@ -78,7 +79,7 @@ export interface SheetSpeed {
 export type TokenCopy = Omit<MapToken, 'id'>;
 
 /** Lo que se le puede cambiar a un token desde su menú o su diálogo; un campo dado como `undefined` se quita. */
-export type TokenChanges = { [Field in 'resource' | 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'bodyHeight' | 'eyeHeight' | 'rotation' | 'speed' | 'speedKind']?: MapToken[Field] | undefined };
+export type TokenChanges = { [Field in 'resource' | 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'bodyHeight' | 'eyeHeight' | 'portraitFrames' | 'rotation' | 'speed' | 'speedKind']?: MapToken[Field] | undefined };
 
 /** Cómo ve el token: lo que tiene dicho, o que ve si representa una ficha. */
 export function visionOf(token: MapToken): TokenVision {
