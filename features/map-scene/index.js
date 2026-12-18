@@ -877,6 +877,20 @@
 
   function showGrid() {
     const { grid } = current.view.store.getState();
+    const spatial = !!current.hasVolume;
+    for (const node of el("map-scene-scene-menu").querySelectorAll("[data-grid-flat]")) {
+      node.classList.toggle("hidden", spatial);
+    }
+    el("map-scene-grid-size-label").textContent = spatial ? "Tamaño de casilla (%)" : "Casilla (px)";
+    const field = el("map-scene-grid-size");
+    field.step = spatial ? "5" : "any";
+    const hint = el("map-scene-grid-scale-hint");
+    hint.classList.toggle("hidden", !spatial);
+    if (spatial) {
+      const span = (grid.size / 100).toLocaleString("es-AR");
+      hint.textContent = `1 m de juego = ${span} m en Blender`;
+      field.setAttribute("aria-describedby", hint.id);
+    } else field.removeAttribute("aria-describedby");
     el("map-scene-grid-meters").value = String(grid.metersPerCell ?? 1).replace(".", ",");
     el("map-scene-grid-size").value = String(grid.size);
     el("map-scene-grid-offset-x").value = String(grid.offsetX);
@@ -892,21 +906,22 @@
   async function changeGrid() {
     const open = current;
     if (open?.scene?.role !== "narrator") return;
-    const metersPerCell = readMeters(el("map-scene-grid-meters"));
+    const metersPerCell = open.hasVolume ? 1 : readMeters(el("map-scene-grid-meters"));
     if (metersPerCell === null) {
       showGrid();
       setMessage("Ingresá una distancia mayor que cero en metros.", true);
       return;
     }
     const size = Number(el("map-scene-grid-size").value);
-    const offsetX = Number(el("map-scene-grid-offset-x").value);
-    const offsetY = Number(el("map-scene-grid-offset-y").value);
+    const stored = open.view.store.getState().grid;
+    const offsetX = open.hasVolume ? stored.offsetX : Number(el("map-scene-grid-offset-x").value);
+    const offsetY = open.hasVolume ? stored.offsetY : Number(el("map-scene-grid-offset-y").value);
     if (!(size >= 10 && size <= 500) || !Number.isFinite(offsetX) || !Number.isFinite(offsetY)) {
       showGrid();
       return;
     }
     try {
-      const grid = { ...open.view.store.getState().grid, size, metersPerCell, offsetX, offsetY };
+      const grid = { ...stored, size, metersPerCell, offsetX, offsetY };
       await open.scene.updateScene({ grid });
       if (open === current) setMessage("Grilla guardada.");
     } catch (error) {
@@ -1292,6 +1307,7 @@
     const source = opening.scene.scene.volume;
     if (source?.format !== "babn.room/1" || !/^[a-z0-9_-]+\/[a-f0-9]{64}\.json$/.test(source.manifest)) return;
 
+    opening.hasVolume = true;
     // El escenario 3D empieza con colocación libre. Mover → Ajustar rige las dos cámaras.
     opening.view.setSelectSnap(false);
     const room = el("map-camera-room"), plan = el("map-camera-plan");

@@ -1,3 +1,4 @@
+import { DEFAULT_BODY, eyes } from '../engine/heights';
 import { signals } from './signals.js';
 import { floorGrid } from './floorGrid.js';
 import { pick, roomControls } from './controls.js';
@@ -30,6 +31,9 @@ export async function mount(canvas, view, fail, source, url) {
   const { room } = data;
   if (room?.format !== 'babn.room/1' || !room.instances?.length) throw Error('Sala 3D vacía');
   const [ox,oy] = source.origin;
+  // El plano de Atlas guarda 100 unidades por metro del archivo. La grilla
+  // cambia lo que mide ese plano en el juego, nunca las coordenadas del paquete.
+  const unit = 100;
   const renderer = new T.WebGPURenderer({ canvas, antialias:true, forceWebGL:!navigator.gpu });
   const scene = new T.Scene();
   const library = biblioteca(renderer,data,url);
@@ -64,7 +68,7 @@ export async function mount(canvas, view, fail, source, url) {
   const surface = floor.clone();
   for (const e of entries) if (e.d.kind==='rug') surface.expandByObject(e.root);
   const level = surface.isEmpty() ? 0 : surface.max.y+.003;
-  const gridLines = floorGrid(scene,floor,level,source.origin);
+  const gridLines = floorGrid(scene,floor,level,source.origin,unit);
   const marks = signals(scene,source.origin,level);
   let currentCamera;
   const air = atmosphere(scene,entries,exterior);
@@ -76,11 +80,11 @@ export async function mount(canvas, view, fail, source, url) {
   const people = new Map(), emitters = new Map();
   const roofBounds = new T.Box3();
   for (const e of entries) if (e.d.kind==='ceiling') roofBounds.expandByObject(e.root);
-  const controls = roomControls(canvas,view,roomCam,entries,people,source.origin,roofBounds.min.y-.1);
+  const controls = roomControls(canvas,view,roomCam,entries,people,source.origin,unit,roofBounds.min.y-.1);
   const { angles } = controls;
   let frame, top, connected = false, dead = false, raf, last, lastTime = 0;
 
-  function lights(unit) {
+  function lights(scale) {
     const active = new Map((frame.snapshot?.lights ?? []).filter(l=>!l.darkness).map(l=>[l.key,l]));
     // Las fuentes de Atlas viven en la escena y nunca son hijas de un mueble.
     for (const [key,light] of emitters) if (!active.has(key)) {
@@ -101,10 +105,11 @@ export async function mount(canvas, view, fail, source, url) {
         emitters.set(key,light);
       }
       light.visible = frame.visible(lamp.x,lamp.y);
-      light.position.set((lamp.x-ox)/unit,lamp.elevation ?? 1,(lamp.y-oy)/unit);
+      light.position.set((lamp.x-ox)/unit,(lamp.elevation ?? 1)*scale,(lamp.y-oy)/unit);
       if (placed) light.color.set(placed.color);
       else light.color.setRGB(...lamp.color);
-      light.intensity = lamp.intensity*5;
+      // Compensar la atenuación cuadrática a igual distancia de juego.
+      light.intensity = lamp.intensity*5*scale*scale;
       light.distance = lamp.dim/unit;
     }
     sky.intensity = room.ambient*(frame.state.lighting.enabled ? frame.state.lighting.ambient/.65 : 1);
@@ -113,11 +118,11 @@ export async function mount(canvas, view, fail, source, url) {
   function render(time) {
     if (!frame || dead) return;
     const { state, player, width, height, center, zoom, snapshot, fog } = frame;
-    const unit = state.grid.size/state.grid.metersPerCell;
+    const scale = state.grid.size/(unit*state.grid.metersPerCell);
     const changed = last?.snapshot !== snapshot || last?.player !== player ||
-      last?.fog !== fog || last?.unit !== unit;
+      last?.fog !== fog || last?.scale !== scale;
     if (last?.width !== width || last.height !== height) renderer.setSize(width,height,false);
-    if (changed) lights(unit);
+    if (changed) lights(scale);
     const eye = player && Object.values(state.tokens).find(t=>frame.owns(t) && frame.tokenAt(t.id));
     {
       const w = width/(unit*zoom), h = height/(unit*zoom);
@@ -130,7 +135,7 @@ export async function mount(canvas, view, fail, source, url) {
       roomCam.aspect = width/height;
       roomCam.zoom = angles.zoom;
       if (eye) {
-        roomCam.position.set((eye.x-ox)/unit,(eye.elevation??0)+(eye.eyeHeight??1.6),(eye.y-oy)/unit);
+        roomCam.position.set((eye.x-ox)/unit,eyes(eye)*scale,(eye.y-oy)/unit);
         roomCam.lookAt(0,1.22,-1);
         roomCam.fov = 69;
       } else {
@@ -193,7 +198,7 @@ export async function mount(canvas, view, fail, source, url) {
       root.visible = visible;
       if (!visible) continue;
       const x = (pos.x-ox)/unit, z = (pos.y+pos.lift-oy)/unit;
-      const y = .035+(token.elevation??0), height = token.bodyHeight ?? 1.75;
+      const y = .035+(token.elevation??0)*scale, height = (token.bodyHeight ?? DEFAULT_BODY)*scale;
       const diameter = 2*pos.radius/unit;
       if (root.position.x!==x || root.position.z!==z || root.position.y!==y ||
           root.userData.height!==height || root.userData.diameter!==diameter) {
@@ -201,8 +206,8 @@ export async function mount(canvas, view, fail, source, url) {
         root.position.set(x,y,z);
         Object.assign(root.userData,{height,diameter});
       }
-      const self = token===eye && camera.position.distanceTo(root.position)<height+.35;
-      root.present(camera,diameter,height,self,token.color,selected?.includes(token.id));
+      const self = token===eye && camera.position.distanceTo(root.position)<height+.35*scale;
+      root.present(camera,diameter,height,self,token.color,selected?.includes(token.id),scale);
     }
     animateWicks(entries,time/1000);
     scene.visible = !player || !!eye;
@@ -210,9 +215,9 @@ export async function mount(canvas, view, fail, source, url) {
     air(time,camera);
     currentCamera = camera;
     gridLines(state.grid,frame.gridOpacity);
-    marks.update(camera,frame,unit,time);
+    marks.update(camera,frame,unit,time,scale);
     finish.render(scene,camera,time);
-    last = {width,height,top,player,snapshot,fog,unit};
+    last = {width,height,top,player,snapshot,fog,scale};
     lastTime = time;
     if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
   }
@@ -234,7 +239,6 @@ export async function mount(canvas, view, fail, source, url) {
       // Si se señaló una ficha o un mueble, apoyar la señal justo debajo.
       const hit=pick(ray,entries,people)?.point;
       if (!hit || hit.x<floor.min.x || hit.x>floor.max.x || hit.z<floor.min.z || hit.z>floor.max.z) return null;
-      const grid=frame.state.grid, unit=grid.size/grid.metersPerCell;
       return {x:ox+hit.x*unit,y:oy+hit.z*unit};
     },
     show(overhead) {
@@ -245,8 +249,6 @@ export async function mount(canvas, view, fail, source, url) {
       canvas.dataset.camera = 'room';
       if (connected) return;
       connected = true;
-      const {size,metersPerCell}=view.store.getState().grid;
-      const unit=size/metersPerCell;
       const bounds=floor.isEmpty()?undefined:{
         x:ox+floor.min.x*unit, y:oy+floor.min.z*unit,
         width:(floor.max.x-floor.min.x)*unit, height:(floor.max.z-floor.min.z)*unit,

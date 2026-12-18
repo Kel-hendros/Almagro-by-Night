@@ -22,7 +22,7 @@ function gridInk(type,uv) {
   return line(float(.5).sub(border));
 }
 
-export function floorGrid(scene,bounds,level,origin) {
+export function floorGrid(scene,bounds,level,origin,unit) {
   if (bounds.isEmpty()) return ()=>{};
   const size = bounds.getSize(new T.Vector3());
   const alpha = uniform(0), cell = uniform(1), offset = uniform(new T.Vector2());
@@ -39,7 +39,7 @@ export function floorGrid(scene,bounds,level,origin) {
     plane.visible = opacity>0;
     if (!plane.visible) return;
     alpha.value = opacity;
-    cell.value = grid.metersPerCell;
+    cell.value = grid.size/unit;
     offset.value.set((origin[0]-grid.offsetX)/grid.size,(origin[1]-grid.offsetY)/grid.size);
     if (previous===grid.type) return;
     previous = grid.type;

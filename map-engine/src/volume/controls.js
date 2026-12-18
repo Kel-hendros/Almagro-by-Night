@@ -18,7 +18,7 @@ export function pick(ray, entries, people) {
   return hit && {point:hit.point,target:targets.get(hit.object)};
 }
 
-export function roomControls(canvas, view, camera, entries, people, origin, ceiling) {
+export function roomControls(canvas, view, camera, entries, people, origin, unit, ceiling) {
   const angles = {yaw:0,pitch:0,zoom:1,lift:0};
   const ray = new T.Raycaster(), point = new T.Vector3();
   const events = new AbortController();
@@ -63,8 +63,6 @@ export function roomControls(canvas, view, camera, entries, people, origin, ceil
         const base = hit.root.position;
         drag.offset = new T.Vector2().copy(point.copy(base).project(camera)).sub(start);
         drag.plane = new T.Plane(new T.Vector3(0,1,0),-base.y);
-        const grid = view.store.getState().grid;
-        drag.unit = grid.size/grid.metersPerCell;
       }
     }
   });
@@ -87,7 +85,7 @@ export function roomControls(canvas, view, camera, entries, people, origin, ceil
       canvas.style.cursor = 'grabbing';
       ray.setFromCamera(at(e).add(d.offset),camera);
       if (ray.ray.intersectPlane(d.plane,point) && point.distanceTo(camera.position)<camera.far) {
-        d.grab.move({x:origin[0]+point.x*d.unit,y:origin[1]+point.z*d.unit},e.altKey);
+        d.grab.move({x:origin[0]+point.x*unit,y:origin[1]+point.z*unit},e.altKey);
       }
     }
   });

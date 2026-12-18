@@ -46,22 +46,22 @@ try {
     const { MapView } = window.ABNMapEngine;
     const container = document.querySelector('#map');
     const view = window.view = await MapView.create({
-      container, gridSize:50, playerView:()=>!window.gm, controlsToken:t=>t.id==='pj', canEdit:()=>!!window.gm,
+      container, gridSize:100, playerView:()=>!window.gm, controlsToken:t=>t.id==='pj', canEdit:()=>!!window.gm,
       onDoorRequest:(id,pj)=>{window.ask={id,pj};},
       onTokenDrag:(id,x,y)=>window.path?.push({x,y}),
       onTokenDrop:(id,x,y)=>{ window.drop={x,y}; view.store.getState().moveToken(id,x,y); },
     });
     const state = window.state = view.store.getState;
     const grid = state().grid;
-    const wall = window.wall = { id:'wall',x1:750,y1:0,x2:750,y2:1000,type:'solid',wallHeight:1.2 };
+    const wall = window.wall = { id:'wall',x1:1500,y1:0,x2:1500,y2:2000,type:'solid',wallHeight:1.2 };
     state().replaceScene({grid, tokens:[
-      { id:'pj', characterSheetId:'pj', name:'PJ', size:1, color:0x226688, x:625,y:525, vision:{enabled:true} },
-      { id:'other', name:'Otro', size:1, color:0x663311, x:875,y:525 },
+      { id:'pj', characterSheetId:'pj', name:'PJ', size:1, color:0x226688, x:1250,y:1050, vision:{enabled:true} },
+      { id:'other', name:'Otro', size:1, color:0x663311, x:1750,y:1050 },
     ],walls:[wall],lighting:{enabled:true,ambient:1,exploredMemory:false}});
     view.setTool('move');
     view.followToken('pj',(x,y,r)=>{ if (r) window.pos={x,y}; });
     const { mount } = await import('/volume.js');
-    const source = {origin:[750,500],bindings:{a:'door'}};
+    const source = {origin:[1500,1000],bindings:{a:'door'}};
     await mount(document.createElement('canvas'),view,null,source,'http://localhost/empty.json')
       .then(()=>{throw Error('Aceptó una sala vacía');},err=>{if (!err.message.includes('vacía')) throw err;});
     window.attach = async () => {
@@ -94,7 +94,7 @@ try {
   await checkPan();
   const position = () => page.evaluate(()=>window.pos);
   const start = await position();
-  const measure = () => page.evaluate(()=>view.travelLeg([{x:625,y:525}],{x:625,y:675},1,undefined,'pj').meters);
+  const measure = () => page.evaluate(()=>view.travelLeg([{x:1250,y:1050}],{x:1250,y:1350},1,undefined,'pj').meters);
   const meters = await measure();
   assert.equal(meters,3);
   await page.evaluate(()=>window.attach());
@@ -104,9 +104,27 @@ try {
   await page.waitForTimeout(650);
   // El mismo punto de Atlas sigue al suelo al girar, y al pasar al plano.
   await page.evaluate(()=>{
-    window.unmark=layer.followPing({x:750,y:500,hue:44},(x,y,spatial)=>{window.mark={x,y,spatial};});
+    window.unmarkOffset=layer.followPing({x:1600,y:1000,hue:33},x=>{window.offsetX=x;});
+    window.unmark=layer.followPing({x:1500,y:1000,hue:44},(x,y,spatial)=>{window.mark={x,y,spatial};});
   });
-  await page.waitForFunction(()=>window.mark?.spatial && Math.abs(window.mark.x-480)<1);
+  await page.waitForFunction(()=>window.mark?.spatial && window.offsetX>480 && Math.abs(window.mark.x-480)<1);
+  // A igual punto del GLB, duplicar la casilla duplica el pedestal y reduce
+  // la distancia medida a la mitad. No debe desplazar el punto ni el token.
+  const calibration = async size => {
+    await page.evaluate(size=>state().setGrid({...state().grid,size}),size);
+    await page.waitForFunction(size=>view.tokens.visibleToken('pj')?.radius===size/2,size);
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    return page.evaluate(()=>{
+      const {x,y}=state().tokens.pj;
+      const meters=view.travelLeg([{x,y}],{x:x+700,y},undefined,undefined,'pj').meters;
+      return {x,y,meters,mark:window.offsetX};
+    });
+  };
+  const normal=await calibration(100);
+  assert.equal(normal.meters,7);
+  assert.deepEqual(await calibration(200),{...normal,meters:3.5});
+  assert.deepEqual(await calibration(100),normal);
+  await page.evaluate(()=>window.unmarkOffset());
   // En Sala se puede tomar el retrato por la cara. Navegar sobre él no lo mueve.
   await stroke('right',175,230,90,45);
   await page.waitForFunction(()=>Math.abs(window.mark.x-480)>10);
@@ -119,25 +137,25 @@ try {
   await page.evaluate(()=>{view.setSelectSnap(false);window.path=[];});
   await stroke('left',175,230,22,0);
   const {path,drop} = await page.evaluate(()=>({path:window.path,drop:window.drop}));
-  assert(path.length>0 && path.every(p=>p.x>=625 && p.x<650 && Math.abs(p.y-525)<.01),
+  assert(path.length>0 && path.every(p=>p.x>=1250 && p.x<1300 && Math.abs(p.y-1050)<.01),
     'El mapa de fondo también interpretó el arrastre');
-  assert(drop.x>625 && drop.x<650,'Un movimiento corto volvió al centro de la casilla');
+  assert(drop.x>1250 && drop.x<1300,'Un movimiento corto volvió al centro de la casilla');
   assert.deepEqual(drop,path.at(-1));
   assert.deepEqual(await page.evaluate(()=>[state().tokens.pj.x,state().tokens.pj.y]),[drop.x,drop.y]);
-  const distance = await page.evaluate(()=>view.travelLeg([{x:625,y:525}],window.drop,1,undefined,'pj').meters);
-  assert(Math.abs(distance-(drop.x-625)/50)<.001);
-  await page.evaluate(()=>{view.setSelectSnap(true);state().moveToken('pj',625,525);window.drop=null;});
+  const distance = await page.evaluate(()=>view.travelLeg([{x:1250,y:1050}],window.drop,1,undefined,'pj').meters);
+  assert(Math.abs(distance-(drop.x-1250)/100)<.001);
+  await page.evaluate(()=>{view.setSelectSnap(true);state().moveToken('pj',1250,1050);window.drop=null;});
   await page.waitForTimeout(550);
   await stroke('left',175,230,120,0);
-  assert.deepEqual(await page.evaluate(()=>window.drop),{x:675,y:525});
-  await page.evaluate(()=>{view.clearSelection();state().moveToken('pj',625,525);window.drop=null;});
+  assert.deepEqual(await page.evaluate(()=>window.drop),{x:1350,y:1050});
+  await page.evaluate(()=>{view.clearSelection();state().moveToken('pj',1250,1050);window.drop=null;});
   await page.waitForTimeout(550);
   await page.evaluate(()=>{window.gm=false;view.refreshPermissions()});
   await page.waitForTimeout(250);
   await page.evaluate(()=>{
-    state().putWall({id:'door',x1:675,y1:465,x2:675,y2:525,type:'door'});
+    state().putWall({id:'door',x1:1350,y1:930,x2:1350,y2:1050,type:'door'});
     // Nueve sombras con dos texturas cada una excederían los 16 samplers de WebGL 2.
-    for(let n=0;n<9;n++) state().putLight({id:'lamp'+n,x:600+n*5,y:480,bright:1,dim:4,
+    for(let n=0;n<9;n++) state().putLight({id:'lamp'+n,x:1200+n*10,y:960,bright:1,dim:4,
       color:'#ffaa55',intensity:1,elevation:1.4,animation:'none'});
   });
   await page.waitForFunction(()=>view.tools.nearby.has('door'));
@@ -180,12 +198,12 @@ try {
   };
   // Mover la ficha en cenital. Una pared por debajo de los ojos todavía frena el paso.
   const blocked = await drag(144,0);
-  assert(blocked.x < 750 && blocked.y===525);
+  assert(blocked.x < 1500 && blocked.y===1050);
   await page.evaluate(()=>state().putWall({...wall,type:'door',open:true}));
   await page.waitForTimeout(250);
   const open = await drag(91,86);
-  assert(open.x>750);
-  assert.equal(open.y,675);
+  assert(open.x>1500);
+  assert.equal(open.y,1350);
   await page.evaluate(()=>layer.destroy());
   assert.equal(await discVisible(),true);
   assert.equal(await page.locator('canvas').count(),1);

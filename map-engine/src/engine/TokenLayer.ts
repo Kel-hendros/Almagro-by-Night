@@ -207,11 +207,6 @@ export class TokenLayer {
     this.deps.requestRender();
   }
 
-  private portraitScale(): number {
-    const cell = this.deps.store.getState().grid.metersPerCell;
-    return this.medallions ? Math.min(1.52, .76 / cell) : 1;
-  }
-
   private syncPortrait(view: TokenView): void {
     const group = view.group;
     if (!group) return;
@@ -220,7 +215,7 @@ export class TokenLayer {
         part.renderable = !this.medallions;
       }
     }
-    const radius = getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2 * this.portraitScale();
+    const radius = getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2;
     view.root.hitArea = new Circle(0, 0, radius);
     const plate = view.root.getChildByLabel('nameplate');
     if (plate) plate.y = this.medallions ? radius + NAMEPLATE_HEIGHT * plate.scale.y : group.tokenSize / 2;
@@ -300,7 +295,7 @@ export class TokenLayer {
     if (!view?.root.visible || !view.group || isDecor(view.drawn)) return null;
     const { x, y } = view.root;
     const radius = getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2;
-    return { x, y, radius: radius * this.portraitScale(), lift: view.flight?.lift ?? 0 };
+    return { x, y, radius: radius, lift: view.flight?.lift ?? 0 };
   }
 
   /** El dibujo de cada token, por id: lo que la selección de Atlas mira y enmarca. */
@@ -315,7 +310,7 @@ export class TokenLayer {
     for (const view of views) {
       if (!view.root.visible || isDecor(view.drawn)) continue;
       const { radius } = tokenBounds({ x: view.root.x, y: view.root.y, size: view.drawn.size }, cell);
-      if (Math.hypot(x - view.root.x, y - view.root.y) <= radius * this.portraitScale()) return view.drawn.id;
+      if (Math.hypot(x - view.root.x, y - view.root.y) <= radius) return view.drawn.id;
     }
     return null;
   }
@@ -492,7 +487,7 @@ export class TokenLayer {
   private placeChip(view: TokenView): void {
     if (!view.chip || !view.group) return;
     const zoom = this.deps.viewport.scale.x || 1;
-    view.chip.place(getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2 * this.portraitScale(), 1 / zoom, 0);
+    view.chip.place(getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2, 1 / zoom, 0);
   }
 
   private clearView(view: TokenView): void {

@@ -83,11 +83,12 @@ export function signals(scene,origin,level) {
   }
   return {
     follow,
-    update(camera,frame,unit,time) {
+    update(camera,frame,unit,time,scale) {
       for (const {root,ping,place,sign,glow,wave,start} of live) {
         const plan=camera.isOrthographicCamera;
         root.position.set((ping.x-origin[0])/unit,level+.005,(ping.y-origin[1])/unit);
         root.visible=!plan;
+        root.scale.setScalar(scale);
         root.rotation.y=Math.atan2(camera.position.x-root.position.x,camera.position.z-root.position.z);
         // Sólo cae el Ankh. El haz y el punto de llegada quedan anclados al piso.
         const age=Math.max(0,time-start);

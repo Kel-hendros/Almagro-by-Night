@@ -133,7 +133,7 @@ export function portrait(token, source) {
   shade.castShadow=true;
   root.add(plane,foot,veil,shade);
   const dir=new T.Vector3(), center=new T.Vector3();
-  root.present = (camera,diameter,height,firstPerson,color,selected) => {
+  root.present = (camera,diameter,height,firstPerson,color,selected,scale) => {
     brass.emissiveIntensity = selected ? 1.55 : .17;
     plane.visible=foot.visible=!firstPerson;
     band.color.setHex(color ?? 0x75152b);
@@ -143,7 +143,7 @@ export function portrait(token, source) {
     const elevation=Math.asin(T.MathUtils.clamp(-camera.getWorldDirection(dir).y,0,1));
     const t=T.MathUtils.smoothstep(elevation,Math.PI/7,Math.PI*.43);
     const cap=T.MathUtils.smoothstep(elevation,Math.PI*.32,Math.PI*.445);
-    const thickness=Math.min(.095,diameter*.105);
+    const thickness=Math.min(.095*scale,diameter*.105);
     const width=diameter*(1-.058*t);
     const upright=Math.max(.01,height-thickness);
     const span=width*t, rise=upright*(1-cap), lift=upright*cap;
@@ -163,7 +163,7 @@ export function portrait(token, source) {
     const projected=rise*Math.cos(elevation)+span*Math.sin(elevation);
     u.ratio.value=Math.max(1,(projected+correction)/width);
     u.round.value=cap;
-    u.coverage.value=style ? style.coverage*(1.85-thickness)/1.85/upright : 1;
+    u.coverage.value=style ? style.coverage*(1.85*scale-thickness)/1.85/upright : 1;
     // En planta la ficha se lee también sobre el respaldo del asiento.
     plane.material.depthTest=!camera.isOrthographicCamera;
   };

@@ -46,6 +46,10 @@ Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrado
 
 ### Grilla y señales
 
+Al vincular por primera vez un paquete de Blender, la casilla arranca al 100 %. Cubre un metro de Blender por lado y vale un metro de juego. El Narrador puede cambiar **Mapa y grilla → Tamaño de casilla (%)**. El ajuste se guarda en la escena y se conserva al actualizar el manifiesto.
+
+Al 200 %, cada casilla cubre dos metros de Blender por lado. Una ficha mediana sigue ocupando una casilla. La regla y el movimiento cuentan 3,5 metros de juego entre dos puntos separados por siete metros de Blender. Los muebles conservan sus transformaciones y las fichas su centro en el plano. Cambiar la escala no alinea objetos ni fichas. Las alturas de los personajes y de las luces de Atlas se expresan en metros de juego.
+
 La visibilidad de la grilla se ajusta con el mismo deslizador de Atlas. Las líneas se dibujan sobre la tarima y la alfombra, con el tamaño y los desplazamientos de la escena. Mostrar la grilla y ajustar las fichas son opciones independientes.
 
 En juego, un doble clic con **Mover** señala un punto. La cámara 3D localiza la superficie bajo el cursor y transmite las coordenadas del plano de Atlas. En Sala el Ankh mide 1,80 m y cae por un haz del color del participante. Al tocar el suelo se ilumina el halo y se expanden las ondas. Con movimiento reducido aparece directamente en el suelo. El efecto es visual y no modifica la iluminación ni la visión. Cenital y los mapas 2D conservan el marcador clásico.
@@ -60,7 +64,7 @@ Las sombras de los focos usan un mapa de profundidad por luz y filtrado PCF. Se 
 
 - `volume.format` vale `babn.room/1`. `volume.manifest` indica la ruta relativa al bucket `encounter-assets`, en la forma `carpeta/<sha256>.json`. Los GLB autocontenidos están en esa carpeta. Cada modelo se carga una vez y sus instancias comparten geometrías y texturas.
 - El manifiesto contiene `room` (cámara, ambiente, instancias y matrices en orden de filas), `models` (clave de biblioteca a nombre de GLB) y `catalog` (propiedades visuales). Los nombres con hash identifican la versión exportada. Cambiar la referencia requiere volver a abrir la escena.
-- `volume.origin` es el punto en píxeles que corresponde a X y Z cero. En el gabinete es `[750,500]`. Con una celda de 50 píxeles por medio metro, una posición de Blender exportada como X 1, Z −1 cae en (850, 400). Y es la altura en metros.
+- `volume.origin` es el punto en píxeles que corresponde a X y Z cero. En el gabinete es `[750,500]`. Un metro de Blender equivale a 100 unidades del plano de Atlas. La posición exportada X 1, Z −1 cae en (850, 400) con cualquier tamaño de casilla. Y es la altura en metros.
 - Cada luz colocada en Atlas se dibuja a partir de su propia fila en `map_lights`. Moverla, cambiar su altura, apagarla o borrarla deja los objetos en su lugar. Los candelabros y la lámpara son decorado. El aspecto de sus mechas y su pantalla viene del modelo. Se descartan los focos que traen esos GLB para evitar duplicar la iluminación.
 - `volume.bindings` se usa únicamente para abrir y cerrar la hoja de la puerta desde el muro de Atlas. La luz de luna y el rebote forman parte de la ambientación del paquete.
 - El reparto vive en `map_tokens`. `volume.portraits` admite un recorte opcional por ficha con izquierda, arriba, ancho y alto en píxeles. Por nombre de archivo, `volume.closeups` indica el cuadrado del rostro con izquierda, arriba y lado en píxeles. `volume.portraitStyles` conserva los ajustes de brillo (`gain`) y encuadre (`coverage`) del retrato original. El jugador controla a Julián por la ficha de personaje vinculada. El narrador conserva a Liandra y Maurice.
