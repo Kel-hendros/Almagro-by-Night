@@ -36,6 +36,13 @@ function panel(art, ornament, u) {
   const end = half.add(p.y);
   const mark = texture(ornament,vec2(p.x.div(.32).add(.5),end.sub(.007).div(.16).oneMinus())).a;
   const gold = max(line.mul(.78),max(inner.mul(.37),mark).mul(round.oneMinus()));
+  // La luz nace en el bisel y se extingue hacia adentro. La misma distancia
+  // que recorta la foto sigue al arco hasta que se convierte en medallón.
+  const inset = smoothstep(0,.105,dist).oneMinus();
+  const base = smoothstep(.02,.4,end).oneMinus();
+  const sheen = inset.mul(inset).mul(.17).add(base.mul(.055)).add(gold.mul(.62));
+  const lit = mix(ink,vec3(.62,.36,.125),gold).add(u.glow.mul(sheen));
+  const ruby = vec3(.94,.045,.066).mul(u.turn).mul(base).mul(inset.mul(.25).add(gold.mul(.64)));
   const mat = new T.NodeMaterial();
   mat.transparent = true;
   mat.depthWrite = false;
@@ -43,7 +50,7 @@ function panel(art, ornament, u) {
   mat.blending=T.CustomBlending;
   mat.blendSrc=T.SrcAlphaFactor; mat.blendDst=T.OneMinusSrcAlphaFactor;
   mat.blendSrcAlpha=T.ZeroFactor; mat.blendDstAlpha=T.OneMinusSrcAlphaFactor;
-  mat.fragmentNode = vec4(mix(ink,vec3(.62,.36,.125),gold),smoothstep(aa.negate(),aa,dist));
+  mat.fragmentNode = vec4(lit.add(ruby),smoothstep(aa.negate(),aa,dist));
   // También se conservan referencias para liberar las texturas al retirar la ficha.
   mat.map = art;
   mat.ornament = ornament;
@@ -63,6 +70,7 @@ export function portrait(token, source, previewImage) {
   art.colorSpace=T.SRGBColorSpace;
   art.anisotropy=4;
   const u = {
+    glow:uniform(new T.Color(0)), turn:uniform(0),
     ratio:uniform(1), round:uniform(0), coverage:uniform(1), gain:uniform(1),
     arch:uniform(new T.Vector3(128,0,256)),
     dim:uniform(new T.Vector2(256,256)), upright:uniform(new T.Vector4(128,0,256,256)),
@@ -105,7 +113,9 @@ export function portrait(token, source, previewImage) {
   const foot=new T.Group()
   const lacquer=new T.MeshStandardMaterial({color:0x201c1c,roughness:.47,metalness:.26})
   const brass=new T.MeshStandardMaterial({color:0xb99559,metalness:.57,roughness:.36,
-    emissive:0xb99559,emissiveIntensity:.17})
+    emissive:0xb99559})
+  brass.emissive.multiplyScalar(.17);
+  const lower=brass.clone();
   const band=new T.MeshStandardMaterial({color:token.color ?? 0x75152b,roughness:.42,metalness:.18,
     emissive:token.color ?? 0x75152b,emissiveIntensity:.14})
   function layer(name,y0,y1,r0,r1,material){
@@ -116,7 +126,7 @@ export function portrait(token, source, previewImage) {
     foot.add(part)
   }
   layer('Foot',0,.16,.47,.50,lacquer)
-  layer('Lower bevel',.16,.26,.50,.50,brass)
+  layer('Lower bevel',.16,.26,.50,.50,lower)
   layer('Band',.26,.73,.50,.50,band)
   layer('Rim',.73,.88,.50,.485,brass)
   layer('Face',.88,1,.485,.469,lacquer)
@@ -127,14 +137,25 @@ export function portrait(token, source, previewImage) {
   veilMaterial.transparent=true;
   veilMaterial.depthWrite=false;
   veilMaterial.fragmentNode=vec4(mix(vec3(.008,.012,.014).mul(fade),vec3(.42,.28,.13),
-    smoothstep(.18,.94,rim).mul(.56)),strength.mul(.97));
+    smoothstep(.18,.94,rim).mul(.56)).add(u.glow.mul(rim.mul(.22))),strength.mul(.97));
   const veil=new T.Mesh(new T.CylinderGeometry(.49,.49,1,64,1,true),veilMaterial);
   // Una silueta de altura constante solo para los mapas de sombra.
   const shade=new T.Mesh(new T.CylinderGeometry(.5,.5,1,48),new T.MeshBasicMaterial({colorWrite:false,depthWrite:false}));
   shade.castShadow=true;
   root.add(plane,foot,veil,shade);
   const dir=new T.Vector3(), center=new T.Vector3();
-  root.present = (camera,diameter,height,firstPerson,color,selected,scale,frames) => {
+  const amber=new T.Color(1.5,.48,.095), mint=new T.Color(.26,1.14,.84);
+  const dark=new T.Color(0), metal=brass.emissive.clone();
+  const ruby=new T.Color(1.25,.032,.058);
+  // La selección enciende el bronce. El turno ocupa la moldura inferior,
+  // de modo que siga siendo reconocible al seleccionar la misma ficha.
+  root.highlight = (selected,active,hover,blend) => {
+    u.glow.value.lerp(hover ? mint : selected ? amber : dark,blend);
+    u.turn.value=T.MathUtils.lerp(u.turn.value,active ? 1 : 0,blend);
+    brass.emissive.copy(metal).add(u.glow.value);
+    lower.emissive.copy(brass.emissive).lerp(ruby,u.turn.value);
+  };
+  root.present = (camera,diameter,height,firstPerson,color,scale,frames) => {
     if (loaded && (frames!==last?.frames || height!==last?.height || diameter!==last?.diameter || scale!==last?.scale)) {
       const {circle,arch,crop,coverage,gain}=portraitLayout(token.id,token.imageUrl,source,
         u.dim.value.x,u.dim.value.y,frames,height/scale,diameter/scale);
@@ -145,10 +166,9 @@ export function portrait(token, source, previewImage) {
       u.gain.value=gain;
       last={frames,height,diameter,scale};
     }
-    brass.emissiveIntensity = selected ? 1.55 : .17;
     plane.visible=foot.visible=!firstPerson;
     band.color.setHex(color ?? 0x75152b);
-    band.emissive.copy(band.color);
+    band.emissive.copy(band.color).add(u.glow.value);
     shade.scale.set(diameter,height,diameter);
     shade.position.y=height/2;
     const elevation=Math.asin(T.MathUtils.clamp(-camera.getWorldDirection(dir).y,0,1));
@@ -174,7 +194,6 @@ export function portrait(token, source, previewImage) {
     const projected=rise*Math.cos(elevation)+span*Math.sin(elevation);
     u.ratio.value=Math.max(1,(projected+correction)/width);
     u.round.value=cap;
-    root.round=cap;
     // En planta la ficha se lee también sobre el respaldo del asiento.
     plane.material.depthTest=!camera.isOrthographicCamera;
   };

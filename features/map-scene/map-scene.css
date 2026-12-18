@@ -2477,12 +2477,9 @@ button.turn-person:hover {
     pointer-events: none;
     box-sizing: border-box;
 }
-.mesa-token.is-selected {
-    outline: 2px solid var(--color-accent);
-    box-shadow: 0 0 8px var(--color-accent);
-}
-.mesa-token.is-hidden-token {
-    outline: 2px dashed var(--color-text-secondary);
+.mesa-token.is-hidden-token > span:not(:empty) {
+    border-style: dashed;
+    color: var(--color-text-secondary);
 }
 .mesa-token > span:not(:empty) {
     position: absolute;
@@ -2501,9 +2498,14 @@ button.turn-person:hover {
     border-radius: 8px;
     box-shadow: 0 1px 4px #0008;
 }
-.turn-spotlight.is-spatial { z-index: 2; }
-.turn-marker.is-spatial.has-badges { transform: translate(-50%, -50%); }
-.turn-marker.is-spatial.has-badges::before { top: -36px; }
+/* En la mesa 3D solo queda la flecha de turno junto a los estados. */
+.map-scene__canvas:has(.mesa-volume[data-ready]) .turn-spotlight { display: none; }
+.map-scene__canvas:has(.mesa-volume[data-ready]) .turn-marker {
+    border: 0;
+    box-shadow: none;
+    transform: translate(-50%, -50%);
+}
+.map-scene__canvas:has(.mesa-volume[data-ready]) .turn-marker.has-badges::before { top: -36px; }
 .map-traits.is-spatial { z-index: 3; }
 .map-traits.is-spatial .map-traits__badges { bottom: calc(var(--half-height) + 4px); }
 .map-traits.is-spatial :is(.map-silence-badge, .token-serial) { top: calc(var(--half-height) * .76); }

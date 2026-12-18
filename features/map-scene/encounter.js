@@ -124,8 +124,8 @@
       if (text != null) node.textContent = text;
       return node;
     }
-    // Los aros van encima del lienzo, sin alterar la luz, la selección ni el color del token.
-    function marker(className, onPlace) {
+    // La mesa 3D ilumina la propia ficha. El plano 2D conserva sus aros.
+    function marker(className, cue, onPlace) {
       const ring = element("span", className);
       ring.hidden = true;
       ring.setAttribute("aria-hidden", "true");
@@ -137,25 +137,24 @@
         stop?.();
         stop = null;
         current = id;
+        opening.view.setTokenCue?.(cue, id);
         ring.hidden = true;
         if (!id) return;
         stop = opening.view.followToken(id, (x, y, radius, _scale, _lift, marker) => {
           const h = marker?.halfHeight ?? radius;
-          onPlace?.(x, y + (radius ? h - radius + (marker?.caption ? 24 : 0) : 0), radius);
+          onPlace?.(marker?.bottomX ?? x, y + (radius ? h - radius + (marker?.caption ? 24 : 0) : 0), radius);
           ring.hidden = !radius;
           if (!radius) return;
-          ring.style.left = x + "px";
+          ring.style.left = (marker?.topX ?? x) + "px";
           ring.style.top = y + "px";
-          ring.classList.toggle("is-spatial", !!marker);
           ring.style.width = 2 * radius + "px";
           ring.style.height = 2 * h + "px";
-          ring.style.borderRadius = marker ? marker.outline : "";
         });
       }
-      return { follow, remove() { stop?.(); ring.remove(); } };
+      return { follow, remove() { stop?.(); opening.view.setTokenCue?.(cue, null); ring.remove(); } };
     }
-    const activeRing = marker("turn-marker", (x, y, radius) => opening.movement?.place(x, y, radius));
-    const spotlight = marker("turn-spotlight");
+    const activeRing = marker("turn-marker", "turn", (x, y, radius) => opening.movement?.place(x, y, radius));
+    const spotlight = marker("turn-spotlight", "hover");
     const clearHover = () => spotlight.follow(null);
     let lastActiveId;
     function revealRow(row) {

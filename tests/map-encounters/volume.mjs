@@ -108,6 +108,12 @@ try {
   await page.evaluate(()=>{window.gm=true;view.refreshPermissions()});
   await page.waitForTimeout(650);
   await page.waitForSelector('canvas[data-camera=plan]');
+  const flatHighlight = () => page.evaluate(()=>view.viewport.getChildByLabel('selectionHighlight',true)?.renderable);
+  await page.mouse.click(start.x,start.y);
+  await page.waitForTimeout(240);
+  assert.deepEqual(await page.evaluate(()=>view.selectedTokens),['pj']);
+  assert.equal(await flatHighlight(),false,'El medallón 3D conserva el aro plano');
+  await page.evaluate(()=>view.clearSelection());
   await wheel(-530);
   // En primera persona el narrador desplaza su cámara, sin tocar las fichas.
   await page.evaluate(()=>{window.frontStop=layer.followPing({x:1500,y:670,hue:2},x=>{window.frontX=x;})});
@@ -201,9 +207,31 @@ try {
   await page.waitForFunction(()=>window.pj);
   const {x:px,y:py}=await page.evaluate(()=>window.pj);
   const step=(480-px)/2.5;
+  // Comprobar el material de la pieza ya proyectada, lejos del centro de la cámara.
+  const portraitShot = async () => (await page.screenshot({clip:{
+    x:Math.max(0,Math.floor(px-90)),y:Math.max(0,Math.floor(py-190)),width:180,height:230,
+  }})).toString('base64');
+  const unlit = await portraitShot();
   await page.mouse.click(px,py-25);
   assert.deepEqual(await page.evaluate(()=>view.selectedTokens),['pj']);
-  await page.waitForSelector('.mesa-token.is-selected',{state:'attached',timeout:3000});
+  await page.waitForTimeout(360);
+  assert.equal(await page.locator('.mesa-token.is-selected').count(),0);
+  assert.equal(await flatHighlight(),false);
+  const lit = await portraitShot();
+  const brightened = await page.evaluate(async shots => {
+    const [before,after] = await Promise.all(shots.map(async data=>{
+      const png = new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'image/png'});
+      const bitmap = await createImageBitmap(png);
+      const ctx = new OffscreenCanvas(bitmap.width,bitmap.height).getContext('2d');
+      ctx.drawImage(bitmap,0,0);
+      bitmap.close();
+      return ctx.getImageData(0,0,ctx.canvas.width,ctx.canvas.height).data;
+    }));
+    let count=0;
+    for(let i=0;i<before.length;i+=4) if(after[i]-before[i]>25 && after[i+1]-before[i+1]>12) count++;
+    return count;
+  },[unlit,lit]);
+  assert(brightened>70,'La selección no iluminó el pedestal y el display');
   await page.evaluate(()=>{view.setSelectSnap(false);window.path=[];});
   // La mesa puede perder la captura antes del pointerup (p. ej. por una superposición).
   // El gesto sigue activo y debe persistir exactamente una vez al soltar.

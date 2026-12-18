@@ -60,7 +60,7 @@ async function portraitPreview(source,id,image,width,height) {
         camera.position.y=12*Math.tan(.052);
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
-        token.present(camera,state.diameter,state.height,false,state.color,false,1,state.frames);
+        token.present(camera,state.diameter,state.height,false,state.color,1,state.frames);
         renderer.render(scene,camera);
         ctx.drawImage(canvas,0,0,width/2,height/2);
       },
@@ -156,6 +156,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     sky.intensity = room.ambient*(frame.state.lighting.enabled ? frame.state.lighting.ambient/.65 : 1);
   }
 
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function render(time) {
     if (!frame || dead) return;
     const { state, player, width, height, snapshot, fog } = frame;
@@ -204,7 +205,9 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
         root.visible = false; renderer.shadowMap.needsUpdate = true;
       }
     }
-    const selected = !plan && !inside ? view.selectedTokens : null;
+    const selected = !player && !inside ? view.selectedTokens : null;
+    const blend = reduced.matches ? 1 : 1-Math.exp(-Math.max(0,time-lastTime)/65);
+    const {turn,hover,picked}=frame.tokenCues;
     for (const token of Object.values(state.tokens)) {
       const pos = frame.tokenAt(token.id);
       let root = people.get(token.id);
@@ -228,7 +231,9 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
         Object.assign(root.userData,{height,diameter});
       }
       const self = token===eye && (inside || camera.position.distanceTo(root.position)<height+.35*scale);
-      root.present(camera,diameter,height,self,token.color,selected?.includes(token.id),scale,token.portraitFrames);
+      const chosen = player ? picked===token.id && frame.owns(token) : selected?.includes(token.id);
+      root.highlight(chosen,turn===token.id,hover===token.id,blend);
+      root.present(camera,diameter,height,self,token.color,scale,token.portraitFrames);
     }
     animateWicks(entries,time/1000);
     scene.visible = !player || !!eye;
@@ -238,7 +243,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     for (const grid of grids) grid(state.grid,frame.gridOpacity);
     marks.update(camera,frame,unit,time,scale,plan);
     drawRanges(plan || !scene.visible ? null : frame,people,scale);
-    markers.draw(!plan && scene.visible ? camera : null,frame,people,selected);
+    markers.draw(!plan && scene.visible ? camera : null,frame,people);
     openings.draw(scene.visible ? camera : null,frame,scale,plan);
     rulers.draw(plan ? null : camera,width,height);
     finish.render(scene,camera,time);

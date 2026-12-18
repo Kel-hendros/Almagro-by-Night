@@ -125,7 +125,7 @@ type FloorRange =
   | { kind: 'travel'; tokenId: string; x: number; y: number; radius: number; free: number };
 
 interface TokenMarker {
-  x: number; y: number; radius: number; halfHeight: number; outline: string;
+  x: number; y: number; radius: number; halfHeight: number; topX: number; bottomX: number;
   caption: boolean; groundX: number; groundY: number;
 }
 
@@ -155,6 +155,7 @@ export class MapView {
   private laser: Laser | null = null;
   private floorBounds: { x: number; y: number; width: number; height: number } | undefined;
   private readonly floorRanges = new Set<() => FloorRange | null>();
+  private readonly tokenCues = { turn: '', hover: '', picked: '' };
   private markerPositions: ReadonlyMap<string, TokenMarker> | null = null;
   private readonly markerUpdates = new Set<() => void>();
   private stopProjection: (() => void) | undefined;
@@ -976,6 +977,11 @@ export class MapView {
     return () => { this.floorRanges.delete(read); };
   }
 
+  /** Señales locales de la interfaz. No modifican la ficha ni las luces de la escena. */
+  setTokenCue(kind: 'turn' | 'hover' | 'picked', id?: string | null): void {
+    this.tokenCues[kind] = id ?? '';
+  }
+
   projectTokenMarkers(positions: ReadonlyMap<string, TokenMarker> | null): void {
     if (!positions && !this.markerPositions) return;
     this.markerPositions = positions;
@@ -1276,8 +1282,29 @@ export class MapView {
     this.map.layer.visible = !draw;
     this.grid.setEnabled(!draw);
     this.lighting.useSpatialMap(!!draw);
-    this.stopProjection = draw ? addBeforeRender(this.app, () => draw(this.projectionFrame()), 2) : undefined;
+    if (draw) {
+      const stop = addBeforeRender(this.app, () => {
+        this.showFlatHighlights(false);
+        draw(this.projectionFrame());
+      }, 2);
+      this.stopProjection = () => { stop(); this.showFlatHighlights(true); };
+    } else this.stopProjection = undefined;
     this.scheduler.requestRender();
+  }
+
+  // Los retratos 3D ya indican la selección en su material, incluso en cenital.
+  // Conservar el recuadro de grupo, el lazo y las marcas de dibujos y objetos.
+  private showFlatHighlights(flat: boolean): void {
+    if (!this.selection) return;
+    const ids = this.atlas.store.getState().selectedIds;
+    if (!ids.length) return;
+    const layer = this.viewport.getChildByLabel('selectionHighlights');
+    if (!layer) return;
+    const { tokens } = this.store.getState();
+    const show = flat || ids.some(id => !tokens[id] || isDecor(tokens[id]));
+    for (const child of layer.children) {
+      if (child.label === 'selectionHighlight') child.renderable = show;
+    }
   }
 
   private projectionFrame() {
@@ -1289,7 +1316,7 @@ export class MapView {
       (!!snapshot?.player && snapshot.visible({ x, y }) && !fog?.covers({ x, y }));
     return {
       gridOpacity: this.grid.getOptions().alpha ?? state.grid.alpha,
-      ranges: this.floorRanges,
+      ranges: this.floorRanges, tokenCues: this.tokenCues,
       doorsInReach: this.tools.doorsInReach, badgeShare: BADGE_SHARE,
       state, player, snapshot, fog, visible, owns: this.ownsToken, bounds: this.map.worldRect,
       center: this.viewport.center, zoom: this.viewport.scale.x,

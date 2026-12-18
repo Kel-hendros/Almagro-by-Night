@@ -78,7 +78,9 @@ Las sombras de los focos usan un mapa de profundidad por luz y filtrado PCF. Se 
 
 ### Fichas y movimiento en la mesa
 
-En perspectiva, el nombre visible, la elevación, el contorno de selección, el turno y los estados acompañan al retrato. El narrador reconoce una ficha oculta por el rótulo «Oculto». Los indicadores del jugador siguen los permisos y la visión de la mesa. El alcance de movimiento y el área de silencio se dibujan sobre las superficies de piso. Al volver al plano se usan los indicadores de Atlas 2D.
+En los mapas 3D, al seleccionar una ficha se ilumina el bronce del pedestal y aparece un brillo ámbar dentro del retrato. Ambos efectos se calculan en el material de la pieza y acompañan la transición entre el arco y el medallón cenital. El turno enciende en rojo la moldura inferior del pedestal y conserva la flecha. Al pasar el puntero por un personaje de la lista, su ficha se ilumina en verde agua. Son señales locales y no iluminan el entorno ni modifican la visión.
+
+En perspectiva, el nombre visible, la elevación y los estados acompañan al retrato. El narrador reconoce una ficha oculta por el rótulo «Oculto». Los indicadores del jugador siguen los permisos y la visión de la mesa. El alcance de movimiento y el área de silencio se dibujan sobre las superficies de piso. Los mapas 2D conservan sus indicadores originales.
 
 Soltar dos veces la misma ficha en rápida sucesión conserva el último destino mientras se guardan los movimientos en orden. Las demás fichas se guardan de forma independiente. Si el servidor rechaza el último movimiento, se recupera la posición confirmada. En exploración, el jugador ve el retrato en destino mientras espera la respuesta y la visión se actualiza al confirmar el paso.
 

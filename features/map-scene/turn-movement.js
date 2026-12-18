@@ -119,7 +119,8 @@
       if ((current?.key ?? null) !== key) {
         stopArea?.();
         stopArea = null;
-        picked = drag = null;
+        setPicked(null);
+        drag = null;
         current = null;
         if (track) {
           const c = current = {
@@ -196,8 +197,12 @@
         paint();
       }
     };
+    function setPicked(id) {
+      picked = id;
+      view.setTokenCue?.("picked", id);
+    }
     const deselect = event => {
-      if (event.button === 0 && event.target.tagName === "CANVAS") { picked = null; paint(); }
+      if (event.button === 0 && event.target.tagName === "CANVAS") { setPicked(null); paint(); }
     };
     const focus = () => refresh(current);
     canvas.addEventListener("pointerdown", deselect, true);
@@ -219,7 +224,7 @@
         badge.style.top = (y + radius + 9) + "px";
         paint();
       },
-      pick(id) { picked = id; paint(); },
+      pick(id) { setPicked(id); paint(); },
       cancel(id) { if (drag?.action.id === id) { drag = null; paint(); } },
       saved(id) { if (current?.id === id && !current.busy) void refresh(current); },
       ruler(id) {
@@ -231,6 +236,7 @@
         return { label: meters(total), color: { free: "#65c897", used: "#f39b4a", over: "beyond" }[level] };
       },
       stop() {
+        setPicked(null);
         current = null;
         stopArea?.();
         stopFloor?.();
