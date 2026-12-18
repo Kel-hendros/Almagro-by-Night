@@ -41,7 +41,8 @@ Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrado
 - `volume.format` vale `babn.room/1`. `volume.manifest` indica la ruta relativa al bucket `encounter-assets`, en la forma `carpeta/<sha256>.json`. Los GLB autocontenidos están en esa carpeta. Cada modelo se carga una vez y sus instancias comparten geometrías y texturas.
 - El manifiesto contiene `room` (cámara, ambiente, instancias y matrices en orden de filas), `models` (clave de biblioteca a nombre de GLB) y `catalog` (propiedades visuales). Los nombres con hash identifican la versión exportada. Cambiar la referencia requiere volver a abrir la escena.
 - `volume.origin` es el punto en píxeles que corresponde a X y Z cero. En el gabinete es `[750,500]`. Con una celda de 50 píxeles por medio metro, una posición de Blender exportada como X 1, Z −1 cae en (850, 400). Y es la altura en metros.
-- `volume.bindings` enlaza el identificador de una instancia a la fila de puerta o luz de Atlas. El gabinete enlaza una puerta, tres candelabros y la lámpara del escritorio. La luz de luna y el rebote forman parte de la ambientación del paquete.
+- Cada luz colocada en Atlas se dibuja a partir de su propia fila en `map_lights`. Moverla, cambiar su altura, apagarla o borrarla deja los objetos en su lugar. Los candelabros y la lámpara son decorado. El aspecto de sus mechas y su pantalla viene del modelo. Se descartan los focos que traen esos GLB para evitar duplicar la iluminación.
+- `volume.bindings` se usa únicamente para abrir y cerrar la hoja de la puerta desde el muro de Atlas. La luz de luna y el rebote forman parte de la ambientación del paquete.
 - El reparto vive en `map_tokens`. `volume.portraits` admite un recorte opcional por ficha con izquierda, arriba, ancho y alto en píxeles. El jugador controla a Julián por la ficha de personaje vinculada. El narrador conserva a Liandra y Maurice.
 
 ### Alcance de la prueba

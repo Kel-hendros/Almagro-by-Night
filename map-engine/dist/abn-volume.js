@@ -6337,7 +6337,7 @@ function us(e) {
 	throw Error(`Unknown texture type ${e}.`);
 }
 typeof __THREE_DEVTOOLS__ < "u" && __THREE_DEVTOOLS__.dispatchEvent(new CustomEvent("register", { detail: { revision: "180" } })), typeof window < "u" && (window.__THREE__ ? console.warn("WARNING: Multiple instances of Three.js being imported.") : window.__THREE__ = "180");
-// node_modules/three/build/three.webgpu.js
+// ../../../../Users/gabrielhenriquez/.codex/worktrees/mapa-atlas/Almagro-by-Night/map-engine/node_modules/three/build/three.webgpu.js
 var ds = /* @__PURE__ */ "alphaMap.alphaTest.anisotropy.anisotropyMap.anisotropyRotation.aoMap.aoMapIntensity.attenuationColor.attenuationDistance.bumpMap.clearcoat.clearcoatMap.clearcoatNormalMap.clearcoatNormalScale.clearcoatRoughness.color.dispersion.displacementMap.emissive.emissiveIntensity.emissiveMap.envMap.envMapIntensity.gradientMap.ior.iridescence.iridescenceIOR.iridescenceMap.iridescenceThicknessMap.lightMap.lightMapIntensity.map.matcap.metalness.metalnessMap.normalMap.normalScale.opacity.roughness.roughnessMap.sheen.sheenColor.sheenColorMap.sheenRoughnessMap.shininess.specular.specularColor.specularColorMap.specularIntensity.specularIntensityMap.specularMap.thickness.transmission.transmissionMap".split("."), fs = /* @__PURE__ */ new WeakMap(), ps = class {
 	constructor(e) {
 		this.renderObjects = /* @__PURE__ */ new WeakMap(), this.hasNode = this.containsNode(e), this.hasAnimation = e.object.isSkinnedMesh === !0, this.refreshUniforms = ds, this.renderId = 0;
@@ -20186,7 +20186,7 @@ var pw = /* @__PURE__ */ new Map([[Sr, ["float16"]]]), mw = /* @__PURE__ */ new 
 		super(n, e), this.library = new Sw(), this.isWebGPURenderer = !0, typeof __THREE_DEVTOOLS__ < "u" && __THREE_DEVTOOLS__.dispatchEvent(new CustomEvent("observe", { detail: this }));
 	}
 };
-// node_modules/three/examples/jsm/utils/BufferGeometryUtils.js
+// ../../../../Users/gabrielhenriquez/.codex/worktrees/mapa-atlas/Almagro-by-Night/map-engine/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js
 function ww(e, t) {
 	if (t === 0) return console.warn("THREE.BufferGeometryUtils.toTrianglesDrawMode(): Geometry already defined as triangles."), e;
 	if (t === 2 || t === 1) {
@@ -20207,7 +20207,7 @@ function ww(e, t) {
 	}
 	return console.error("THREE.BufferGeometryUtils.toTrianglesDrawMode(): Unknown draw mode:", t), e;
 }
-// node_modules/three/examples/jsm/loaders/GLTFLoader.js
+// ../../../../Users/gabrielhenriquez/.codex/worktrees/mapa-atlas/Almagro-by-Night/map-engine/node_modules/three/examples/jsm/loaders/GLTFLoader.js
 var Tw = class extends vo {
 	constructor(e) {
 		super(e), this.dracoLoader = null, this.ktx2Loader = null, this.meshoptDecoder = null, this.pluginCallbacks = [], this.register(function(e) {
@@ -21570,22 +21570,19 @@ function ET(e, t) {
 			scale: n.scale.clone()
 		};
 	});
-	for (let t of e.lamps) e.fires.length && (t.userData.candle = !0);
 }
 var DT = new En(), OT = new _t();
 function kT(e, t) {
-	for (let n of e) {
-		if (!n.fires.length || !n.d.on) continue;
-		let e = 0;
-		for (let { flame: r, aura: i, seed: a, base: o, scale: s } of n.fires) {
-			let n = t * (3.4 + .56 * Math.cos(a)) + a, c = .072 * Math.sin(n) + .033 * Math.sin(t * 8.7 + 2 * a) + .012 * Math.cos(t * 14.3 + a), l = .059 * Math.sin(n * 1.49) + .031 * Math.cos(t * 12.2 + a) + .016 * Math.sin(17 * t + 3 * a), u = CT.matches ? 0 : l;
-			DT.set(CT.matches ? 0 : .046 * Math.cos(n * 1.3), 0, CT.matches ? 0 : c), r.quaternion.copy(o).multiply(OT.setFromEuler(DT)), r.scale.set(s.x * (1 - .32 * u), s.y * (1 + u), s.z * (1 - .32 * u)), i.material.opacity = .57 * (1 + u), e += u;
-		}
-		for (let t of n.lamps) t.intensity = t.userData.cd * (1 + e / n.fires.length);
+	for (let n of e) if (n.fires.length && n.d.on) for (let { flame: e, aura: r, seed: i, base: a, scale: o } of n.fires) {
+		let n = t * (3.4 + .56 * Math.cos(i)) + i, s = .072 * Math.sin(n) + .033 * Math.sin(t * 8.7 + 2 * i) + .012 * Math.cos(t * 14.3 + i), c = .059 * Math.sin(n * 1.49) + .031 * Math.cos(t * 12.2 + i) + .016 * Math.sin(17 * t + 3 * i), l = CT.matches ? 0 : c;
+		DT.set(CT.matches ? 0 : .046 * Math.cos(n * 1.3), 0, CT.matches ? 0 : s), e.quaternion.copy(a).multiply(OT.setFromEuler(DT)), e.scale.set(o.x * (1 - .32 * l), o.y * (1 + l), o.z * (1 - .32 * l)), r.material.opacity = .57 * (1 + l);
 	}
 }
 // src/volume/models.js
-function AT(e, { catalog: t, models: n }, r) {
+function AT(e) {
+	e.castShadow = !0, e.shadow.mapSize.set(256, 256), e.shadow.normalBias = .018, e.shadow.bias = -18e-5, e.shadow.camera.near = .04;
+}
+function jT(e, { catalog: t, models: n }, r) {
 	let i = (...e) => new E(...e), a = /* @__PURE__ */ new Map(), o = new go();
 	o.setURLModifier((e) => {
 		if (!e.startsWith("blob:") && !e.startsWith("data:")) throw Error("El GLB debe ser autocontenido");
@@ -21628,7 +21625,6 @@ function AT(e, { catalog: t, models: n }, r) {
 		if (n.kind === "light") {
 			for (let e of t.toggles) e.visible = n.on;
 			for (let { mat: e, power: r } of t.shades) e.emissiveIntensity = n.on ? r : 0, e.opacity = n.on ? .75 : 1;
-			for (let e of t.lamps) e.intensity = n.on ? e.userData.cd : 0;
 		}
 		n.kind === "door" && t.leaf.quaternion.copy(t.closed).multiply(new _t().setFromAxisAngle(i(0, 1, 0), t.progress * n.angle * Math.PI / 180)), r.updateMatrixWorld(!0), e.shadowMap.needsUpdate = !0;
 	}
@@ -21638,7 +21634,7 @@ function AT(e, { catalog: t, models: n }, r) {
 			...e.overrides
 		}, r = (await l(e.asset)).clone(!0);
 		new k().set(...e.matrix).decompose(r.position, r.quaternion, r.scale);
-		let i = {
+		let i = [], a = {
 			...e,
 			d: n,
 			root: r,
@@ -21646,16 +21642,15 @@ function AT(e, { catalog: t, models: n }, r) {
 			progress: +!!n.opened,
 			toggles: [],
 			shades: [],
-			lamps: [],
 			meshes: []
 		};
 		if (n.kind === "door") {
 			if (r.traverse((e) => {
-				e.userData.role === "leaf" && (i.leaf = e);
-			}), !i.leaf) throw Error("Falta la hoja de la puerta");
-			i.closed = i.leaf.quaternion.clone();
+				e.userData.role === "leaf" && (a.leaf = e);
+			}), !a.leaf) throw Error("Falta la hoja de la puerta");
+			a.closed = a.leaf.quaternion.clone();
 		}
-		if (r.traverse((e) => {
+		r.traverse((e) => {
 			if (e.isMesh) {
 				if (n.kind === "exterior" && ["sky", "rooftops"].includes(e.userData.role)) {
 					let t = e.material;
@@ -21666,7 +21661,7 @@ function AT(e, { catalog: t, models: n }, r) {
 				}
 				if (e.userData.role === "glazing" && (e.material.depthWrite = !1, e.material.forceSinglePass = !0), e.userData.role === "shade") {
 					let t = e.material = e.material.clone();
-					i.shades.push({
+					a.shades.push({
 						mat: t,
 						power: t.emissiveIntensity
 					});
@@ -21678,10 +21673,12 @@ function AT(e, { catalog: t, models: n }, r) {
 					"floor",
 					"door",
 					"window"
-				].includes(n.kind) && e.material.map && (e.material.map.anisotropy = 4, n.kind !== "floor" && (e.material.normalMap && (e.material.normalMap.anisotropy = 4), e.material.roughnessMap && (e.material.roughnessMap.anisotropy = 4))), e.castShadow = n.light, e.receiveShadow = n.kind !== "exterior", i.meshes.push(e);
+				].includes(n.kind) && e.material.map && (e.material.map.anisotropy = 4, n.kind !== "floor" && (e.material.normalMap && (e.material.normalMap.anisotropy = 4), e.material.roughnessMap && (e.material.roughnessMap.anisotropy = 4))), e.castShadow = n.light, e.receiveShadow = n.kind !== "exterior", a.meshes.push(e);
 			}
-			e.userData.role === "wick" && i.wicks.push(e), e.userData.role === "flame" && i.toggles.push(e), e.isPointLight && (e.intensity *= 4 * Math.PI / 683 * (n.kind === "light" ? .64 : 1), e.userData.cd = e.userData.initial = e.intensity, e.distance = n.dim || 12, e.castShadow = !["fill", "hall"].includes(n.kind), e.shadow.mapSize.set(256, 256), e.shadow.normalBias = .018, e.shadow.bias = -18e-5, e.shadow.camera.near = .04, i.lamps.push(e));
-		}), ET(i, d), n.kind === "light") for (let e of i.meshes) {
+			e.userData.role === "wick" && a.wicks.push(e), e.userData.role === "flame" && a.toggles.push(e), e.isPointLight && (n.kind === "light" ? i.push(e) : (e.intensity *= 4 * Math.PI / 683, e.distance = n.dim || 12, ["fill", "hall"].includes(n.kind) || AT(e)));
+		});
+		for (let e of i) e.removeFromParent();
+		if (ET(a, d), n.kind === "light") for (let e of a.meshes) {
 			if (![
 				"shade",
 				"wick",
@@ -21690,12 +21687,7 @@ function AT(e, { catalog: t, models: n }, r) {
 			let t = e.material;
 			t.transparent = !0, t.blending = 0, t.opacity = .75, t.forceSinglePass = !0, e.renderOrder = -10;
 		}
-		for (let e of i.lamps) {
-			if (n.kind !== "light" || i.wicks.length || i.shades.length) continue;
-			let t = new ki(d);
-			t.scale.setScalar(.91), e.add(t), i.toggles.push(t);
-		}
-		return f(i), i;
+		return f(a), a;
 	}
 	return {
 		place: p,
@@ -21703,7 +21695,7 @@ function AT(e, { catalog: t, models: n }, r) {
 	};
 }
 // src/volume/portraits.js
-function jT(e, t) {
+function MT(e, t) {
 	let n = new ci(), r = document.createElement("canvas");
 	r.width = 512, r.height = 896;
 	let i = r.getContext("2d"), a = new Pa(r);
@@ -21746,7 +21738,7 @@ function jT(e, t) {
 	return c.position.y = .025, n.add(s, c), n.userData.image = e.imageUrl, n;
 }
 // src/volume/view.js
-function MT(e) {
+function NT(e) {
 	let t = /* @__PURE__ */ new Set();
 	e.traverse((e) => {
 		if (e.geometry && t.add(e.geometry), e.shadow && t.add(e.shadow), e.material) {
@@ -21757,7 +21749,7 @@ function MT(e) {
 	for (let e of t) e.dispose(), e.image?.close?.();
 	e.removeFromParent();
 }
-function NT(e) {
+function PT(e) {
 	let t = {
 		yaw: 0,
 		pitch: 0,
@@ -21782,7 +21774,7 @@ function NT(e) {
 		zoom: 1
 	}), t;
 }
-async function PT(e, t, n, r, i) {
+async function FT(e, t, n, r, i) {
 	let a = await fetch(i);
 	if (!a.ok) throw Error("No se encontró el paquete 3D");
 	let o = await a.json(), { room: s } = o;
@@ -21791,7 +21783,7 @@ async function PT(e, t, n, r, i) {
 		canvas: e,
 		antialias: !0,
 		forceWebGL: !navigator.gpu
-	}), d = new di(), f = AT(u, o, i), p;
+	}), d = new di(), f = jT(u, o, i), p;
 	try {
 		await u.init(), p = await Promise.all(s.instances.map(f.place));
 	} catch (e) {
@@ -21800,25 +21792,16 @@ async function PT(e, t, n, r, i) {
 	e.dataset.backend = u.backend.isWebGPUBackend ? "webgpu" : "webgl2", u.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1)), u.setClearColor(725012), u.toneMapping = 4, u.toneMappingExposure = 1.03, u.shadowMap.enabled = !0, u.shadowMap.type = 1, u.shadowMap.autoUpdate = !1;
 	let m = new Eo(13035263, 12687235, s.ambient);
 	d.add(m);
-	for (let e of p) d.add(e.root), e.binding = r.bindings?.[e.id], e.start = e.root.position.clone(), e.bulb = e.lamps[0]?.getWorldPosition(new E());
-	let h = NT(e), g = new ni(49, 1, .035, 70), _ = new Ro(-1, 1, 1, -1, .01, 120);
+	for (let e of p) d.add(e.root), e.d.kind === "door" && (e.doorId = r.bindings?.[e.id]);
+	let h = PT(e), g = new ni(49, 1, .035, 70), _ = new Ro(-1, 1, 1, -1, .01, 120);
 	_.up.set(0, 0, -1);
 	let v = /* @__PURE__ */ new Map(), y = /* @__PURE__ */ new Map(), b, x, S = !1, ee = !1, te, ne, re = 0;
 	function ie(e) {
 		let t = new Map((b.snapshot?.lights ?? []).filter((e) => !e.darkness).map((e) => [e.key, e]));
-		for (let n of p) {
-			if (!n.binding || n.d.kind !== "light") continue;
-			let r = "light:" + n.binding, i = t.get(r);
-			if (t.delete(r), n.d.on = !!i && i.intensity > 0, i) {
-				n.root.position.set((i.x - c) / e, n.start.y + i.elevation - n.bulb.y, (i.y - l) / e);
-				for (let t of n.lamps) t.userData.cd = t.userData.initial * i.intensity, t.color.set(b.state.lights[n.binding].color), t.distance = i.dim / e;
-			}
-			f.sync(n);
-		}
-		for (let [e, n] of y) t.has(e) || (d.remove(n), y.delete(e));
+		for (let [e, n] of y) t.has(e) || (n.removeFromParent(), n.dispose(), y.delete(e));
 		for (let [n, r] of t) {
-			let t = y.get(n);
-			t || (t = new Lo(), d.add(t), y.set(n, t)), t.visible = b.visible(r.x, r.y), t.position.set((r.x - c) / e, r.elevation ?? 1, (r.y - l) / e), t.color.setRGB(...r.color), t.intensity = r.intensity * 5, t.distance = r.dim / e;
+			let t = n.startsWith("light:") && b.state.lights[n.slice(6)], i = y.get(n);
+			i || (i = new Lo(), t && AT(i), d.add(i), y.set(n, i)), i.visible = b.visible(r.x, r.y), i.position.set((r.x - c) / e, r.elevation ?? 1, (r.y - l) / e), t ? i.color.set(t.color) : i.color.setRGB(...r.color), i.intensity = r.intensity * 5, i.distance = r.dim / e;
 		}
 		m.intensity = s.ambient * (b.state.lighting.enabled ? b.state.lighting.ambient / .65 : 1);
 	}
@@ -21849,15 +21832,15 @@ async function PT(e, t, n, r, i) {
 					"rug"
 				].includes(a);
 			}
-			if (e.d.kind === "door" && e.binding) {
-				let r = Number(!!n.walls[e.binding]?.open);
+			if (e.d.kind === "door" && e.doorId) {
+				let r = Number(!!n.walls[e.doorId]?.open);
 				e.progress !== r && (e.progress = gt.clamp(e.progress + Math.sign(r - e.progress) * Math.min(.2, (t - re) / 420), 0, 1), f.sync(e));
 			}
 		}
-		for (let [e, t] of v) !n.tokens[e] || t.userData.image !== n.tokens[e].imageUrl ? (MT(t), v.delete(e), u.shadowMap.needsUpdate = !0) : t.visible && !b.tokenAt(e) && (t.visible = !1, u.shadowMap.needsUpdate = !0);
+		for (let [e, t] of v) !n.tokens[e] || t.userData.image !== n.tokens[e].imageUrl ? (NT(t), v.delete(e), u.shadowMap.needsUpdate = !0) : t.visible && !b.tokenAt(e) && (t.visible = !1, u.shadowMap.needsUpdate = !0);
 		for (let e of Object.values(n.tokens)) {
 			let t = b.tokenAt(e.id), n = v.get(e.id), i = !x && e !== se && !!t && b.visible(t.x, t.y + t.lift);
-			if (i && !n && (n = jT(e, r.portraits?.[e.id]), d.add(n), v.set(e.id, n), u.shadowMap.needsUpdate = !0), !n || (i !== n.visible && (u.shadowMap.needsUpdate = !0), n.visible = i, !i)) continue;
+			if (i && !n && (n = MT(e, r.portraits?.[e.id]), d.add(n), v.set(e.id, n), u.shadowMap.needsUpdate = !0), !n || (i !== n.visible && (u.shadowMap.needsUpdate = !0), n.visible = i, !i)) continue;
 			let a = (t.x - c) / ae, o = (t.y + t.lift - l) / ae;
 			(n.position.x !== a || n.position.z !== o) && (u.shadowMap.needsUpdate = !0), n.position.set(a, .035 + (e.elevation ?? 0), o), n.scale.setScalar(e.bodyHeight ?? 1.75), n.rotation.y = Math.atan2(g.position.x - a, g.position.z - o);
 		}
@@ -21889,8 +21872,8 @@ async function PT(e, t, n, r, i) {
 			}), te = requestAnimationFrame(oe));
 		},
 		destroy() {
-			ee || (ee = !0, cancelAnimationFrame(te), S && t.projectFloor(), MT(d), u.dispose(), e.remove());
+			ee || (ee = !0, cancelAnimationFrame(te), S && t.projectFloor(), NT(d), u.dispose(), e.remove());
 		}
 	};
 }
-export { PT as mount };
+export { FT as mount };

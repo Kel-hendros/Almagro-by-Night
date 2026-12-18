@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu';
-import { biblioteca } from './models.js';
+import { biblioteca, configureShadow } from './models.js';
 import { animateWicks } from './flames.js';
 import { portrait } from './portraits.js';
 
@@ -69,47 +69,36 @@ export async function mount(canvas, view, fail, source, url) {
   scene.add(sky);
   for (const e of entries) {
     scene.add(e.root);
-    e.binding = source.bindings?.[e.id];
-    e.start = e.root.position.clone();
-    e.bulb = e.lamps[0]?.getWorldPosition(new T.Vector3());
+    if (e.d.kind === 'door') e.doorId = source.bindings?.[e.id];
   }
   const angles = look(canvas);
   const roomCam = new T.PerspectiveCamera(49,1,.035,70);
   const planCam = new T.OrthographicCamera(-1,1,1,-1,.01,120);
   planCam.up.set(0,0,-1);
-  const people = new Map(), added = new Map();
+  const people = new Map(), emitters = new Map();
   let frame, top, connected = false, dead = false, raf, last, lastTime = 0;
 
   function lights(unit) {
     const active = new Map((frame.snapshot?.lights ?? []).filter(l=>!l.darkness).map(l=>[l.key,l]));
-    for (const e of entries) {
-      if (!e.binding || e.d.kind !== 'light') continue;
-      const key = 'light:'+e.binding;
-      const lamp = active.get(key);
-      active.delete(key);
-      e.d.on = !!lamp && lamp.intensity>0;
-      if (lamp) {
-        e.root.position.set((lamp.x-ox)/unit,e.start.y+lamp.elevation-e.bulb.y,(lamp.y-oy)/unit);
-        for (const light of e.lamps) {
-          light.userData.cd = light.userData.initial*lamp.intensity;
-          light.color.set(frame.state.lights[e.binding].color);
-          light.distance = lamp.dim/unit;
-        }
-      }
-      library.sync(e);
-    }
-    for (const [key,light] of added) if (!active.has(key)) {
-      scene.remove(light); added.delete(key);
+    // Las fuentes de Atlas viven en la escena y nunca son hijas de un mueble.
+    for (const [key,light] of emitters) if (!active.has(key)) {
+      light.removeFromParent();
+      light.dispose();
+      emitters.delete(key);
     }
     for (const [key,lamp] of active) {
-      let light = added.get(key);
+      const placed = key.startsWith('light:') && frame.state.lights[key.slice(6)];
+      let light = emitters.get(key);
       if (!light) {
         light = new T.PointLight();
-        scene.add(light); added.set(key,light);
+        if (placed) configureShadow(light);
+        scene.add(light);
+        emitters.set(key,light);
       }
       light.visible = frame.visible(lamp.x,lamp.y);
       light.position.set((lamp.x-ox)/unit,lamp.elevation ?? 1,(lamp.y-oy)/unit);
-      light.color.setRGB(...lamp.color);
+      if (placed) light.color.set(placed.color);
+      else light.color.setRGB(...lamp.color);
       light.intensity = lamp.intensity*5;
       light.distance = lamp.dim/unit;
     }
@@ -158,8 +147,8 @@ export async function mount(canvas, view, fail, source, url) {
           kind==='exterior' ? !top : kind==='hall' ? !top && !hidden :
           !hidden || ['wall','floor','window','door','ambient','fill','rug'].includes(kind);
       }
-      if (e.d.kind==='door' && e.binding) {
-        const target = Number(!!state.walls[e.binding]?.open);
+      if (e.d.kind==='door' && e.doorId) {
+        const target = Number(!!state.walls[e.doorId]?.open);
         if (e.progress !== target) {
           e.progress = T.MathUtils.clamp(e.progress+Math.sign(target-e.progress)*Math.min(.2,(time-lastTime)/420),0,1);
           library.sync(e);

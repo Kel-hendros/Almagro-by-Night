@@ -32,13 +32,11 @@ export function installWicks(e,halo){
   const seed=parseInt(e.id.slice(0,6),16)*.00013+i*2.399
   return {flame,aura,seed,base:flame.quaternion.clone(),scale:flame.scale.clone()}
  })
- for(const lamp of e.lamps)if(e.fires.length)lamp.userData.candle=true
 }
 const tilt=new T.Euler(),q=new T.Quaternion()
 export function animateWicks(entries,t){
  for(const e of entries){
   if(!e.fires.length||!e.d.on)continue
-  let total=0
   for(const {flame,aura,seed:s,base,scale} of e.fires){
    const phase=t*(3.4+.56*Math.cos(s))+s
    const sway=.072*Math.sin(phase)+.033*Math.sin(t*8.7+2*s)+.012*Math.cos(t*14.3+s)
@@ -48,9 +46,6 @@ export function animateWicks(entries,t){
    flame.quaternion.copy(base).multiply(q.setFromEuler(tilt))
    flame.scale.set(scale.x*(1-.32*strength),scale.y*(1+strength),scale.z*(1-.32*strength))
    aura.material.opacity=.57*(1+strength)
-   total+=strength
   }
-  // One stable pool of light per fixture. Small variations average across the wicks.
-  for(const lamp of e.lamps)lamp.intensity=lamp.userData.cd*(1+total/e.fires.length)
  }
 }

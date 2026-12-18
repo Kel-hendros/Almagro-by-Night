@@ -2,6 +2,14 @@ import * as T from 'three/webgpu'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {installWicks} from './flames.js'
 
+export function configureShadow(light){
+ light.castShadow=true
+ light.shadow.mapSize.set(256,256)
+ light.shadow.normalBias=.018
+ light.shadow.bias=-.00018
+ light.shadow.camera.near=.04
+}
+
 // Biblioteca del gabinete de VTT-Revolution. Solo se importan las mallas.
 // El encuentro asigna las reglas a las entidades de Atlas por separado.
 export function biblioteca(renderer,{catalog,models},base){
@@ -46,7 +54,6 @@ function sync(e){
    mat.emissiveIntensity=d.on?power:0
    mat.opacity=d.on ? .75 : 1
   }
-  for(const lamp of e.lamps)lamp.intensity=d.on?lamp.userData.cd:0
  }
  if(d.kind==='door'){
   e.leaf.quaternion.copy(e.closed).multiply(new T.Quaternion().setFromAxisAngle(V(0,1,0),e.progress*d.angle*Math.PI/180))
@@ -58,7 +65,8 @@ async function place(i){
  const d={...catalog[i.asset],...i.overrides}
  const root=(await model(i.asset)).clone(true)
  new T.Matrix4().set(...i.matrix).decompose(root.position,root.quaternion,root.scale)
- const e={...i,d,root,wicks:[],progress:+!!d.opened,toggles:[],shades:[],lamps:[],meshes:[]}
+ const embedded=[]
+ const e={...i,d,root,wicks:[],progress:+!!d.opened,toggles:[],shades:[],meshes:[]}
  if(d.kind==='door'){
   // El paño lateral y la banderola permanecen fijos.
   root.traverse(o=>{if(o.userData.role==='leaf')e.leaf=o})
@@ -95,15 +103,17 @@ async function place(i){
   if(o.userData.role==='wick')e.wicks.push(o)
   if(o.userData.role==='flame')e.toggles.push(o)
   if(o.isPointLight){
-   o.intensity*=4*Math.PI/683*(d.kind==='light' ? .64 : 1) // Blender watts -> calibrated table units
-   o.userData.cd=o.userData.initial=o.intensity
-   o.distance=d.dim||12
-   o.castShadow=!['fill','hall'].includes(d.kind)
-   o.shadow.mapSize.set(256,256);o.shadow.normalBias=.018;o.shadow.bias=-.00018
-   o.shadow.camera.near=.04
-   e.lamps.push(o)
+   // Los artefactos del catálogo son decorado. Solo las luces ambientales
+   // del escenario conservan su emisión importada.
+   if(d.kind==='light')embedded.push(o)
+   else {
+    o.intensity*=4*Math.PI/683
+    o.distance=d.dim||12
+    if(!['fill','hall'].includes(d.kind))configureShadow(o)
+   }
   }
  })
+ for(const lamp of embedded)lamp.removeFromParent()
  installWicks(e,halo)
  if(d.kind==='light')for(const mesh of e.meshes){
   if(!['shade','wick','flame'].includes(mesh.userData.role))continue
@@ -111,13 +121,6 @@ async function place(i){
   mat.transparent=true;mat.blending=T.NoBlending;mat.opacity=.75
   mat.forceSinglePass=true
   mesh.renderOrder=-10
- }
- for(const o of e.lamps){
-  // The glass has its own emission. An extra billboard clips through the shade.
-  if(d.kind!=='light'||e.wicks.length||e.shades.length)continue
-  const sprite=new T.Sprite(halo)
-  sprite.scale.setScalar(.91)
-  o.add(sprite);e.toggles.push(sprite)
  }
  sync(e)
  return e
