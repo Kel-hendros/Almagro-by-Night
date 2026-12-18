@@ -23437,46 +23437,52 @@ var jj = Q.vec2, Mj = Q.vec3, Nj = Q.vec4;
 Q.vectorComponents, Q.velocity, Q.vertexColor, Q.vertexIndex, Q.vertexStage, Q.vibrance, Q.viewZToLogarithmicDepth, Q.viewZToOrthographicDepth, Q.viewZToPerspectiveDepth, Q.viewport, Q.viewportCoordinate, Q.viewportDepthTexture, Q.viewportLinearDepth, Q.viewportMipTexture, Q.viewportResolution, Q.viewportSafeUV, Q.viewportSharedTexture, Q.viewportSize, Q.viewportTexture, Q.viewportUV, Q.wgsl, Q.wgslFn, Q.workgroupArray, Q.workgroupBarrier, Q.workgroupId, Q.workingToColorSpace, Q.xor;
 // src/volume/cutaway.js
 function Pj(e, t) {
-	let n = kj(new zt(0, 0, 0, 1)), r = kj(new zt(0, 0, 0, 0)), i = .6, a = .42, o = Sj.xz.sub(n.xy), s = oj(o, n.zw), c = rj(oj(o, jj(n.w, n.z.negate()))), l = mj(0, s.mul(r.x).oneMinus()), u = mj(0, c.mul(r.y).sub(i).div(a)), d = r.z.add(r.w.mul(l.mul(l).add(u.mul(u)))), f = t.level + 1, p = mj(d, f), m = /* @__PURE__ */ new WeakMap(), h = /* @__PURE__ */ new Set();
-	for (let { d: t, meshes: n } of e) {
-		let e = t.kind === "decor";
-		if (e || t.composite || [
+	let n = kj(new zt(0, 0, 0, 1)), r = kj(new zt(0, 0, 0, 0)), i = kj(new zt(1, 0, 0, 0)), a = .6, o = .42, s = Sj.xz.sub(n.xy), c = oj(s, n.zw), l = rj(oj(s, jj(n.w, n.z.negate()))), u = mj(0, c.mul(r.x).oneMinus()), d = mj(0, l.mul(r.y).sub(a).div(o)), f = r.z.add(r.w.mul(u.mul(u).add(d.mul(d)))), p = ij(c.div(i.x), 0, 1), m = jj(c, hj(Sj.y.sub(i.z), p.mul(i.y))), h = ij(oj(m, i.xy).div(oj(i.xy, i.xy)), 0, 1), g = fj(Mj(m.sub(i.xy.mul(h)), l)), _ = hj(f.sub(Sj.y), g.sub(i.w)), v = /* @__PURE__ */ new WeakMap(), y = /* @__PURE__ */ new Map(), b = /* @__PURE__ */ new Map();
+	for (let n of e) {
+		let { d: e, meshes: r } = n, i = e.kind === "decor";
+		if (!i && !e.composite && ![
 			"wall",
 			"window",
 			"door"
-		].includes(t.kind)) for (let t of n) {
-			let n = t.material;
-			if (m.set(t, e ? f : -Infinity), h.has(n)) continue;
-			h.add(n);
-			let i = (e ? p : d).sub(Sj.y), a = i.greaterThanEqual(0).or(r.w.equal(0));
-			n.maskNode = n.maskNode ? n.maskNode.and(a) : a;
-			let o = n.outputNode ?? yj, s = r.w.equal(0).select(1, Dj(0, .24, i).mul(.84).add(.16));
-			n.outputNode = Nj(o.rgb.mul(s), o.a);
-			let c = n.customProgramCacheKey() + (e ? ":shelf-cut" : ":wall-cut");
-			n.customProgramCacheKey = () => c;
+		].includes(e.kind)) continue;
+		let a = i && !t.tallDecor?.has(n), o = t.level + (a ? 1 : .1);
+		for (let e of r) {
+			v.set(e, o);
+			let t = e.material;
+			y.has(t) && y.get(t) !== o && (b.has(t) || b.set(t, t.clone()), e.material = b.get(t)), y.set(e.material, o);
 		}
 	}
-	let g = Math.max(4, t.highest - t.level + .25), _ = n.value, v = r.value, y = _.clone(), b = v.clone(), x = 0;
-	function S(e, n) {
-		let { start: r, end: i } = n.sight, a = r.x - i.x, o = r.z - i.z, s = Math.hypot(a, o), c = s / Math.max(.01, r.y - t.level), l = n.first || e.isOrthographicCamera ? 0 : mt.smoothstep(c, .06, .57) * mt.smoothstep(s, .06, .65);
-		if (l > 0) {
-			_.set(i.x, i.z, a / s, o / s);
-			let n = Math.max(1.25, r.distanceTo(i) / e.projectionMatrix.elements[0]);
-			v.set(1 / Math.min(.85, s * .65), 1 / n, t.level + g * (1 - l) + .1 * l, g);
-		} else v.set(0, 0, t.level + g, 0);
-		y.equals(_) && b.equals(v) || (y.copy(_), b.copy(v), x++);
+	for (let [e, n] of y) {
+		let i = n === t.level + 1, a = mj(_, Sj.y.negate().add(n)), o = a.greaterThanEqual(0).or(r.w.equal(0));
+		e.maskNode = e.maskNode ? e.maskNode.and(o) : o;
+		let s = e.outputNode ?? yj, c = r.w.equal(0).select(1, Dj(0, .24, a).mul(.84).add(.16));
+		e.outputNode = Nj(s.rgb.mul(c), s.a);
+		let l = e.customProgramCacheKey() + (i ? ":low-cut" : ":wall-cut");
+		e.customProgramCacheKey = () => l;
 	}
-	function C({ object: e, point: t }) {
-		let n = m.get(e);
-		if (n === void 0 || t.y <= n || !v.w) return !1;
-		let r = t.x - _.x, o = t.z - _.y, s = Math.max(0, 1 - (r * _.z + o * _.w) * v.x), c = Math.max(0, (Math.abs(r * _.w - o * _.z) * v.y - i) / a);
-		return t.y > v.z + v.w * (s * s + c * c);
+	let x = Math.max(4, t.highest - t.level + .25), S = n.value, C = r.value, w = i.value, T = w.clone(), ee = S.clone(), E = C.clone(), te = 0;
+	function ne(e, n, r = 1) {
+		let { start: i, end: a } = n.sight, o = i.x - a.x, s = i.z - a.z, c = Math.hypot(o, s), l = c / Math.max(.01, i.y - t.level), u = n.first || e.isOrthographicCamera ? 0 : mt.smoothstep(l, .06, .57) * mt.smoothstep(c, .06, .65);
+		if (u > 0) {
+			S.set(a.x, a.z, o / c, s / c);
+			let n = Math.max(1.25, i.distanceTo(a) / e.projectionMatrix.elements[0]), l = Math.min(a.y, t.level + .5 * r), d = mt.clamp(.95 * r, .65, 1.65);
+			w.set(c, i.y - l, l, d * mt.smoothstep(u, 0, .8)), C.set(1 / Math.min(.85, c * .65), 1 / n, t.level + x * (1 - u) + .1 * u, x);
+		} else C.set(0, 0, t.level + x, 0);
+		ee.equals(S) && E.equals(C) && T.equals(w) || (ee.copy(S), E.copy(C), T.copy(w), te++);
+	}
+	function re({ object: e, point: t }) {
+		let n = v.get(e);
+		if (n === void 0 || t.y <= n || !C.w) return !1;
+		let r = t.x - S.x, i = t.z - S.y, s = r * S.z + i * S.w, c = Math.abs(r * S.w - i * S.z), l = Math.max(0, 1 - s * C.x), u = Math.max(0, (c * C.y - a) / o);
+		if (t.y > C.z + C.w * (l * l + u * u)) return !0;
+		let d = Math.min(t.y - w.z, mt.clamp(s / w.x, 0, 1) * w.y), f = mt.clamp((s * w.x + d * w.y) / (w.x * w.x + w.y * w.y), 0, 1);
+		return (s - f * w.x) ** 2 + (d - f * w.y) ** 2 + c * c < w.w * w.w;
 	}
 	return {
-		update: S,
-		clipped: C,
+		update: ne,
+		clipped: re,
 		get revision() {
-			return x;
+			return te;
 		}
 	};
 }
@@ -23495,18 +23501,19 @@ function Fj(e, t) {
 }
 var Ij = (e, t) => t.x >= e.min.x && t.x <= e.max.x && t.z >= e.min.z && t.z <= e.max.z;
 function Lj(e) {
-	let t = new Ut(), n = [], r = -Infinity, i = 0;
-	for (let a of e) {
-		let { kind: e, composite: o } = a.d;
+	let t = new Ut(), n = [], r = /* @__PURE__ */ new Set(), i = -Infinity, a = 0;
+	for (let o of e) {
+		let { kind: e, composite: s } = o.d;
 		if (e === "exterior") continue;
-		let s = new Ut().setFromObject(a.root);
-		s.isEmpty() || (i = Math.max(i, s.max.y), (e === "floor" || e === "rug") && (r = Math.max(r, o ? a.root.position.y : s.max.y), e === "floor" && (n.push(s), t.union(s))));
+		let c = new Ut().setFromObject(o.root);
+		c.isEmpty() || (a = Math.max(a, c.max.y), e === "decor" && c.max.y - c.min.y > 1.5 && r.add(o), (e === "floor" || e === "rug") && (i = Math.max(i, s ? o.root.position.y : c.max.y), e === "floor" && (n.push(c), t.union(c))));
 	}
 	return {
 		bounds: t,
 		sections: n,
-		highest: i,
-		level: Number.isFinite(r) ? r + .003 : 0,
+		tallDecor: r,
+		highest: a,
+		level: Number.isFinite(i) ? i + .003 : 0,
 		contains: (e) => n.some((t) => Ij(t, e)),
 		clamp(e) {
 			let t = Infinity, r = e.x, i = e.z;
@@ -26141,7 +26148,7 @@ async function PN(e, t, n, r, i, a = () => {}, o = () => !1) {
 		let { state: i, player: s, width: c, height: l, snapshot: g, fog: v } = le, b = i.grid.size / (100 * i.grid.metersPerCell), se = pe?.snapshot !== g || pe?.player !== s || pe?.fog !== v || pe?.scale !== b;
 		(pe?.width !== c || pe.height !== l) && f.setSize(c, l, !1), se && (he(b), x.update(le));
 		let ue = s ? Object.values(i.tokens).filter((e) => le.owns(e) && le.tokenAt(e.id)) : [], fe = ue.find(o) ?? ue[0], _e = te.update(le, fe, b, mt.clamp((n - me) / 1e3, 0, .1)), ve = te.aligned, ye = te.first;
-		ne.update(_e, te), ce.enable(!s || !!fe, s, _e);
+		ne.update(_e, te, b), ce.enable(!s || !!fe, s, _e);
 		let be = ye && !s;
 		be !== (pe?.free ?? !1) && a(be), _e.layers.set(0), ye && _e.layers.enable(1), (ye || !_e.isOrthographicCamera && (y.isEmpty() || _.contains(_e.position))) && _e.layers.enable(2), _e.updateMatrixWorld();
 		let xe = ve ? "plan" : ye ? "first" : "room";

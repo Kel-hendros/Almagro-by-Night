@@ -146,7 +146,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     const eye = controlled.find(ownCharacter) ?? controlled[0];
     const camera=path.update(frame,eye,scale,T.MathUtils.clamp((time-lastTime)/1000,0,.1));
     const plan=path.aligned, inside=path.first;
-    cutaway.update(camera,path);
+    cutaway.update(camera,path,scale);
     controls.enable(!player || !!eye,player,camera);
     const free=inside && !player;
     if (free!==(last?.free ?? false)) onFirst(free);
