@@ -34,6 +34,14 @@ assert.equal(item.width,4);
 assert.equal(item.aspect,4);
 assert.equal(item.movement,true);
 assert.equal(plan.walls[0].is_open,true);
+assert.equal(plan.walls[0].wall_height,null);
+const elevated = normalize({...base,
+  map_walls:[{...base.map_walls[0],elevation:-1,wall_height:2.5}],
+  map_lights:[{...base.map_lights[0],elevation:1.7}]}).plan;
+assert.equal(elevated.walls[0].elevation,-1);
+assert.equal(elevated.walls[0].wall_height,2.5);
+assert.equal(elevated.lights[0].elevation,1.7);
+assert.throws(() => normalize({...base,map_walls:[{...base.map_walls[0],wall_height:0}]}));
 assert.equal(plan.walls[1].blocks,"movement");
 assert.equal(plan.lights[0].hidden,true);
 assert.equal(plan.pins[0].data.revealMeters,1);

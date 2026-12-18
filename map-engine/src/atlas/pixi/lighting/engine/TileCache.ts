@@ -1,3 +1,4 @@
+import { section } from '../../../../engine/heights';
 import type { Renderer, RenderTexture } from 'pixi.js';
 import type { WallSegment } from '../../../types/wallTypes';
 import { LIGHT_REACH, wallRadius } from '../../../lighting/lightingConstants';
@@ -121,13 +122,15 @@ export class TileCache {
         entry = { light, tile: null, build: null };
         this.entries.set(light.key, entry);
       }
-      if (entry.tile && touches(entry.tile.rect, changed)) {
+      if (entry.tile && (entry.light.elevation !== light.elevation || touches(entry.tile.rect, changed))) {
         this.dropTile(entry);
         dirty = true;
       }
       this.cancel(entry);
       if (near === null) near = lightSegmentsNear(walls);
-      const build = this.begin(light, blocking, walls, near);
+      const slice = section(walls, light.elevation ?? 0);
+      const build = slice === walls ? this.begin(light, blocking, walls, near)
+        : this.begin(light, splitBlocking(slice, 'light'), slice, lightSegmentsNear(slice));
       entry.build = build;
       if (build) started = true;
       if (build?.job.moving) {
@@ -283,7 +286,7 @@ function destroyTile(tile: Tile | null): void {
 
 /** Whether two lights trace the same tile: an area light's by its area, its reach and its bright range, which weigh its rays. */
 function sameShape(a: EngineLight, b: EngineLight): boolean {
-  return a.x === b.x && a.y === b.y && a.dim === b.dim && a.flame === b.flame && a.surface === b.surface && (!a.surface || a.bright === b.bright);
+  return a.elevation === b.elevation && a.x === b.x && a.y === b.y && a.dim === b.dim && a.flame === b.flame && a.surface === b.surface && (!a.surface || a.bright === b.bright);
 }
 
 function touches(rect: Rect | null, changed: readonly Rect[] | 'all'): boolean {

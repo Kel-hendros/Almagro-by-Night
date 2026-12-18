@@ -580,13 +580,13 @@ export class TokenLayer {
       this.turnTo(drag.turn, world, event.altKey);
       return;
     }
-    const limits = this.movementLimits();
     const dx = x - start.x;
     const dy = y - start.y;
     for (const [each, from] of drag.starts) {
       const other = this.views.get(each);
       if (!other) continue;
       // La visión, la regla y el arrastre remoto reciben solo el punto alcanzado.
+      const limits = this.movementLimits(other.drawn);
       const target = dragPosition(limits, first ? from : other.target, { x: from.x + dx, y: from.y + dy });
       const limited = !this.deps.canEdit() && each === drag.id ? this.deps.limitDrag?.(each, target) : undefined;
       if (each === drag.id) drag.limitedDrop = limited?.drop;
@@ -600,8 +600,8 @@ export class TokenLayer {
     this.deps.onShownChange?.();
   }
 
-  private movementLimits() {
-    return movementLimits(this.deps.canEdit(), blockingWalls(this.deps.store.getState()), this.deps.bounds());
+  private movementLimits(token: MapToken) {
+    return movementLimits(this.deps.canEdit(), blockingWalls(this.deps.store.getState()), this.deps.bounds(), token);
   }
 
   private endDrag(id: string): void {
@@ -627,13 +627,13 @@ export class TokenLayer {
       if (drag.turn) this.endTurn(drag.turn);
       return;
     }
-    const limits = this.movementLimits();
     // moveToken dispara sync() de inmediato y restablece los destinos de los demás.
     // Primero resolver el ajuste de todo el grupo, luego publicar una sola vez.
     const positions: TokenPosition[] = [];
     for (const each of drag.starts.keys()) {
       const other = this.views.get(each);
       if (!other) continue;
+      const limits = this.movementLimits(other.drawn);
       const snapped = each === drag.id && drag.limitedDrop ? drag.limitedDrop
         : isDecor(other.drawn) ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
       other.target = snapped;

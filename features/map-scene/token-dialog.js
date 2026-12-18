@@ -77,6 +77,7 @@
     const line = element("div", "atlas-edit-token__input-row");
     const input = element("input", "atlas-input");
     input.type = "number";
+    input.step = "any";
     input.id = nextId();
     label.htmlFor = input.id;
     const clear = element("button", "btn btn--ghost btn--icon atlas-edit-token__clear-btn");

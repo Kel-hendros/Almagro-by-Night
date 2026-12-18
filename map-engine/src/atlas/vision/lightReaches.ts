@@ -1,3 +1,4 @@
+import { section } from '../../engine/heights';
 import type { WallSegment } from '../types/wallTypes';
 import { areaLightReach, kindOf, lightReach, type LightReach } from './sight';
 import { sameCone } from './visionCone';
@@ -61,7 +62,9 @@ export class LightReaches {
     this.sampling = sampling;
     this.reflection = reflection;
     const next = new Map<string, Entry>();
+    const allWalls = walls;
     for (const light of lights) {
+      const walls = section(allWalls, light.elevation ?? 0);
       const { key, x, y, bright, dim, surface } = light;
       const cached = this.entries.get(key);
       // A darkness gives nothing back.

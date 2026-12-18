@@ -1,3 +1,4 @@
+import { DEFAULT_BODY, section, type Body } from './heights';
 import { sealedWalls } from '../atlas/lighting/sealWalls';
 import { segOf } from '../atlas/lighting/segments';
 import { movementWalls, type MapSize } from '../atlas/online/movement/movementWalls';
@@ -150,10 +151,11 @@ export function lightingBarriers(walls: Walls, texel: number): readonly WallSegm
   return layer.light.walls;
 }
 
-export function movementBarriers(walls: Walls, map: MapSize | null): MoveWalls {
+export function movementBarriers(walls: Walls, map: MapSize | null, body?: Body): MoveWalls {
   const layer = layers.get(walls);
-  if (!layer) return movementWalls(wallSegments(walls), map);
-  const base = movementWalls(layer.base, map);
+  const linesAtBody = section(layer?.base ?? wallSegments(walls), body?.elevation ?? 0, body?.bodyHeight ?? DEFAULT_BODY);
+  const base = movementWalls(linesAtBody, map);
+  if (!layer) return base;
   if (layer.movement?.base === base) return layer.movement.walls;
   const extra = layer.outlines.filter((s) => !s.passable);
   if (!extra.length) return base;

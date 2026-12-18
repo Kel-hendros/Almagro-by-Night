@@ -85,6 +85,7 @@ export function normalize(d) {
     requireField(w.x1 !== w.x2 || w.y1 !== w.y2, "muro sin largo");
     requireField(!(w.locked && w.is_open), "puerta abierta con llave");
     return {
+      elevation: optional(w.elevation,num), wall_height: optional(w.wall_height,positive),
       type, x1:num(w.x1), y1:num(w.y1), x2:num(w.x2), y2:num(w.y2),
       is_open: bool(w.is_open), locked: bool(w.locked), secret: bool(w.secret),
       blocks: choice(w.blocks ?? null, [null,"movement","light","sight"]),
@@ -94,6 +95,7 @@ export function normalize(d) {
     };
   });
   const lights = list(d.map_lights, 256).map(l => ({
+    elevation: optional(l.elevation,num),
     id:id(l.id), ...point(l), bright: num(l.bright,0), dim: num(l.dim,l.bright),
     intensity: num(l.intensity ?? 1,0), color: color(l.color ?? "#ffffff"),
     animation: choice(l.animation ?? "none", ["none","torch","candle","pulse","magic","smoulder"]),

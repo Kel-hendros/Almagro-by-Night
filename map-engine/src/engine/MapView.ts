@@ -1001,10 +1001,10 @@ export class MapView {
   }
 
   /** Durante el arrastre medir hasta la misma casilla que se confirmaría al soltar. */
-  travelLeg(path: Point[], point: Point, previewSize?: number, remaining?: number) {
+  travelLeg(path: Point[], point: Point, previewSize?: number, remaining?: number, tokenId?: string) {
     const state = this.store.getState();
     const { size, metersPerCell } = state.grid;
-    const limits = movementLimits(this.canEdit(), blockingWalls(state), this.map.worldRect);
+    const limits = movementLimits(this.canEdit(), blockingWalls(state), this.map.worldRect, tokenId ? state.tokens[tokenId] : undefined);
     const end = previewSize === undefined ? point : dropPosition(limits, point, previewSize, this.grid);
     if (remaining !== undefined) return explorationLeg(limits, path, point, end, metersPerCell / size, remaining);
     return travelLeg(limits, path, point, end, metersPerCell / size);

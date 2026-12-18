@@ -60,6 +60,9 @@ interface Values {
   showNameplate: boolean;
   /** Su velocidad propia, en metros, como se escribe; vacío sigue la de su ficha, y si no la del mapa. */
   speed: string;
+  elevation: string;
+  bodyHeight: string;
+  eyeHeight: string;
   /** Como se escriben: en metros y en grados; vacío es sin límite, y todo alrededor. */
   vision: { enabled: boolean; range: string; angle: string };
   /** La luz se guarda aunque esté apagada, así volver a prenderla no pierde nada (`LightForm` de Atlas). */
@@ -100,6 +103,9 @@ export class TokenDialogHost {
       name: token.name,
       showNameplate: token.showNameplate ?? false,
       speed: numberText(token.speed),
+      elevation: numberText(token.elevation),
+      bodyHeight: numberText(token.bodyHeight),
+      eyeHeight: numberText(token.eyeHeight),
       vision: { enabled: vision.enabled, range: numberText(vision.range), angle: numberText(vision.angle) },
       light: { on: token.light !== undefined, emission: token.light ?? emissionOf(defaultLightPreset(this.deps.atlas.lightPresets())) },
     };
@@ -131,6 +137,9 @@ export class TokenDialogHost {
     const changes: TokenChanges = {
       ...(changed('name') && { name: values.name.trim() || current?.name }),
       ...(changed('showNameplate') && { showNameplate: values.showNameplate || undefined }),
+      ...(changed('elevation') && { elevation: Number.isFinite(Number(values.elevation)) ? Number(values.elevation) || undefined : undefined }),
+      ...(changed('bodyHeight') && { bodyHeight: positiveNumber(parseNumberText(values.bodyHeight)) }),
+      ...(changed('eyeHeight') && { eyeHeight: positiveNumber(parseNumberText(values.eyeHeight)) }),
       ...(changed('speed') && { speed: positiveNumber(parseNumberText(values.speed)) }),
       ...(changed('vision') && current && { vision: visionFromValues(values.vision, current) }),
       ...(changed('light') && { light: values.light.on ? values.light.emission : undefined }),
@@ -166,6 +175,23 @@ export class TokenDialogHost {
             id: 'speed', label: unit ? t('vision.withUnit', { label: t('editToken.speed'), unit }) : t('editToken.speed'), text: values.speed,
             placeholder: inherited, resetLabel: sheetSpeed !== undefined ? 'Volver a la de su ficha' : 'Volver a la del mapa', min: 0,
             typed: (speed: string) => this.set({ speed }),
+          }, {
+            id: 'elevation', label: 'Elevación de los pies (m)', text: values.elevation,
+            placeholder: '0', resetLabel: 'Volver al suelo', min: -100000,
+            typed: (elevation) => this.set({ elevation }),
+          }],
+        },
+        {
+          type: 'numbers', id: 'heights',
+          fields: [{
+            id: 'bodyHeight', label: 'Estatura (m)', text: values.bodyHeight,
+            placeholder: '1,80', resetLabel: 'Usar estatura inicial', min: 0,
+            typed: (bodyHeight) => this.set({ bodyHeight }),
+          }, {
+            id: 'eyeHeight', label: 'Ojos desde los pies (m)', text: values.eyeHeight,
+            placeholder: '93 % de la estatura', resetLabel: 'Calcular según estatura', min: 0,
+            hint: 'La mirada y la luz de la ficha usan esta altura, hasta el máximo de su estatura.',
+            typed: (eyeHeight) => this.set({ eyeHeight }),
           }],
         },
       ],

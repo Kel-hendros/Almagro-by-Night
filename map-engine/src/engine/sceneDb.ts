@@ -45,6 +45,8 @@ export interface NewToken {
   hidden?: boolean;
   showNameplate?: boolean;
   elevation?: number;
+  bodyHeight?: number;
+  eyeHeight?: number;
   rotation?: number;
   speed?: number;
   speedKind?: string;
@@ -150,6 +152,8 @@ interface SceneRow {
 }
 
 interface WallRow {
+  elevation?: number | null;
+  wall_height?: number | null;
   id: string;
   scene_id: string;
   x1: number;
@@ -169,6 +173,7 @@ interface WallRow {
 }
 
 interface LightRow {
+  elevation?: number | null;
   id: string;
   scene_id: string;
   x: number;
@@ -234,6 +239,8 @@ interface TokenRow {
   show_nameplate: boolean;
   /** Altura sobre el piso, en metros; null es en el piso. */
   elevation: number | null;
+  body_height?: number | null;
+  eye_height?: number | null;
   /** Giro, en grados; null es sin girar. */
   rotation: number | null;
   /** Las velocidades que calculó su ficha ([{ name, speed }], en metros): las pone la base de datos, acá no se escriben. */
@@ -285,6 +292,8 @@ const tokenFromRow = (row: TokenRow): MapToken => ({
   ...(row.hidden && { hidden: true }),
   ...(row.show_nameplate && { showNameplate: true }),
   ...(typeof row.elevation === 'number' && row.elevation !== 0 && { elevation: row.elevation }),
+  ...(row.body_height != null && { bodyHeight: row.body_height }),
+  ...(row.eye_height != null && { eyeHeight: row.eye_height }),
   ...(typeof row.rotation === 'number' && { rotation: row.rotation }),
   ...(speedsFromRow(row.speeds) && { speeds: speedsFromRow(row.speeds)! }),
   ...(typeof row.speed === 'number' && row.speed > 0 && { speed: row.speed }),
@@ -307,6 +316,8 @@ const tokenRowOf = (sceneId: string, token: NewToken): Omit<TokenRow, 'id'> => (
   hidden: !!token.hidden,
   show_nameplate: !!token.showNameplate,
   elevation: token.elevation ?? null,
+  ...(token.bodyHeight !== undefined && { body_height: token.bodyHeight }),
+  ...(token.eyeHeight !== undefined && { eye_height: token.eyeHeight }),
   rotation: token.rotation ?? null,
   speed: token.speed ?? null,
   speed_kind: token.speedKind ?? null,
@@ -324,6 +335,8 @@ function tokenRowChanges(changes: TokenChanges): Partial<TokenRow> {
   if ('hidden' in changes) row.hidden = !!changes.hidden;
   if ('showNameplate' in changes) row.show_nameplate = !!changes.showNameplate;
   if ('elevation' in changes) row.elevation = changes.elevation ?? null;
+  if ('bodyHeight' in changes) row.body_height = changes.bodyHeight ?? null;
+  if ('eyeHeight' in changes) row.eye_height = changes.eyeHeight ?? null;
   if ('rotation' in changes) row.rotation = changes.rotation ?? null;
   if ('speed' in changes) row.speed = changes.speed ?? null;
   if ('speedKind' in changes) row.speed_kind = changes.speedKind ?? null;
@@ -359,6 +372,8 @@ const sameWeather = (a: SceneWeather | null, b: SceneWeather | null): boolean =>
   a === b || (!!a && !!b && a.kind === b.kind && a.direction === b.direction && a.speed === b.speed && a.density === b.density);
 
 const wallFromRow = (row: WallRow): MapWall => ({
+  ...(row.elevation != null && { elevation: row.elevation }),
+  ...(row.wall_height != null && { wallHeight: row.wall_height }),
   id: row.id,
   x1: row.x1,
   y1: row.y1,
@@ -376,7 +391,9 @@ const wallFromRow = (row: WallRow): MapWall => ({
   ...(row.floor != null && { floor: row.floor }),
 });
 
-const wallToRow = (wall: MapWall, sceneId: string): WallRow => ({
+const wallToRow = (wall: MapWall, sceneId: string, previous?: MapWall): WallRow => ({
+  ...((wall.elevation !== undefined || previous?.elevation !== undefined) && { elevation: wall.elevation ?? null }),
+  ...((wall.wallHeight !== undefined || previous?.wallHeight !== undefined) && { wall_height: wall.wallHeight ?? null }),
   id: wall.id,
   scene_id: sceneId,
   x1: wall.x1,
@@ -396,6 +413,7 @@ const wallToRow = (wall: MapWall, sceneId: string): WallRow => ({
 });
 
 const lightFromRow = (row: LightRow): MapLight => ({
+  ...(row.elevation != null && { elevation: row.elevation }),
   id: row.id,
   x: row.x,
   y: row.y,
@@ -416,7 +434,8 @@ const lightFromRow = (row: LightRow): MapLight => ({
   ...(row.active_below_ambient != null && { activeBelowAmbient: row.active_below_ambient }),
 });
 
-const lightToRow = (light: MapLight, sceneId: string): LightRow => ({
+const lightToRow = (light: MapLight, sceneId: string, previous?: MapLight): LightRow => ({
+  ...((light.elevation !== undefined || previous?.elevation !== undefined) && { elevation: light.elevation ?? null }),
   id: light.id,
   scene_id: sceneId,
   x: light.x,
@@ -545,7 +564,7 @@ function syncedRows<T extends { id: string }, R extends { id: string }>(deps: {
   client: SupabaseClient;
   table: string;
   fromRow(row: R): T;
-  toRow(item: T): object;
+  toRow(item: T, previous: T | undefined): object;
   current(): Record<string, T>;
   put(item: T): void;
   remove(id: string): void;
@@ -597,7 +616,7 @@ function syncedRows<T extends { id: string }, R extends { id: string }>(deps: {
       if (!changed.length && !removed.length) return null;
       for (const item of changed) expectEcho(item.id, 1);
       const [upserted, deleted] = await Promise.all([
-        changed.length ? deps.client.from(deps.table).upsert(changed.map(deps.toRow)) : { error: null },
+        changed.length ? deps.client.from(deps.table).upsert(changed.map(item => deps.toRow(item, saved.get(item.id)))) : { error: null },
         (async (): Promise<{ error: unknown }> => {
           for (let from = 0; from < removed.length; from += DELETE_BATCH) {
             const { error } = await deps.client.from(deps.table).delete().in('id', removed.slice(from, from + DELETE_BATCH));
@@ -667,7 +686,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client,
     table: 'map_walls',
     fromRow: wallFromRow,
-    toRow: (wall) => wallToRow(wall, sceneId),
+    toRow: (wall, previous) => wallToRow(wall, sceneId, previous),
     current: () => store.getState().walls,
     put: (wall) => runUntracked(store, () => store.getState().putWall(wall)),
     remove: (id) => runUntracked(store, () => store.getState().removeWall(id)),
@@ -676,7 +695,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client,
     table: 'map_lights',
     fromRow: lightFromRow,
-    toRow: (light) => lightToRow(light, sceneId),
+    toRow: (light, previous) => lightToRow(light, sceneId, previous),
     current: () => store.getState().lights,
     put: (light) => runUntracked(store, () => store.getState().putLight(light)),
     remove: (id) => runUntracked(store, () => store.getState().removeLight(id)),

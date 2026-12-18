@@ -97,14 +97,43 @@ MAP_EDITS = {
     ],
     # La propiedad de paso no afecta los cálculos de visión o luz.
     'types/wallTypes.ts': [
-        (r"^  blocks\?: WallBlocks .*;$", r"\g<0>\n  passable?: boolean | undefined;"),
+        (r"^  blocks\?: WallBlocks .*;$", r"\g<0>\n  passable?: boolean | undefined;\n  elevation?: number | undefined;\n  wallHeight?: number | undefined;"),
     ],
     'lighting/segments.ts': [
-        (r"'blocks' \| 'limited' \| 'floor'", r"'blocks' | 'passable' | 'limited' | 'floor'"),
-        (r"^    \.\.\.\(wall\.blocks !== undefined .*,$", r"\g<0>\n    ...(wall.passable && { passable: true }),"),
+        (r"'blocks' \| 'limited' \| 'floor'", r"'blocks' | 'passable' | 'elevation' | 'wallHeight' | 'limited' | 'floor'"),
+        (r"^    \.\.\.\(wall\.blocks !== undefined .*,$", r"\g<0>\n    ...(wall.passable && { passable: true }),\n    ...(wall.elevation !== undefined && { elevation: wall.elevation }),\n    ...(wall.wallHeight !== undefined && { wallHeight: wall.wallHeight }),"),
+        (r'else if \(wall.direction\) oneWay.push\(wall\);', "else if (wall.direction || (channel === 'light' && (wall.elevation !== undefined || wall.wallHeight !== undefined))) oneWay.push(wall);"),
+    ],
+    # Los muros de altura variable comparten el campo GPU por fuente de los unidireccionales.
+    'pixi/lighting/lightEdits.ts': [
+        (r"'hidden' \| 'activeBelowAmbient' \| 'rotation'", "'hidden' | 'activeBelowAmbient' | 'rotation' | 'elevation'"),
+    ],
+    'types/lightingTypes.ts': [
+        (r"^export interface LightSource extends OnLevels \{", r"\g<0>\n  elevation?: number;"),
+    ],
+    'pixi/lighting/engine/types.ts': [
+        (r"^export interface EngineLight \{", r"\g<0>\n  elevation?: number;"),
+    ],
+    'lighting/wallChanges.ts': [
+        (r'a.type === b.type &&', 'a.elevation === b.elevation && a.wallHeight === b.wallHeight && a.type === b.type &&'),
+    ],
+    'pixi/lighting/engine/SceneMaps.ts': [
+        (r'return x.key === y.key &&', 'return x.elevation === y.elevation && x.key === y.key &&'),
+    ],
+    'pixi/lighting/engine/TileCache.ts': [
+        (r'\A', "import { section } from '../../../../engine/heights';\n"),
+        (r'return a.x === b.x &&', 'return a.elevation === b.elevation && a.x === b.x &&'),
+        (r'if \(entry.tile && touches\(entry.tile.rect, changed\)\)', 'if (entry.tile && (entry.light.elevation !== light.elevation || touches(entry.tile.rect, changed)))'),
+        (r'const build = this.begin\(light, blocking, walls, near\);', '''const slice = section(walls, light.elevation ?? 0);
+      const build = slice === walls ? this.begin(light, blocking, walls, near)
+        : this.begin(light, splitBlocking(slice, 'light'), slice, lightSegmentsNear(slice));'''),
+    ],
+    'vision/lightReaches.ts': [
+        (r'\A', "import { section } from '../../engine/heights';\n"),
+        (r'    for \(const light of lights\) \{', r'    const allWalls = walls;\n    for (const light of lights) {\n      const walls = section(allWalls, light.elevation ?? 0);'),
     ],
     'lighting/wallCarving.ts': [
-        (r"&& !wall\.blocks && !wall\.limited;", r"&& !wall.blocks && !wall.limited && !wall.passable;"),
+        (r"&& !wall\.blocks && !wall\.limited;", r"&& !wall.blocks && !wall.limited && !wall.passable && wall.wallHeight === undefined && wall.elevation === undefined;"),
     ],
     'online/movement/movementWalls.ts': [
         (r"every wall but\n \* an open door", "every wall but\n * a passable wall or an open door"),
@@ -136,7 +165,7 @@ MAP_EDITS = {
     ],
     'pixi/lighting/lightingMenus.ts': [
         (r"^import type \{ WallChannel \} from .*;\n", ""),
-        (r"^  // What the selected walls block[\s\S]*?^  // A hedge", "  entries.push(context.blockingMenu(selected));\n  // A hedge"),
+        (r"^  // What the selected walls block[\s\S]*?^  // A hedge", "  entries.push(context.blockingMenu(selected), context.heightMenu(selected));\n  // A hedge"),
         (r"^  if \(segment\?\.type === 'solid'\) \{$", r'''  if (segment?.type === 'solid') {
     const isWindow = () => {
       const current = levelObjects(store.getState()).walls[segment.id];
@@ -157,7 +186,7 @@ MAP_EDITS = {
     const pieces = current?.type === 'solid' && splitWall(current, { x: worldX, y: worldY });
     if (pieces) walls.apply({ remove: [hitSegment.id], add: pieces });
   }"""),
-        (r'^  lightAt: .*;$', r'\g<0>\n  duplicateLight(lightId: string): void;\n  blockingMenu(ids: string[]): ContextMenuEntry;'),
+        (r'^  lightAt: .*;$', r'\g<0>\n  duplicateLight(lightId: string): void;\n  blockingMenu(ids: string[]): ContextMenuEntry;\n  heightMenu(ids: string[]): ContextMenuEntry;'),
         (r'^  const entries = lightMenuEntries\(context.store, lightId\);$',
          r"\g<0>" + "\n  if (entries.length) entries.splice(-1, 0, { type: 'item', label: t('common.duplicate'), icon: 'files', onClick: () => context.duplicateLight(lightId) });"),
     ],
@@ -343,6 +372,10 @@ def closure(entries, app, replaced):
             continue
         source = map_source(relative, open(replaced.get(relative, path), encoding='utf-8').read())
         for spec in IMPORT.findall(source) + DYNAMIC.findall(source):
+            # Los adaptadores BABN ya viven en src/engine, fuera del checkout de Atlas.
+            local = os.path.normpath(os.path.join(os.path.dirname(relative), spec))
+            if local in ('../engine/poiIcons', '../engine/heights'):
+                continue
             target = resolve(path, spec)
             if target is None:
                 external.add(spec)

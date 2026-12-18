@@ -62,4 +62,4 @@ Ejemplo con una mesa, una lámpara y una puerta. Los archivos indicados en `imag
 
 ## Instalación y pruebas
 
-Aplicar [map_import_scenario.sql](../sql/map_import_scenario.sql) sobre la base de encuentros actualizada antes de habilitar la interfaz. Ejecutar `node tests/map-encounters/scenario.mjs` desde la raíz. Para probar en una crónica local, importar, volver a seleccionar el archivo y comprobar que el contador de nuevos sea cero. Cancelar la segunda vista previa. Mover la mesa, verificar la lámpara y su luz, separar la lámpara y volver a mover la mesa.
+Aplicar [map_heights.sql](../sql/map_heights.sql) y luego [map_import_scenario.sql](../sql/map_import_scenario.sql) sobre la base de encuentros actualizada antes de habilitar la interfaz. Ejecutar `node tests/map-encounters/scenario.mjs` desde la raíz. Para probar en una crónica local, importar, volver a seleccionar el archivo y comprobar que el contador de nuevos sea cero. Cancelar la segunda vista previa. Mover la mesa, verificar la lámpara y su luz, separar la lámpara y volver a mover la mesa.

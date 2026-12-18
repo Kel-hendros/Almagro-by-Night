@@ -148,7 +148,7 @@
         drag = { action: c, size: token.size, path: [{ x: token.x, y: token.y }] };
       }
       drag.leg = view.travelLeg(drag.path, { x, y }, drag.size,
-        limit ? Math.max(0, c.range.max - spent(c)) : undefined);
+        limit ? Math.max(0, c.range.max - spent(c)) : undefined, id);
       paint();
       return drag.leg;
     }
@@ -156,7 +156,7 @@
     function drop(id, x, y) {
       const c = current;
       if (c?.id !== id || c.exploring || drag?.action !== c) return false;
-      const distance = c.forced ? 0 : view.travelLeg(drag.path, { x, y }).meters;
+      const distance = c.forced ? 0 : view.travelLeg(drag.path, { x, y }, undefined, undefined, id).meters;
       drag = null;
       c.pending += distance;
       c.busy++;

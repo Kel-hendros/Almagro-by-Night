@@ -9,6 +9,7 @@ import type { ReflectionPart } from '../../../vision/reflectedLight';
 
 /** A light in world pixels with its steady settings; colour is linear and already tinted. */
 export interface EngineLight {
+  elevation?: number;
   key: string;
   x: number;
   y: number;

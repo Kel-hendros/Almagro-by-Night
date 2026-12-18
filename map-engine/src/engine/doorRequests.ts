@@ -1,3 +1,4 @@
+import { overlapsBody } from './heights';
 import { computeTokenPixelSize } from '../atlas/pixi/token-renderer/tokenSizing';
 import { doorMiddle } from '../atlas/vision/doorSight';
 import { reaches } from '../atlas/online/movement/wallCollision';
@@ -18,7 +19,7 @@ function participant(token: MapToken | undefined): boolean {
 function distanceFromEdge(token: MapToken, wall: MapWall, state: SceneState): number {
   const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1;
   const length2 = dx * dx + dy * dy;
-  if (!length2 || token.hidden || !participant(token)) return Infinity;
+  if (!length2 || !overlapsBody(wall, token) || token.hidden || !participant(token)) return Infinity;
   const t = Math.min(1, Math.max(0, ((token.x - wall.x1) * dx + (token.y - wall.y1) * dy) / length2));
   const x = wall.x1 + t * dx - token.x, y = wall.y1 + t * dy - token.y;
   const d = Math.hypot(x, y);
@@ -26,7 +27,7 @@ function distanceFromEdge(token: MapToken, wall: MapWall, state: SceneState): nu
   const away = d - computeTokenPixelSize(cell, token.size) / 2;
   if (away > REACH_CELLS * cell) return Infinity;
   // No pedir a través de otra pared, incluso con la iluminación apagada.
-  const walls = movementBarriers(blockingWalls(state), null);
+  const walls = movementBarriers(blockingWalls(state), null, token);
   if (d <= walls.gap + 0.01) return away;
   const share = (d - walls.gap - 0.01) / d;
   return reaches(walls, token, { x: token.x + x * share, y: token.y + y * share }) ? away : Infinity;

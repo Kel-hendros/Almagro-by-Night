@@ -28,9 +28,14 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `lighting/lightSelection.ts`
 - `lighting/segments.ts`
 - `lighting/wallCarving.ts`
+- `lighting/wallChanges.ts`
 - `measure/auraArea.ts`
 - `online/movement/movementWalls.ts`
 - `packages/components/toolbar/tool-options-bar.scss`
+- `pixi/lighting/engine/SceneMaps.ts`
+- `pixi/lighting/engine/TileCache.ts`
+- `pixi/lighting/engine/types.ts`
+- `pixi/lighting/lightEdits.ts`
 - `pixi/lighting/lightingMenus.ts`
 - `pixi/lighting/roomBucket.ts`
 - `pixi/lighting/wallEdits.ts`
@@ -45,10 +50,12 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `styles/_main-rules.scss`
 - `styles/_tokens.scss`
 - `types.ts`
+- `types/lightingTypes.ts`
 - `types/pinIconPaths.ts`
 - `types/pinIcons.ts`
 - `types/wallTypes.ts`
 - `types/widgetIcons.ts`
+- `vision/lightReaches.ts`
 - `vision/measureOrigin.ts`
 
 ## Reemplazos

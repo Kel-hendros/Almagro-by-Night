@@ -17,6 +17,7 @@ try {
   const { drawWindowIcons } = await server.ssrLoadModule('/src/engine/windowIcons.ts');
   const { DoorPlacement } = await server.ssrLoadModule('/src/atlas/pixi/vision/DoorPlacement.ts');
   const { WallInteraction } = await server.ssrLoadModule('/src/atlas/pixi/vision/WallInteraction.ts');
+  const { heightMenu } = await server.ssrLoadModule('/src/engine/heightMenu.ts');
   const { wallBlockingMenu } = await server.ssrLoadModule('/src/engine/wallBlockingMenu.ts');
   const { showWallMenu } = await server.ssrLoadModule('/src/atlas/pixi/lighting/lightingMenus.ts');
   const { getHistoryStore } = await server.ssrLoadModule('/src/atlas/stores/history.ts');
@@ -29,7 +30,7 @@ try {
   };
   const walls = new WallInteraction(store, renderer);
   const doors = new DoorPlacement(store, renderer, walls);
-  const menu = { store, walls, doors, wallRenderer: renderer, blockingMenu: (ids) => wallBlockingMenu(store, ids, renderer), lightAt: () => null };
+  const menu = { store, walls, doors, wallRenderer: renderer, heightMenu: (ids) => heightMenu(store, ids, renderer), blockingMenu: (ids) => wallBlockingMenu(store, ids, renderer), lightAt: () => null };
   const click = (label) => {
     showWallMenu(menu, 150, 100, 0, 0);
     const item = entries.find((e) => e.label === label && (!e.visible || e.visible()));
