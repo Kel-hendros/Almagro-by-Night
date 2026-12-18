@@ -306,6 +306,24 @@ try {
   await page.evaluate(async()=>{await window.attach();layer.destroy();});
   assert.equal(await page.locator('canvas').count(),1);
   assert.deepEqual(await page.evaluate(()=>[state().tokens.pj.x,state().tokens.pj.y]),[open.x,open.y]);
+  // Dos tramos de piso contiguos. El zaguán se encuadra y acepta
+  // indicadores en planta aunque la capa de las azoteas esté apagada.
+  for (const kind of ['floor','hall']) {
+    data.models[kind]=file;
+    data.catalog[kind]={kind};
+  }
+  room.instances=['floor','hall'].map((asset,i)=>({
+    id:asset,asset,matrix:[0,1,0,-1.2, -1,0,0,-1.5, 0,0,1,.1-i*1.2, 0,0,0,1],
+  }));
+  await page.evaluate(async()=>{window.gm=true;view.refreshPermissions();await window.attach();});
+  await page.waitForSelector('canvas[data-ready="true"]');
+  const hall=await page.evaluate(()=>{
+    const p=view.viewport.toScreen(1500,880);
+    return {y:view.viewport.center.y,hit:layer.pingPosition(p.x,p.y)};
+  });
+  assert(Math.abs(hall.y-940)<.1,'El encuadre dejó afuera el zaguán');
+  assert(hall.hit && hall.hit.y>820 && hall.hit.y<940,'El zaguán no recibe indicadores en planta');
+  await page.evaluate(()=>layer.destroy());
   assert.deepEqual(errors,[]);
   console.log('OK navegación 2D y 3D, órbita, cámara libre, ojos del jugador, arrastre, GLB, reutilización, medida, fichas, muro, puerta, grilla y desmontaje');
 } finally {

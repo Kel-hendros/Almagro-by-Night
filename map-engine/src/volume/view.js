@@ -55,12 +55,20 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const sky = new T.HemisphereLight(0xc6e6ff,0xc19783,room.ambient);
   scene.add(sky);
   const floor = new T.Box3();
+  const sections = [];
   const roof = 1, exterior = 2, occluded = 3;
   for (const e of entries) {
     scene.add(e.root);
-    if (e.d.kind==='floor') floor.expandByObject(e.root);
-    const layer = e.d.kind==='ceiling' ? roof :
-      ['exterior','hall'].includes(e.d.kind) ? exterior : 0;
+    if (e.d.kind==='floor' || e.d.kind==='hall') {
+      const bounds=new T.Box3().setFromObject(e.root);
+      if (!bounds.isEmpty()) {
+        // El GLB del zaguán también contiene sus paredes. Sólo su huella
+        // amplía el plano de Atlas. La altura sigue siendo la del parquet.
+        if (e.d.kind==='floor') floor.union(bounds);
+        sections.push({entry:e,bounds});
+      }
+    }
+    const layer = e.d.kind==='ceiling' ? roof : e.d.kind==='exterior' ? exterior : 0;
     for (const mesh of e.meshes) mesh.layers.set(layer);
     for (const light of e.root.getObjectsByProperty('isPointLight',true)) light.shadow.camera.layers.enableAll();
     if (e.d.kind === 'door') e.doorId = source.bindings?.[e.id];
@@ -69,7 +77,18 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const surface = floor.clone();
   for (const e of entries) if (e.d.kind==='rug') surface.expandByObject(e.root);
   const level = surface.isEmpty() ? 0 : surface.max.y+.003;
-  const gridLines = floorGrid(scene,floor,level,source.origin,unit);
+  const roomFloor = floor.clone();
+  for (const section of sections) {
+    const {entry,bounds}=section;
+    floor.union(bounds);
+    section.grid=floorGrid(scene,bounds,level,source.origin,unit);
+    if (entry.d.kind==='hall') {
+      // El origen está en el umbral, justo sobre el muro de Atlas. Consultar
+      // el interior para decidir si la puerta deja ver el zaguán.
+      entry.sightPoint=bounds.getCenter(new T.Vector3());
+    }
+  }
+  const contains=(b,p)=>p.x>=b.min.x && p.x<=b.max.x && p.z>=b.min.z && p.z<=b.max.z;
   const marks = signals(scene,source.origin,level);
   let currentCamera;
   const air = atmosphere(scene,entries,exterior);
@@ -77,20 +96,29 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const path = cameraPath(view,source.origin,unit,floor,level);
   // Recortar solo lo que queda entre la cámara y el centro de interés.
   // Cambiar de capa conserva la geometría en los mapas de sombras.
-  const blockers = entries.filter(e=>['wall','door','window','decor','hall'].includes(e.d.kind))
-    .map(e=>({e,box:new T.Box3().setFromObject(e.root).expandByScalar(.07)}));
+  const blockers = entries.filter(e=>['wall','door','window','decor'].includes(e.d.kind))
+    .map(e=>{
+      const box=new T.Box3().setFromObject(e.root).expandByScalar(.07);
+      // Desde adentro se mira por el vano. Retirar el muro compartido
+      // dejaría ver el cielo a ambos lados del zaguán.
+      const partition=(e.d.kind==='wall' || e.d.kind==='door') &&
+        sections.some(s=>s.entry.d.kind==='hall' && box.intersectsBox(s.bounds));
+      return {e,box,partition};
+    });
   const sightRay = new T.Ray(), hit = new T.Vector3();
   function cutaway(camera,inside) {
     const {start,end}=path.sight;
     sightRay.origin.copy(start);
     sightRay.direction.subVectors(end,start).normalize();
     const length=start.distanceTo(end);
-    for (const {e,box} of blockers) {
+    const overFloor=sections.some(s=>contains(s.bounds,start));
+    for (const {e,box,partition} of blockers) {
       const hide=!inside && !camera.isOrthographicCamera &&
-        (box.containsPoint(start) || (sightRay.intersectBox(box,hit) && start.distanceTo(hit)<length-.12));
+        (box.containsPoint(start) || (!(partition && overFloor) &&
+          sightRay.intersectBox(box,hit) && start.distanceTo(hit)<length-.12));
       if (e.cut===hide) continue;
       e.cut=hide;
-      for (const mesh of e.meshes) mesh.layers.set(hide ? occluded : e.d.kind==='hall' ? exterior : 0);
+      for (const mesh of e.meshes) mesh.layers.set(hide ? occluded : 0);
     }
   }
   const rulers = projectedRulers(canvas,view,source.origin,unit,level,floor);
@@ -147,9 +175,9 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     if (free!==(last?.free ?? false)) onFirst(free);
     camera.layers.set(0);
     if (inside) camera.layers.enable(roof);
-    if (inside || (!camera.isOrthographicCamera && (floor.isEmpty() ||
-        (camera.position.x>=floor.min.x && camera.position.x<=floor.max.x &&
-         camera.position.z>=floor.min.z && camera.position.z<=floor.max.z)))) camera.layers.enable(exterior);
+    if (inside || (!camera.isOrthographicCamera && (roomFloor.isEmpty() || contains(roomFloor,camera.position)))) {
+      camera.layers.enable(exterior);
+    }
     cutaway(camera,inside);
     camera.updateMatrixWorld();
     const mode = plan ? 'plan' : inside ? 'first' : 'room';
@@ -157,7 +185,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
 
     for (const e of entries) {
       if (changed) {
-        const {x,z} = e.root.position;
+        const {x,z} = e.sightPoint ?? e.root.position;
         const hidden = player && !frame.visible(ox+x*unit,oy+z*unit);
         e.root.visible = !hidden || ['wall','floor','window','door','ambient','fill','rug','ceiling','exterior'].includes(e.d.kind);
       }
@@ -208,7 +236,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     if (changed) renderer.shadowMap.needsUpdate = true;
     air(time,camera);
     currentCamera = camera;
-    gridLines(state.grid,frame.gridOpacity);
+    for (const {entry,grid} of sections) grid(state.grid,entry.root.visible ? frame.gridOpacity : 0);
     marks.update(camera,frame,unit,time,scale,plan);
     rulers.draw(plan ? null : camera,width,height);
     finish.render(scene,camera,time);
@@ -233,7 +261,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
         1-(clientY-box.top)*2/box.height),currentCamera);
       // Si se señaló una ficha o un mueble, apoyar la señal justo debajo.
       const hit=pick(ray,entries,people)?.point;
-      if (!hit || hit.x<floor.min.x || hit.x>floor.max.x || hit.z<floor.min.z || hit.z>floor.max.z) return null;
+      if (!hit || !sections.some(s=>s.entry.root.visible && contains(s.bounds,hit))) return null;
       return {x:ox+hit.x*unit,y:oy+hit.z*unit};
     },
     show() {

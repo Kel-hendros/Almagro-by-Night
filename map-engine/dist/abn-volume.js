@@ -25620,61 +25620,75 @@ async function mN(e, t, n, r, i, a = () => {}, o = () => !1) {
 	e.dataset.backend = f.backend.isWebGPUBackend ? "webgpu" : "webgl2", f.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1)), f.setClearColor(725012), f.shadowMap.enabled = !0, f.shadowMap.type = 1, f.shadowMap.autoUpdate = !1;
 	let g = new Oo(13035263, 12687235, l.ambient);
 	p.add(g);
-	let _ = new Ut();
+	let _ = new Ut(), v = [];
 	for (let e of h) {
-		p.add(e.root), e.d.kind === "floor" && _.expandByObject(e.root);
-		let t = e.d.kind === "ceiling" ? 1 : ["exterior", "hall"].includes(e.d.kind) ? 2 : 0;
+		if (p.add(e.root), e.d.kind === "floor" || e.d.kind === "hall") {
+			let t = new Ut().setFromObject(e.root);
+			t.isEmpty() || (e.d.kind === "floor" && _.union(t), v.push({
+				entry: e,
+				bounds: t
+			}));
+		}
+		let t = e.d.kind === "ceiling" ? 1 : e.d.kind === "exterior" ? 2 : 0;
 		for (let n of e.meshes) n.layers.set(t);
 		for (let t of e.root.getObjectsByProperty("isPointLight", !0)) t.shadow.camera.layers.enableAll();
 		e.d.kind === "door" && (e.doorId = r.bindings?.[e.id]);
 	}
-	let v = _.clone();
-	for (let e of h) e.d.kind === "rug" && v.expandByObject(e.root);
-	let y = v.isEmpty() ? 0 : v.max.y + .003, b = Vj(p, _, y, r.origin, 100), x = uj(p, r.origin, y), S, C = Gj(p, h, 2), ee = Wj(f, C.beam), w = $j(t, r.origin, 100, _, y), te = h.filter((e) => [
+	let y = _.clone();
+	for (let e of h) e.d.kind === "rug" && y.expandByObject(e.root);
+	let b = y.isEmpty() ? 0 : y.max.y + .003, x = _.clone();
+	for (let e of v) {
+		let { entry: t, bounds: n } = e;
+		_.union(n), e.grid = Vj(p, n, b, r.origin, 100), t.d.kind === "hall" && (t.sightPoint = n.getCenter(new O()));
+	}
+	let S = (e, t) => t.x >= e.min.x && t.x <= e.max.x && t.z >= e.min.z && t.z <= e.max.z, C = uj(p, r.origin, b), ee, w = Gj(p, h, 2), te = Wj(f, w.beam), T = $j(t, r.origin, 100, _, b), ne = h.filter((e) => [
 		"wall",
 		"door",
 		"window",
-		"decor",
-		"hall"
-	].includes(e.d.kind)).map((e) => ({
-		e,
-		box: new Ut().setFromObject(e.root).expandByScalar(.07)
-	})), T = new gn(), ne = new O();
-	function re(e, t) {
-		let { start: n, end: r } = w.sight;
-		T.origin.copy(n), T.direction.subVectors(r, n).normalize();
-		let i = n.distanceTo(r);
-		for (let { e: r, box: a } of te) {
-			let o = !t && !e.isOrthographicCamera && (a.containsPoint(n) || T.intersectBox(a, ne) && n.distanceTo(ne) < i - .12);
-			if (r.cut !== o) {
-				r.cut = o;
-				for (let e of r.meshes) e.layers.set(o ? 3 : r.d.kind === "hall" ? 2 : 0);
+		"decor"
+	].includes(e.d.kind)).map((e) => {
+		let t = new Ut().setFromObject(e.root).expandByScalar(.07);
+		return {
+			e,
+			box: t,
+			partition: (e.d.kind === "wall" || e.d.kind === "door") && v.some((e) => e.entry.d.kind === "hall" && t.intersectsBox(e.bounds))
+		};
+	}), re = new gn(), ie = new O();
+	function ae(e, t) {
+		let { start: n, end: r } = T.sight;
+		re.origin.copy(n), re.direction.subVectors(r, n).normalize();
+		let i = n.distanceTo(r), a = v.some((e) => S(e.bounds, n));
+		for (let { e: r, box: o, partition: s } of ne) {
+			let c = !t && !e.isOrthographicCamera && (o.containsPoint(n) || !(s && a) && re.intersectBox(o, ie) && n.distanceTo(ie) < i - .12);
+			if (r.cut !== c) {
+				r.cut = c;
+				for (let e of r.meshes) e.layers.set(c ? 3 : 0);
 			}
 		}
 	}
-	let ie = Kj(e, t, r.origin, 100, y, _), ae = /* @__PURE__ */ new Map(), oe = /* @__PURE__ */ new Map(), se = Uj(e, t, w, h, ae, r.origin, 100, ie), ce, le = !1, ue = !1, de, fe, pe = 0;
-	function me(e) {
-		let t = new Map((ce.snapshot?.lights ?? []).filter((e) => !e.darkness).map((e) => [e.key, e]));
-		for (let [e, n] of oe) t.has(e) || (n.removeFromParent(), n.dispose(), oe.delete(e));
+	let oe = Kj(e, t, r.origin, 100, b, _), se = /* @__PURE__ */ new Map(), ce = /* @__PURE__ */ new Map(), le = Uj(e, t, T, h, se, r.origin, 100, oe), ue, de = !1, fe = !1, pe, me, he = 0;
+	function ge(e) {
+		let t = new Map((ue.snapshot?.lights ?? []).filter((e) => !e.darkness).map((e) => [e.key, e]));
+		for (let [e, n] of ce) t.has(e) || (n.removeFromParent(), n.dispose(), ce.delete(e));
 		for (let [n, r] of t) {
-			let t = n.startsWith("light:") && ce.state.lights[n.slice(6)], i = oe.get(n);
-			i || (i = new zo(), t && (cN(i), i.shadow.camera.layers.enableAll()), p.add(i), oe.set(n, i)), i.visible = ce.visible(r.x, r.y), i.position.set((r.x - u) / 100, (r.elevation ?? 1) * e, (r.y - d) / 100), t ? i.color.set(t.color) : i.color.setRGB(...r.color), i.intensity = r.intensity * 5 * e * e, i.distance = r.dim / 100;
+			let t = n.startsWith("light:") && ue.state.lights[n.slice(6)], i = ce.get(n);
+			i || (i = new zo(), t && (cN(i), i.shadow.camera.layers.enableAll()), p.add(i), ce.set(n, i)), i.visible = ue.visible(r.x, r.y), i.position.set((r.x - u) / 100, (r.elevation ?? 1) * e, (r.y - d) / 100), t ? i.color.set(t.color) : i.color.setRGB(...r.color), i.intensity = r.intensity * 5 * e * e, i.distance = r.dim / 100;
 		}
-		g.intensity = l.ambient * (ce.state.lighting.enabled ? ce.state.lighting.ambient / .65 : 1);
+		g.intensity = l.ambient * (ue.state.lighting.enabled ? ue.state.lighting.ambient / .65 : 1);
 	}
-	function he(n) {
-		if (!ce || ue) return;
-		let { state: i, player: s, width: c, height: l, snapshot: g, fog: v } = ce, y = i.grid.size / (100 * i.grid.metersPerCell), te = fe?.snapshot !== g || fe?.player !== s || fe?.fog !== v || fe?.scale !== y;
-		(fe?.width !== c || fe.height !== l) && f.setSize(c, l, !1), te && me(y);
-		let T = s ? Object.values(i.tokens).filter((e) => ce.owns(e) && ce.tokenAt(e.id)) : [], ne = T.find(o) ?? T[0], oe = w.update(ce, ne, y, ht.clamp((n - pe) / 1e3, 0, .1)), le = w.aligned, de = w.first;
-		se.enable(!s || !!ne, s, oe);
-		let he = de && !s;
-		he !== (fe?.free ?? !1) && a(he), oe.layers.set(0), de && oe.layers.enable(1), (de || !oe.isOrthographicCamera && (_.isEmpty() || oe.position.x >= _.min.x && oe.position.x <= _.max.x && oe.position.z >= _.min.z && oe.position.z <= _.max.z)) && oe.layers.enable(2), re(oe, de), oe.updateMatrixWorld();
-		let ge = le ? "plan" : de ? "first" : "room";
-		e.dataset.camera !== ge && (e.dataset.camera = ge);
+	function _e(n) {
+		if (!ue || fe) return;
+		let { state: i, player: s, width: c, height: l, snapshot: g, fog: _ } = ue, y = i.grid.size / (100 * i.grid.metersPerCell), b = me?.snapshot !== g || me?.player !== s || me?.fog !== _ || me?.scale !== y;
+		(me?.width !== c || me.height !== l) && f.setSize(c, l, !1), b && ge(y);
+		let ne = s ? Object.values(i.tokens).filter((e) => ue.owns(e) && ue.tokenAt(e.id)) : [], re = ne.find(o) ?? ne[0], ie = T.update(ue, re, y, ht.clamp((n - he) / 1e3, 0, .1)), ce = T.aligned, de = T.first;
+		le.enable(!s || !!re, s, ie);
+		let pe = de && !s;
+		pe !== (me?.free ?? !1) && a(pe), ie.layers.set(0), de && ie.layers.enable(1), (de || !ie.isOrthographicCamera && (x.isEmpty() || S(x, ie.position))) && ie.layers.enable(2), ae(ie, de), ie.updateMatrixWorld();
+		let _e = ce ? "plan" : de ? "first" : "room";
+		e.dataset.camera !== _e && (e.dataset.camera = _e);
 		for (let e of h) {
-			if (te) {
-				let { x: t, z: n } = e.root.position, r = s && !ce.visible(u + t * 100, d + n * 100);
+			if (b) {
+				let { x: t, z: n } = e.sightPoint ?? e.root.position, r = s && !ue.visible(u + t * 100, d + n * 100);
 				e.root.visible = !r || [
 					"wall",
 					"floor",
@@ -25689,59 +25703,61 @@ async function mN(e, t, n, r, i, a = () => {}, o = () => !1) {
 			}
 			if (e.d.kind === "door" && e.doorId) {
 				let t = Number(!!i.walls[e.doorId]?.open);
-				e.progress !== t && (e.progress = ht.clamp(e.progress + Math.sign(t - e.progress) * Math.min(.2, (n - pe) / 420), 0, 1), m.sync(e));
+				e.progress !== t && (e.progress = ht.clamp(e.progress + Math.sign(t - e.progress) * Math.min(.2, (n - he) / 420), 0, 1), m.sync(e));
 			}
 		}
-		for (let [e, t] of ae) !i.tokens[e] || t.userData.image !== i.tokens[e].imageUrl ? (pN(t), ae.delete(e), f.shadowMap.needsUpdate = !0) : t.visible && !ce.tokenAt(e) && (t.visible = !1, f.shadowMap.needsUpdate = !0);
-		let _e = !le && !de ? t.selectedTokens : null;
+		for (let [e, t] of se) !i.tokens[e] || t.userData.image !== i.tokens[e].imageUrl ? (pN(t), se.delete(e), f.shadowMap.needsUpdate = !0) : t.visible && !ue.tokenAt(e) && (t.visible = !1, f.shadowMap.needsUpdate = !0);
+		let ve = !ce && !de ? t.selectedTokens : null;
 		for (let e of Object.values(i.tokens)) {
-			let t = ce.tokenAt(e.id), n = ae.get(e.id), i = !!t && (ne === e || ce.visible(t.x, t.y + t.lift));
-			if (i && !n && (n = fN(e, r), p.add(n), ae.set(e.id, n), f.shadowMap.needsUpdate = !0), !n || (i !== n.visible && (f.shadowMap.needsUpdate = !0), n.visible = i, !i)) continue;
+			let t = ue.tokenAt(e.id), n = se.get(e.id), i = !!t && (re === e || ue.visible(t.x, t.y + t.lift));
+			if (i && !n && (n = fN(e, r), p.add(n), se.set(e.id, n), f.shadowMap.needsUpdate = !0), !n || (i !== n.visible && (f.shadowMap.needsUpdate = !0), n.visible = i, !i)) continue;
 			let a = (t.x - u) / 100, o = (t.y + t.lift - d) / 100, s = .035 + (e.elevation ?? 0) * y, c = (e.bodyHeight ?? 1.8) * y, l = 2 * t.radius / 100;
 			(n.position.x !== a || n.position.z !== o || n.position.y !== s || n.userData.height !== c || n.userData.diameter !== l) && (f.shadowMap.needsUpdate = !0, n.position.set(a, s, o), Object.assign(n.userData, {
 				height: c,
 				diameter: l
 			}));
-			let m = e === ne && (de || oe.position.distanceTo(n.position) < c + .35 * y);
-			n.present(oe, l, c, m, e.color, _e?.includes(e.id), y);
+			let m = e === re && (de || ie.position.distanceTo(n.position) < c + .35 * y);
+			n.present(ie, l, c, m, e.color, ve?.includes(e.id), y);
 		}
-		oN(h, n / 1e3), p.visible = !s || !!ne, te && (f.shadowMap.needsUpdate = !0), C(n, oe), S = oe, b(i.grid, ce.gridOpacity), x.update(oe, ce, 100, n, y, le), ie.draw(le ? null : oe, c, l), ee.render(p, oe, n), fe = {
+		oN(h, n / 1e3), p.visible = !s || !!re, b && (f.shadowMap.needsUpdate = !0), w(n, ie), ee = ie;
+		for (let { entry: e, grid: t } of v) t(i.grid, e.root.visible ? ue.gridOpacity : 0);
+		C.update(ie, ue, 100, n, y, ce), oe.draw(ce ? null : ie, c, l), te.render(p, ie, n), me = {
 			width: c,
 			height: l,
 			player: s,
 			snapshot: g,
-			fog: v,
+			fog: _,
 			scale: y,
-			free: he
-		}, pe = n, e.dataset.ready || (e.dataset.ready = "true");
+			free: pe
+		}, he = n, e.dataset.ready || (e.dataset.ready = "true");
 	}
-	function ge(e) {
-		if (!ue) {
+	function ve(e) {
+		if (!fe) {
 			try {
-				he(e);
+				_e(e);
 			} catch (e) {
 				n(e);
 				return;
 			}
-			de = requestAnimationFrame(ge);
+			pe = requestAnimationFrame(ve);
 		}
 	}
 	return {
-		reset: se.reset,
-		followPing: x.follow,
+		reset: le.reset,
+		followPing: C.follow,
 		pingPosition(t, n) {
-			if (!S || !p.visible || _.isEmpty()) return null;
+			if (!ee || !p.visible || _.isEmpty()) return null;
 			let r = e.getBoundingClientRect(), i = new ds();
-			i.layers.mask = S.layers.mask, i.setFromCamera(new D((t - r.left) * 2 / r.width - 1, 1 - (n - r.top) * 2 / r.height), S);
-			let a = Hj(i, h, ae)?.point;
-			return !a || a.x < _.min.x || a.x > _.max.x || a.z < _.min.z || a.z > _.max.z ? null : {
+			i.layers.mask = ee.layers.mask, i.setFromCamera(new D((t - r.left) * 2 / r.width - 1, 1 - (n - r.top) * 2 / r.height), ee);
+			let a = Hj(i, h, se)?.point;
+			return !a || !v.some((e) => e.entry.root.visible && S(e.bounds, a)) ? null : {
 				x: u + a.x * 100,
 				y: d + a.z * 100
 			};
 		},
 		show() {
-			if (le) return;
-			se.connect(), le = !0;
+			if (de) return;
+			le.connect(), de = !0;
 			let e = _.isEmpty() ? void 0 : {
 				x: u + _.min.x * 100,
 				y: d + _.min.z * 100,
@@ -25749,11 +25765,11 @@ async function mN(e, t, n, r, i, a = () => {}, o = () => !1) {
 				height: (_.max.z - _.min.z) * 100
 			};
 			t.projectFloor((e) => {
-				ce = e;
-			}, e), de = requestAnimationFrame(ge);
+				ue = e;
+			}, e), pe = requestAnimationFrame(ve);
 		},
 		destroy() {
-			ue || (ue = !0, se.destroy(), fe?.free && a(!1), ie.destroy(), x.destroy(), cancelAnimationFrame(de), le && t.projectFloor(), ee.dispose(), pN(p), f.dispose(), e.remove());
+			fe || (fe = !0, le.destroy(), me?.free && a(!1), oe.destroy(), C.destroy(), cancelAnimationFrame(pe), de && t.projectFloor(), te.dispose(), pN(p), f.dispose(), e.remove());
 		}
 	};
 }
