@@ -73,8 +73,31 @@ Las sombras de los focos usan un mapa de profundidad por luz y filtrado PCF. Se 
 
 ### Alcance de la prueba
 
-Las mallas no aportan colisiones. El movimiento y la regla usan los muros de Atlas. Los retratos consultan la visibilidad del motor. Los muebles se ocultan por su punto de origen. La arquitectura y el piso todavía no se recortan por fragmento con la niebla. Las sombras visuales provienen de la geometría y las luces de Three. Dibujar un muro de reglas no construye una pared de madera ni produce una sombra física.
+Las mallas no aportan colisiones. El movimiento y la regla usan los muros de Atlas. Los retratos consultan la visibilidad del motor. Los muebles se ocultan por su punto de origen. Para el jugador, una textura de visibilidad muestrea la función de Atlas al cambiar la visión, la niebla o el rol. Recorta piso, alfombras y grilla. Los muros, puertas y ventanas conservan un margen para que se vea el marco del lado visible. La resolución es de hasta 16 muestras por metro de Blender, con un presupuesto aproximado de 65 mil muestras por escena. Las diagonales pueden verse escalonadas. El Narrador conserva la vista completa. Las sombras visuales provienen de la geometría y las luces de Three. Dibujar un muro de reglas no construye una pared de madera ni produce una sombra física.
 
-La carga del paquete aún es manual. No se genera una imagen 2D ni se convierte un escenario plano a 3D. Los datos de prueba y los retratos quedan fuera del repositorio. En esta prueba el bucket local es público para quien tenga acceso a la red y a las URL.
+La carga local se realiza por línea de comandos. No se genera una imagen 2D ni se convierte un escenario plano a 3D. Los datos de prueba y los retratos quedan fuera del repositorio. En esta prueba el bucket local es público para quien tenga acceso a la red y a las URL.
 
 El módulo usa WebGPU cuando está disponible y WebGL 2 para la conexión HTTP por IP local. Para compilar, ejecutar `npm run build` en `map-engine`. La prueba `node tests/map-encounters/volume.mjs` corre desde la raíz con Playwright y Chrome y no usa la base.
+
+### Mapa de varias habitaciones
+
+La prueba Pasaje de las Violetas usa la misma versión del visor que el gabinete. Combina tres piezas de parquet y dieciséis tramos de mosaico. Cada instancia de tipo `floor` aporta su rectángulo en XZ al encuadre, la grilla, el zoom del Narrador y los indicadores. El espacio entre piezas queda fuera de las superficies. Las puertas y los muros que tocan dos piezas se conservan al mirar desde adentro. El tipo antiguo `hall` se traduce a piso compuesto al cargar la biblioteca.
+
+El alcance actual es un nivel de pisos rectangulares alineados a los ejes. Un piso en L se arma por tramos. Las mallas de mobiliario se pueden girar libremente. Para el mapa local sin imagen se usan 3000 × 2000 unidades. Ajustar el origen para que los tramos queden adentro.
+
+### Exportación e importación local
+
+Los scripts de `scripts/volume-local` usan Blender 5.3, Python 3 y el proyecto Supabase local `localdb`. No se envían archivos a producción. El paquete experimental `.babn3d` es un ZIP con GLB autocontenidos y manifiesto `babn.room/1` identificados por SHA-256, más `atlas.json` con el origen y las reglas de colocación. El importador exige referencias válidas, IDs únicos, matrices invertibles, al menos un piso y una relación uno a uno entre las hojas y las puertas de reglas. Rechaza una bisagra a más de 35 cm de ambos extremos de su tramo.
+
+- En la escena de Blender, `roomId` nombra el paquete, `ambient` controla la base visual, `atlasAmbient` fija el ambiente de reglas y `origin` es el par de coordenadas del cero del modelo en Atlas.
+- Una instancia independiente lleva un `babn_id` persistente y único. Su colección lleva `assetId` y `kind`. Para una puerta, `angle` indica el giro en grados y un único nodo tiene la propiedad `role` igual a `leaf`. Una colección con `libraryFile` reutiliza un GLB de `biblioteca/base.json` junto al archivo de Blender. Para publicar un modelo nuevo se omite ese campo.
+- Los marcadores independientes `rule=solid` y `rule=door` usan su ubicación como inicio y elevación, `end` como el extremo en XY de Blender y `height` como altura. Para una puerta, `bind` contiene el ID de la instancia y `open` su estado inicial. Las luces `rule=light` llevan `color`, `power` y `dim` en metros. Los marcadores pueden estar en una colección oculta. Se leen las transformaciones locales sin padres ni restricciones.
+- Los modelos y el manifiesto se comparten dentro de la carpeta indicada por `--biblioteca`. En la prueba se usó la carpeta existente del gabinete. Los personajes se colocan en Atlas después de importar.
+
+```sh
+blender -b mapa.blend --python-exit-code 1 -P scripts/volume-local/exportar.py
+python3 scripts/volume-local/importar_local.py mapa.babn3d
+python3 scripts/volume-local/importar_local.py mapa.babn3d --crear "$CRONICA_LOCAL" --biblioteca gabinete
+```
+
+Sin `--crear` solo se valida. La última orden necesita Docker, Supabase CLI y la cuenta de prueba narrador@atlas.test con acceso a la crónica. Cada ejecución crea un borrador nuevo, incluso al reutilizar todos los modelos. Atlas permite un encuentro en juego por crónica.
