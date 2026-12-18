@@ -3,7 +3,7 @@ import { Fn, Loop, float, uniformArray, abs, clamp, dot, floor, getViewPosition,
   texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 
 // Acabado del laboratorio después de iluminar. Misma curva y misma exposición en las dos cámaras.
-export function film(renderer,{beams,settings}) {
+export function film(renderer,{beams,settings,source},natural) {
   const image=new T.RenderTarget(1,1,{type:T.HalfFloatType,samples:4});
   const blurA=new T.RenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
   const blurB=blurA.clone();
@@ -33,6 +33,7 @@ export function film(renderer,{beams,settings}) {
   // visibles para esta cámara, sin recompilar al abrir una puerta.
   const matrices=Array.from({length:Math.min(128,beams.length)},()=>new T.Matrix4());
   let linear=max(pixel.rgb,vec3(0));
+  const shaft=uniform(new T.Color(0));
   if (matrices.length) {
     image.depthTexture=new T.DepthTexture(1,1);
     const depth=texture(image.depthTexture,screenUV).r;
@@ -59,16 +60,16 @@ export function film(renderer,{beams,settings}) {
       // La profundidad de borrado corresponde al vacío fuera del tablero.
       return depth.lessThan(1).select(amount.mul(length(ray)).mul(pixel.a),0);
     })();
-    const color=new T.Color(settings.moonColor).multiplyScalar(.012*settings.haze*settings.moonPower/5.3);
-    linear=linear.add(vec3(color.r,color.g,color.b).mul(haze));
+    linear=linear.add(shaft.mul(haze));
   }
   const c=linear.div(linear.add(.78)).pow(.47);
   const luma=dot(c,vec3(.299,.587,.114));
   const tint=mix(vec3(luma),c,.75).mul(vec3(.89,1.07,.96)).add(vec3(0,.026,.022));
-  const grade=clamp(tint.sub(.26).mul(1.19).add(.26),0,1);
+  const daylight=mix(vec3(luma),c,.94).mul(vec3(1.015,1,.995));
+  const grade=clamp(mix(tint,daylight,natural).sub(.26).mul(1.19).add(.26),0,1);
   const glow=texture(blurA.texture,screenUV).rgb.mul(.24*3.5);
   const radius=screenUV.sub(.5);
-  const edge=smoothstep(.035,.50,dot(radius,radius)).mul(.50);
+  const edge=smoothstep(.035,.50,dot(radius,radius)).mul(mix(.50,.28,natural));
   const print=grade.add(glow.div(glow.add(1)).mul(grade.oneMinus())).mul(edge.oneMinus());
   const coord=floor(screenUV.mul(size));
   const noise=fract(fract(dot(coord,vec2(.06711056,.00583715)).add(clock.mul(.131))).mul(52.982));
@@ -87,10 +88,11 @@ export function film(renderer,{beams,settings}) {
       renderer.setRenderTarget(image);
       renderer.render(scene,camera);
       if (matrices.length) {
+        shaft.value.copy(source.color).multiplyScalar(.012*settings.haze*source.intensity/5.3);
         inverse.value.copy(camera.projectionMatrixInverse);
         active.value=0;
         for (const {matrix,pane} of beams) {
-          if (!pane.visible) continue;
+          if (!pane.visible || !matrix || !source.intensity) continue;
           matrices[active.value++].multiplyMatrices(matrix,camera.matrixWorld);
           if (active.value===matrices.length) break;
         }

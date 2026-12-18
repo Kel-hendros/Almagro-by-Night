@@ -65,8 +65,7 @@ export function visibility(entries,bounds,[ox,oy],unit) {
   const mask=texture(map,uv), ground=mask.r.greaterThan(.5),edge=mask.g.greaterThan(.5);
   // Conservar el alfa que usa el bloom, sin mezclar píxeles de la escena.
   const shade=coverage=>smoothstep(.50,.995,coverage).pow(2);
-  const fade=weight=>vec4(mix(color(BACKGROUND),output.rgb,weight),output.a);
-  const ink=shade(mask.b), floorColor=fade(ink),wallColor=fade(shade(mask.a));
+  const ink=shade(mask.b), wallInk=shade(mask.a);
   const configured=new Set();
   for (const {d,meshes} of entries) {
     const solid=['wall','door','window'].includes(d.kind) || d.composite;
@@ -79,7 +78,8 @@ export function visibility(entries,bounds,[ox,oy],unit) {
       const key=material.customProgramCacheKey()+(solid ? ':edge' : ':ground');
       material.customProgramCacheKey=()=>key;
       material.maskNode=solid ? edge : ground;
-      material.outputNode=solid ? wallColor : floorColor;
+      const base=material.outputNode ?? output;
+      material.outputNode=vec4(mix(color(BACKGROUND),base.rgb,solid ? wallInk : ink),base.a);
     }
   }
   let unrestricted;

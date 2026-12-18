@@ -151,6 +151,21 @@ Las propiedades personalizadas de la escena viajan en `room.atmosphere`. El expo
 
 Los colores se escriben en hexadecimal de seis dígitos con #. Las intensidades admiten valores de 0 a 100 y la profundidad debe superar 0,2 m, hasta 100 m. El formato anterior sin estos campos conserva el ambiente nocturno cuando hay una ventana y un foco de ambiente importado.
 
+### Hora del día e iluminación ambiental
+
+En **Iluminación → Hora del día**, Atlas guarda un único valor de luz ambiental. El visor 3D usa los mismos niveles para el narrador y los jugadores. Los valores intermedios del deslizador interpolan las condiciones de luz.
+
+| Hora | Luz ambiental | Resultado con iluminación dinámica |
+|---|---:|---|
+| Día | 100 % | Cielo diurno, sol alto y luz directa cálida. |
+| Anochecer | 50 % | Cielo rosado y sol bajo, con sombras largas donde llega la luz. |
+| Noche | 15 % | Vuelve el cielo del modelo y la iluminación lunar configurada en Blender. |
+| Oscuridad total | 0 % | Se apagan el cielo, la luz ambiental y la direccional. Las fuentes locales siguen sus propias reglas. |
+
+El selector de color tiñe la luz ambiental. La lluvia aumenta la nubosidad y atenúa el sol. Con iluminación dinámica desactivada se usa la referencia diurna neutra. La altura del sol es una decisión visual, sin reloj ni cálculo astronómico. La dirección horizontal se toma de `moonDirection`. Una única fuente direccional proyecta sombras y orienta los haces de las ventanas. La altura del sol y los obstáculos pueden dejar un ventanal en sombra.
+
+En Blender, asigná `role=sky` a la malla del cielo dentro de una colección `exterior`, separada de fachadas y azoteas. El visor también reconoce cúpulas antiguas sin etiqueta que envuelven el tablero. Las fachadas con color nocturno pintado se aclaran de día. Sus ventanas pintadas no son luces de Atlas.
+
 ### Clima durante la partida
 
 En **Iluminación → Clima**, el narrador decide si llueve y ajusta la densidad, la velocidad y la dirección del viento. Se usa el mismo `map_scenes.weather` que en 2D, compartido en vivo con los jugadores. Si está vacío, el cielo queda despejado aunque el paquete original tuviera lluvia. Los otros cinco efectos climáticos mantienen su representación plana. La luz ambiental y el clima se ajustan por separado.

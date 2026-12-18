@@ -29,7 +29,7 @@ export function beamMatrix({center,size,inverse},axis) {
   ).multiply(new T.Matrix4().makeTranslation(-center.x,-center.y,-center.z)).multiply(inverse);
 }
 
-function moonlight(scene,floor,axis,settings) {
+function directional(scene,floor,axis,settings) {
   const source=new T.DirectionalLight(settings.moonColor,settings.moonPower);
   const bounds=floor.bounds.clone();
   bounds.max.y=Math.max(bounds.max.y,floor.highest);
@@ -44,6 +44,7 @@ function moonlight(scene,floor,axis,settings) {
   source.shadow.normalBias=.012;
   source.shadow.bias=-.0002;
   scene.add(source,source.target);
+  return source;
 }
 
 function rainfall(pane,layer,random) {
@@ -129,19 +130,21 @@ export function atmosphere(scene,entries,layer,floor,options,ink) {
   const beams=[],windows=[];
   let seed=5091;
   const random=()=>((seed=seed*16807%2147483647)/2147483647);
-  const axis=new T.Vector3();
-  if (settings.moonPower>0 && !floor.bounds.isEmpty()) {
-    axis.fromArray(settings.moonDirection).normalize();
+  const axis=new T.Vector3(0,.6,-1).normalize();
+  const areas=legacy ? [] : openGround(entries,floor);
+  let source;
+  if ((settings.moonPower>0 || panes.length || areas.length) && !floor.bounds.isEmpty()) {
+    if (settings.moonDirection) axis.fromArray(settings.moonDirection).normalize();
+    else if (panes.length) axis.transformDirection(panes[0].root.matrixWorld);
     for (const e of entries) {
-      if (e.d.kind==='ambient') for (const light of e.root.getObjectsByProperty('isPointLight',true)) light.removeFromParent();
+      if (settings.moonPower>0 && e.d.kind==='ambient') for (const light of e.root.getObjectsByProperty('isPointLight',true)) light.removeFromParent();
       if (legacy && e.d.kind==='fill') for (const light of e.root.getObjectsByProperty('isPointLight',true)) {
         light.intensity*=.83;
         light.color.set(settings.moonColor);
       }
     }
-    moonlight(scene,floor,axis,settings);
+    source=directional(scene,floor,axis,settings);
   }
-  const areas=legacy ? [] : openGround(entries,floor);
   let outside,showers;
   for (const pane of panes) {
     pane.world=pane.root.localToWorld(pane.center.clone());
@@ -155,7 +158,10 @@ export function atmosphere(scene,entries,layer,floor,options,ink) {
   }
   const drift=dust(scene,floor,settings.dust,random);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  return {beams,settings,update(time,camera,visible,weight=1,weather) {
+  function redirect(direction) {
+    for (const beam of beams) beam.matrix=beamMatrix(beam.pane,direction);
+  }
+  return {beams,settings,source,axis,redirect,update(time,camera,visible,weight=1,weather) {
     const t=reduced.matches?0:time*.00025;
     for (const pane of panes) pane.visible=visible(pane.world);
     const density=weather?.kind==='rain' ? weather.density : 0;

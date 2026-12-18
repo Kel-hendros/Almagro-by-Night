@@ -7,6 +7,7 @@ import { floorRanges } from './floorRanges.js';
 import { floorGrid } from './floorGrid.js';
 import { pick, roomControls } from './controls.js';
 import { film } from './film.js';
+import { daylight } from './daylight.js';
 import { atmosphere } from './atmosphere.js';
 import { tokenMarkers } from './tokenMarkers.js';
 import { projectedOpenings } from './openings.js';
@@ -109,14 +110,15 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     for (const light of e.root.getObjectsByProperty('isPointLight',true)) light.shadow.camera.layers.enableAll();
     if (e.d.kind === 'door') e.doorId = source.bindings?.[e.id];
   }
-  const fadeExterior=exteriorFade(entries);
   const sight=visibility(entries,bounds,source.origin,unit);
   const drawRanges=floorRanges(scene,sections,level,source.origin,unit,sight.ink);
   const grids=sections.map(box=>floorGrid(scene,box,level,source.origin,unit,sight.ink));
   const marks = signals(scene,source.origin,level);
   let currentCamera;
   const air = atmosphere(scene,entries,exterior,floor,room.atmosphere,sight.ink);
-  const finish = film(renderer,air);
+  const cycle=daylight(entries,floor,air,sky);
+  const fadeExterior=exteriorFade(entries);
+  const finish = film(renderer,air,cycle.twilight);
   const path = cameraPath(view,source.origin,unit,floor,level);
   // Componer el corte después de instalar la visibilidad de Atlas.
   const cutaway=viewMask(entries,floor);
@@ -128,11 +130,6 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const controls = roomControls(canvas,view,path,entries,people,source.origin,unit,rulers,openings,cutaway);
   let frame, connected=false, dead=false, raf, last, lastTime=0;
 
-  function lights(scale) {
-    emitters(frame,scale);
-    sky.intensity = room.ambient*(frame.state.lighting.enabled ? frame.state.lighting.ambient/.65 : 1);
-  }
-
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function render(time) {
     if (!frame || dead) return;
@@ -141,7 +138,8 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     const changed = last?.snapshot !== snapshot || last?.player !== player ||
       last?.fog !== fog || last?.scale !== scale;
     if (last?.width !== width || last.height !== height) renderer.setSize(width,height,false);
-    if (changed) { lights(scale); sight.update(frame); }
+    if (changed) { emitters(frame,scale); sight.update(frame); }
+    if (cycle.update(state.lighting,state.weather)) renderer.shadowMap.needsUpdate=true;
     // Un seguidor controlable puede estar antes que el PJ en la lista.
     const controlled = player ? Object.values(state.tokens).filter(t=>frame.owns(t) && frame.tokenAt(t.id)) : [];
     const eye = controlled.find(ownCharacter) ?? controlled[0];
