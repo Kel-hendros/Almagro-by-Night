@@ -34,7 +34,9 @@ Los cambios en la escena se sincronizan por Supabase. Para cambiar el código de
 
 En una escena sin `map_scenes.volume` se usa el mapa habitual de Atlas y no se descarga Three. La migración `sql/map_volume.sql` agrega una referencia opcional al escenario. El prototipo del gabinete se cargó en la base y el almacenamiento locales.
 
-Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrador mira desde la cámara del archivo y el jugador desde los ojos de su primera ficha controlable. **Cenital** usa una cámara ortográfica sobre los mismos GLB, sin techo. Ahí se arrastran las fichas y se usan las herramientas de Atlas. Elegir la regla, el dibujo o las herramientas de luz abre esa vista automáticamente. Cada pantalla elige su cámara. Volver a Sala desde una herramienta de plano activa Mover.
+Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrador mira desde la cámara del archivo y el jugador desde los ojos de su primera ficha controlable. **Cenital** usa una cámara ortográfica sobre los mismos GLB, sin techo. Cada pantalla elige su cámara. Arrastrá el deslizador entre **Sala** y **Cenital** o usá **Alt + rueda** sobre el mapa para detenerte en cualquier punto del recorrido. Un clic en cada extremo recorre la distancia restante.
+
+**Regla** mantiene la perspectiva elegida. El clic izquierdo mide en el piso con la escala y el ajuste de Atlas. Podés trazar esquinas, usar Alt para invertir el ajuste y conservar una distancia como narrador. El trazo sigue al suelo al cambiar de cámara. Las áreas, los alcances, la edición de medidas conservadas, el dibujo y la iluminación se trabajan en Cenital. Salir de Cenital con una herramienta exclusiva del plano activa Mover.
 
 ### Controles del mouse
 

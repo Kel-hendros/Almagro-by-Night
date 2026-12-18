@@ -73,7 +73,7 @@ try {
     };
   });
   await page.waitForFunction(()=>window.pos);
-  await page.addStyleTag({ content: 'canvas[data-camera=room]{z-index:1}canvas[data-camera=plan]{pointer-events:none}' });
+  await page.addStyleTag({ content: 'canvas[data-camera=room]{z-index:1}canvas[data-camera=plan]{pointer-events:none}.mesa-rulers{position:absolute;inset:0;pointer-events:none;overflow:hidden}' });
   const stroke = async (button,x,y,dx,dy) => {
     await page.mouse.move(x,y);
     await page.mouse.down({button});
@@ -124,6 +124,42 @@ try {
   assert.equal(normal.meters,7);
   assert.deepEqual(await calibration(200),{...normal,meters:3.5});
   assert.deepEqual(await calibration(100),normal);
+  // La regla usa el mismo gesto de Atlas desde un ángulo intermedio.
+  // Uno de los puntos está a un metro del centro de la escena.
+  await page.evaluate(()=>{
+    view.setMeasureMode('ruler');
+    view.setMeasureSnap(false);
+    view.setMeasureTool({keep:true,players:false});
+    view.setTool('measure');
+    layer.show(.5,true,t=>{window.tilt=t;});
+  });
+  await page.waitForFunction(()=>window.tilt===.5 && window.mark.spatial && window.offsetX>480);
+  const startRuler=await page.evaluate(()=>({x:window.mark.x,y:window.mark.y,end:window.offsetX}));
+  await stroke('left',startRuler.x,startRuler.y,startRuler.end-startRuler.x,0);
+  const readRulers=()=>page.evaluate(()=>view.spatialRulers());
+  const kept=await readRulers();
+  assert.equal(kept.length,1,JSON.stringify(kept));
+  assert(Math.abs(kept[0].points[1].x-kept[0].points[0].x-100)<1,JSON.stringify(kept));
+  assert.equal(kept[0].text,'1m');
+  const track=()=>page.locator('.mesa-rulers path').getAttribute('d');
+  const beforeTurn=await track();
+  await stroke('right',200,220,75,40);
+  assert.notEqual(await track(),beforeTurn);
+  assert.deepEqual(await readRulers(),kept);
+  assert.equal(await page.evaluate(()=>window.drop),undefined);
+  await page.evaluate(()=>{window.gm=false;view.refreshPermissions()});
+  await page.waitForTimeout(180);
+  assert.deepEqual(await readRulers(),[]);
+  await page.evaluate(()=>{
+    window.gm=true;
+    view.refreshPermissions();
+    view.clearMeasures();
+    view.setMeasureTool({keep:false,players:true});
+    view.setTool('move');
+    layer.reset();
+    layer.show(0,true);
+  });
+  await page.waitForTimeout(200);
   await page.evaluate(()=>window.unmarkOffset());
   // En Sala se puede tomar el retrato por la cara. Navegar sobre él no lo mueve.
   await stroke('right',175,230,90,45);
@@ -177,6 +213,15 @@ try {
   await page.waitForSelector('canvas[data-camera="plan"]');
   await page.waitForFunction(()=>!window.mark.spatial);
   await page.evaluate(()=>window.unmark());
+  // En el extremo cenital el mismo gesto lo resuelve Pixi, una sola vez.
+  await page.evaluate(()=>{view.setTool('measure');view.setMeasureSnap(false);});
+  await stroke('left',325,280,125,30);
+  const flat=await readRulers();
+  assert.equal(flat.length,1);
+  const zoom=await page.evaluate(()=>view.viewport.scale.x);
+  assert(Math.abs(flat[0].points[1].x-flat[0].points[0].x-125/zoom)<1);
+  assert.equal(await page.locator('.mesa-rulers').count(),0);
+  await page.evaluate(()=>view.setTool('move'));
   await checkPan();
   const discVisible = () => page.evaluate(()=>view.tokens.containers().pj.getChildByLabel('tokenArtDisc',true).renderable);
   assert.equal(await discVisible(),false);

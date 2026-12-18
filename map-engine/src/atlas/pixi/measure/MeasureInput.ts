@@ -117,10 +117,20 @@ export class MeasureInput {
     this.release();
   }
 
-  private readonly onPointerDown = (e: FederatedPointerEvent): void => {
+  private surface: EventTarget | null = null;
+
+  projected(e: FederatedPointerEvent, floor: Point): void {
+    if (!this.enabled) return;
+    if (e.type === 'pointerdown') this.surface = e.nativeEvent.target;
+    if (e.type === 'pointerdown') this.onPointerDown(e, floor);
+    else if (e.type === 'pointermove') this.onPointerMove(e, floor);
+    else if (e.type === 'pointerup') this.onPointerUp(e, floor);
+  }
+
+  private readonly onPointerDown = (e: FederatedPointerEvent, floor?: Point): void => {
     // Any other button is the viewport's, and a kept measurement's handle, a pin, door badge or light marker may have taken the press.
     if (e.button !== 0 || isHandled(e)) return;
-    const world = this.viewport.toWorld(e.global);
+    const world = (floor ?? this.viewport.toWorld(e.global));
     const screen = { x: e.global.x, y: e.global.y };
     if (this.gesture.active) {
       e.stopPropagation();
@@ -143,19 +153,21 @@ export class MeasureInput {
     this.apply(this.gesture.begin(shape, start, screen), shiftHeld(e));
   };
 
-  private readonly onPointerMove = (e: FederatedPointerEvent): void => {
+  private readonly onPointerMove = (e: FederatedPointerEvent, floor?: Point): void => {
+    if (!floor && this.surface && e.nativeEvent.target === this.surface) return;
     if (!this.gesture.active) return;
     e.stopPropagation();
-    const world = this.viewport.toWorld(e.global);
+    const world = (floor ?? this.viewport.toWorld(e.global));
     const screen = { x: e.global.x, y: e.global.y };
     this.remember(world, screen, altHeld(e));
     this.apply(this.gesture.move(this.host.point(world, altHeld(e)), screen), shiftHeld(e));
   };
 
   /** Never asked which button: a browser tells of a release only with the last button, whichever it is. */
-  private readonly onPointerUp = (e: FederatedPointerEvent): void => {
+  private readonly onPointerUp = (e: FederatedPointerEvent, floor?: Point): void => {
+    if (!floor && this.surface && e.nativeEvent.target === this.surface) return;
     if (!this.gesture.active) return;
-    const result = this.gesture.release(this.host.point(this.viewport.toWorld(e.global), altHeld(e)));
+    const result = this.gesture.release(this.host.point((floor ?? this.viewport.toWorld(e.global)), altHeld(e)));
     if (result.kind === 'none') return;
     e.stopPropagation();
     const pressed = this.pressedAt;
@@ -177,7 +189,7 @@ export class MeasureInput {
 
   /** A press anywhere but on the canvas (a toolbar, a panel, another tab) is not the measurement's. */
   private readonly onPressInDocument = (event: PointerEvent): void => {
-    if (event.target !== this.canvas && !isOpenShapeControl(event.target)) this.cancel();
+    if (event.target !== this.canvas && event.target !== this.surface && !isOpenShapeControl(event.target)) this.cancel();
   };
 
   /** Focus went to something outside the map's tab: a dialog opened over it, by a key or by itself. */
@@ -286,6 +298,7 @@ export class MeasureInput {
   }
 
   private release(): void {
+    this.surface = null;
     this.letGo?.();
     this.letGo = null;
   }

@@ -18,7 +18,8 @@ export function pick(ray, entries, people) {
   return hit && {point:hit.point,target:targets.get(hit.object)};
 }
 
-export function roomControls(canvas, view, camera, entries, people, origin, unit, ceiling) {
+export function roomControls(canvas, view, roomCam, entries, people, origin, unit, ceiling, rulers) {
+  let camera = roomCam;
   const angles = {yaw:0,pitch:0,zoom:1,lift:0};
   const ray = new T.Raycaster(), point = new T.Vector3();
   const events = new AbortController();
@@ -38,10 +39,16 @@ export function roomControls(canvas, view, camera, entries, people, origin, unit
     if (!d || (e && e.pointerId !== d.pointer)) return;
     drag = null;
     canvas.style.cursor = '';
+    if (d.measure) {
+      if (canvas.hasPointerCapture(d.pointer)) canvas.releasePointerCapture(d.pointer);
+      if (e?.type==='pointerup') rulers.point(e,camera);
+      else view.cancelProjectedMeasure();
+      return;
+    }
     if (canvas.hasPointerCapture(d.pointer)) canvas.releasePointerCapture(d.pointer);
     if (!e || e.type !== 'pointerup' || e.button!==(d.right ? 2 : 0)) return d.grab?.cancel();
     if (d.grab) return d.grab.release();
-    if (d.moved) return;
+    if (d.moved || view.tool==='measure') return;
     const hit = d.right ? targetAt(at(e)) : d.hit;
     if (hit?.id && (d.right || player)) view.showTokenMenu(hit.id,e);
     else if (!d.right && hit?.door) view.useDoor(hit.door);
@@ -51,6 +58,12 @@ export function roomControls(canvas, view, camera, entries, people, origin, unit
   on('pointerdown',e=>{
     if (!active || drag || !e.isPrimary || (e.button!==0 && e.button!==2)) return;
     const right = e.button===2;
+    if (!right && view.tool==='measure') {
+      if (!rulers.point(e,camera)) return;
+      canvas.setPointerCapture(e.pointerId);
+      drag = {pointer:e.pointerId,measure:true};
+      return;
+    }
     const start = at(e);
     const hit = right ? null : targetAt(start);
     canvas.setPointerCapture(e.pointerId);
@@ -68,6 +81,10 @@ export function roomControls(canvas, view, camera, entries, people, origin, unit
   });
   on('pointermove',e=>{
     const d = drag;
+    if (active && view.tool==='measure' && (!d || d.measure) && e.isPrimary) {
+      rulers.point(e,camera);
+      return;
+    }
     if (!d || d.pointer!==e.pointerId) return;
     const dx = e.clientX-d.x, dy = e.clientY-d.y;
     if (!d.moved && Math.hypot(dx,dy)<4) return;
@@ -75,7 +92,7 @@ export function roomControls(canvas, view, camera, entries, people, origin, unit
     if (d.right) {
       canvas.style.cursor = 'grabbing';
       if (d.elevate) {
-        const base = camera.position.y-angles.lift;
+        const base = roomCam.position.y-angles.lift;
         angles.lift = T.MathUtils.clamp(base+d.lift-dy*.008,.15,ceiling)-base;
       } else {
         angles.yaw = d.yaw+dx*.003/d.zoom;
@@ -97,8 +114,13 @@ export function roomControls(canvas, view, camera, entries, people, origin, unit
   });
   return {
     angles,
-    enable(inside,firstPerson) {
+    enable(inside,firstPerson,current) {
       if (!inside || player!==firstPerson) finish();
+      camera = current;
+      if (!drag) {
+        const cursor = inside && view.tool==='measure' ? 'crosshair' : '';
+        if (canvas.style.cursor!==cursor) canvas.style.cursor = cursor;
+      }
       active = inside;
       player = firstPerson;
     },

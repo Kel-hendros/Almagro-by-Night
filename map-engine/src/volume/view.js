@@ -4,6 +4,7 @@ import { floorGrid } from './floorGrid.js';
 import { pick, roomControls } from './controls.js';
 import { film } from './film.js';
 import { atmosphere } from './atmosphere.js';
+import { projectedRulers } from './rulers.js';
 import { cameraPath } from './camera.js';
 import * as T from 'three/webgpu';
 import { biblioteca, configureShadow } from './models.js';
@@ -77,12 +78,13 @@ export async function mount(canvas, view, fail, source, url) {
   const planCam = new T.OrthographicCamera(-1,1,1,-1,.01,120);
   planCam.up.set(0,0,-1);
   const path = cameraPath(roomCam,planCam);
+  const rulers = projectedRulers(canvas,view,source.origin,unit,level,floor);
   const people = new Map(), emitters = new Map();
   const roofBounds = new T.Box3();
   for (const e of entries) if (e.d.kind==='ceiling') roofBounds.expandByObject(e.root);
-  const controls = roomControls(canvas,view,roomCam,entries,people,source.origin,unit,roofBounds.min.y-.1);
+  const controls = roomControls(canvas,view,roomCam,entries,people,source.origin,unit,roofBounds.min.y-.1,rulers);
   const { angles } = controls;
-  let frame, top, connected = false, dead = false, raf, last, lastTime = 0;
+  let frame, target, onPosition, connected = false, dead = false, raf, last, lastTime = 0;
 
   function lights(scale) {
     const active = new Map((frame.snapshot?.lights ?? []).filter(l=>!l.darkness).map(l=>[l.key,l]));
@@ -152,7 +154,8 @@ export async function mount(canvas, view, fail, source, url) {
 
     const camera = path.at(time,player);
     const plan = camera===planCam, inside = camera===roomCam;
-    controls.enable(inside && !top && (!player || !!eye),player);
+    controls.enable(!plan && target===path.position && (!player || !!eye),player,camera);
+    if (last?.position !== path.position) onPosition?.(path.position);
     camera.layers.set(0);
     if (inside) camera.layers.enable(roof);
     if (!plan) camera.layers.enable(exterior);
@@ -216,8 +219,9 @@ export async function mount(canvas, view, fail, source, url) {
     currentCamera = camera;
     gridLines(state.grid,frame.gridOpacity);
     marks.update(camera,frame,unit,time,scale);
+    rulers.draw(plan ? null : camera,width,height);
     finish.render(scene,camera,time);
-    last = {width,height,top,player,snapshot,fog,scale};
+    last = {width,height,player,snapshot,fog,scale,position:path.position};
     lastTime = time;
     if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
   }
@@ -241,12 +245,12 @@ export async function mount(canvas, view, fail, source, url) {
       if (!hit || hit.x<floor.min.x || hit.x>floor.max.x || hit.z<floor.min.z || hit.z>floor.max.z) return null;
       return {x:ox+hit.x*unit,y:oy+hit.z*unit};
     },
-    show(overhead) {
-      if (top===overhead) return;
+    show(value,instant=false,notify) {
+      target = T.MathUtils.clamp(Number(value),0,1);
+      onPosition = notify;
       controls.enable(false);
-      top = overhead;
-      path.go(top,!connected);
-      canvas.dataset.camera = 'room';
+      path.go(target,!connected || instant);
+      if (canvas.dataset.camera !== 'room') canvas.dataset.camera = 'room';
       if (connected) return;
       connected = true;
       const bounds=floor.isEmpty()?undefined:{
@@ -260,6 +264,7 @@ export async function mount(canvas, view, fail, source, url) {
       if (dead) return;
       dead = true;
       controls.destroy();
+      rulers.destroy();
       marks.destroy();
       cancelAnimationFrame(raf);
       if (connected) view.projectFloor();

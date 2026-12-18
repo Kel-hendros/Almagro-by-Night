@@ -39,6 +39,30 @@ DYNAMIC = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 # Se comprueba cada cambio: si cambia el original, revisar antes de regenerar.
 PIN_TEXT = [(rf"^  'pin\.encounters\.{key}': [^\n]*\n", '') for key in ('rolled', 'empty', 'failed')]
 MAP_EDITS = {
+    # La regla 3D usa el mismo gesto y los mismos atajos. El visor entrega
+    # el punto del piso por separado de los píxeles del puntero.
+    'pixi/measure/MeasureRenderer.ts': [
+        (r'private readonly input: MeasureInput;', 'readonly input: MeasureInput;'),
+    ],
+    'pixi/measure/MeasureInput.ts': [
+        (r'  private readonly onPointerDown =', """  private surface: EventTarget | null = null;
+
+  projected(e: FederatedPointerEvent, floor: Point): void {
+    if (!this.enabled) return;
+    if (e.type === 'pointerdown') this.surface = e.nativeEvent.target;
+    if (e.type === 'pointerdown') this.onPointerDown(e, floor);
+    else if (e.type === 'pointermove') this.onPointerMove(e, floor);
+    else if (e.type === 'pointerup') this.onPointerUp(e, floor);
+  }
+
+  private readonly onPointerDown ="""),
+        *[(rf'(onPointer{name} = \(e: FederatedPointerEvent)\)', r'\1, floor?: Point)') for name in ('Down', 'Move', 'Up')],
+        # Pixi escucha también pointerupoutside en window antes que el canvas 3D.
+        *[(rf'(onPointer{name} = .*?floor\?: Point\): void => \{{)', r'\1\n    if (!floor && this.surface && e.nativeEvent.target === this.surface) return;') for name in ('Move', 'Up')],
+        *[(rf'(onPointer{name} = [\s\S]*?)this.viewport.toWorld\(e.global\)', r'\1(floor ?? this.viewport.toWorld(e.global))') for name in ('Down', 'Move', 'Up')],
+        (r'event.target !== this.canvas &&', 'event.target !== this.canvas && event.target !== this.surface &&'),
+        (r'private release\(\): void \{', 'private release(): void {\n    this.surface = null;'),
+    ],
     # El plano de Atlas puede estar inclinado por la cámara ortográfica.
     'pixi/lighting/LightInteraction.ts': [
         (r'event.clientY - rect.top', '(event.clientY - rect.top) * viewport.screenHeight / rect.height'),

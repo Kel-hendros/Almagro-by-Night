@@ -44,6 +44,8 @@ El mapa recibe el resultado de la ficha por las notificaciones de la app. El imp
 - `pixi/measure/AuraPlaces.ts`
 - `pixi/measure/LiveMeasuring.ts`
 - `pixi/measure/MeasureHandleInteraction.ts`
+- `pixi/measure/MeasureInput.ts`
+- `pixi/measure/MeasureRenderer.ts`
 - `pixi/measurePartsVisibility.ts`
 - `pixi/pinBadgeMarks.ts`
 - `pixi/pinFace.ts`

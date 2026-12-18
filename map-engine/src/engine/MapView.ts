@@ -1205,6 +1205,18 @@ export class MapView {
     if (this.tool === 'move' && this.tokens.visibleToken(id)) this.tools.tokenMenu(id)(event);
   }
 
+  projectMeasure(event: PointerEvent, point: { x: number; y: number }): void {
+    if (this.tool === 'measure') this.measuring.projectPointer(event, point);
+  }
+
+  cancelProjectedMeasure(): void {
+    this.measuring.cancelProjected();
+  }
+
+  spatialRulers() {
+    return this.measuring.spatialRulers();
+  }
+
   /** La ortográfica usa exactamente el plano interactivo de Atlas. */
   projectFloor(draw?: (frame: ReturnType<MapView['projectionFrame']>) => void,
     bounds?: { x: number; y: number; width: number; height: number }): void {

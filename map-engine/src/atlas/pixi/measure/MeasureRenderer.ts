@@ -78,7 +78,7 @@ export class MeasureRenderer {
 
   private readonly layer: MeasureLayer;
   private readonly parts: MeasurePartsVisibility;
-  private readonly input: MeasureInput;
+  readonly input: MeasureInput;
   private readonly live: LiveMeasuring;
   /** The handles of the kept measurements: the viewport's dispatch hands them the pointer (`pointer`), the map's keys Escape and Delete. */
   public readonly handles: MeasureHandleInteraction;

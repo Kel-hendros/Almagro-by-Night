@@ -403,6 +403,10 @@
     return null;
   }
 
+  function usesSpatialRuler(tool) {
+    return tool === "measure" && (playerPreview || picked.measureMode === "ruler");
+  }
+
   /** Pasa al motor lo elegido en la barra y la muestra. */
   function applyTool() {
     if (!current) return;
@@ -415,7 +419,7 @@
     if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
     if (tool === "measure" && !playerPreview) current.view.setMeasureMode(picked.measureMode);
     if (tool === "draw") current.view.setDrawTool({ mode: picked.drawMode });
-    if (tool && tool !== "move") current.flatCamera?.();
+    if (tool && tool !== "move" && !usesSpatialRuler(tool)) current.flatCamera?.();
     current.view.setTool(tool || "move");
     toolbar?.refresh();
     let hint = PENDING_HINT;
@@ -1311,7 +1315,14 @@
     // El escenario 3D empieza con colocación libre. Mover → Ajustar rige las dos cámaras.
     opening.view.setSelectSnap(false);
     const room = el("map-camera-room"), plan = el("map-camera-plan");
-    let layer, stopped = false, overhead = false;
+    const tilt = el("map-camera-tilt");
+    let layer, stopped = false, position = 0;
+    function indicate(amount) {
+      const percent = Math.round(amount * 100);
+      if (tilt.valueAsNumber !== percent) tilt.value = String(percent);
+      const text = percent === 0 ? "Sala" : percent === 100 ? "Cenital" : percent + " % hacia cenital";
+      if (tilt.getAttribute("aria-valuetext") !== text) tilt.setAttribute("aria-valuetext", text);
+    }
     const canvas = document.createElement("canvas");
     canvas.className = "mesa-volume";
     const notice = document.createElement("div");
@@ -1319,28 +1330,42 @@
     notice.setAttribute("role", "status");
     notice.textContent = "Cargando la sala 3D…";
     container.append(notice);
-    function select(top) {
-      overhead = top;
-      room.setAttribute("aria-pressed", String(!top));
-      plan.setAttribute("aria-pressed", String(top));
-      layer?.show(top);
+    function select(amount, direct = false) {
+      position = Math.max(0, Math.min(1, amount));
+      if (position < 1 && opening.view.tool !== "move" && !usesSpatialRuler(opening.view.tool)) {
+        choose({ tool: "move", moveMode: "move" });
+      }
+      room.setAttribute("aria-pressed", String(position === 0));
+      plan.setAttribute("aria-pressed", String(position === 1));
+      layer?.show(position, direct, indicate);
+      if (direct) indicate(position);
+    }
+    function wheel(event) {
+      if (!event.altKey || event.buttons || !event.deltaY) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 600 : 1);
+      const next = Math.max(0, Math.min(1, position + pixels / 600));
+      if (next !== position) select(next, true);
     }
     function failure(error) {
       if (stopped) return;
       console.error("Vista 3D", error);
+      container.removeEventListener("wheel", wheel, true);
       layer?.destroy();
       opening.spatial = layer = null;
       box.hidden = true;
       notice.textContent = "No se pudo cargar la sala 3D. Recargá la página para reintentar.";
       container.append(notice);
     }
-    opening.flatCamera = () => select(true);
+    opening.flatCamera = () => { if (position !== 1) select(1); };
     opening.closeCamera = () => {
       stopped = true;
       opening.spatial = null;
       layer?.destroy();
       notice.remove();
-      room.onclick = plan.onclick = null;
+      room.onclick = plan.onclick = tilt.oninput = null;
+      container.removeEventListener("wheel", wheel, true);
       box.hidden = true;
     };
     async function start() {
@@ -1351,13 +1376,11 @@
       if (stopped) { mounted.destroy(); return; }
       opening.spatial = layer = mounted;
       container.insertBefore(canvas, container.querySelector("canvas"));
-      room.onclick = () => {
-        if (!overhead) return layer.reset();
-        if (opening.view.tool !== "move") choose({ tool: "move", moveMode: "move" });
-        select(false);
-      };
-      plan.onclick = () => select(true);
-      select(overhead);
+      room.onclick = () => position === 0 ? layer.reset() : select(0);
+      plan.onclick = () => select(1);
+      tilt.oninput = () => select(tilt.valueAsNumber / 100, true);
+      container.addEventListener("wheel", wheel, { capture: true, passive: false });
+      select(position, true);
       box.hidden = false;
       notice.remove();
     }
