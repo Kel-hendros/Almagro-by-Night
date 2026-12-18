@@ -18,7 +18,7 @@ export function projectedRulers(canvas,view,[ox,oy],unit,level,floor) {
     if (e.type==='pointerdown') lastPoint=null;
     // El horizonte no debe producir distancias enormes ni perder el pointerup.
     if (ray.ray.intersectPlane(plane,hit) && hit.distanceTo(camera.position)<camera.far) {
-      if (!floor.isEmpty()) hit.clamp(floor.min,floor.max);
+      floor.clamp(hit);
       lastPoint={x:ox+hit.x*unit,y:oy+hit.z*unit};
     } else if (e.type!=='pointerup' || !lastPoint) return false;
     view.projectMeasure(e,lastPoint);

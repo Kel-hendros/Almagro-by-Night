@@ -324,6 +324,19 @@ try {
   assert(Math.abs(hall.y-940)<.1,'El encuadre dejó afuera el zaguán');
   assert(hall.hit && hall.hit.y>820 && hall.hit.y<940,'El zaguán no recibe indicadores en planta');
   await page.evaluate(()=>layer.destroy());
+  // Sin nombres especiales, una misma pieza forma un plano en U.
+  const tile=(id,x,z)=>({id,asset:'floor',matrix:[0,1,0,x-1.2, -1,0,0,-1.5, 0,0,1,z+.1, 0,0,0,1]});
+  room.instances=[tile('1',-2.4,0),tile('2',0,0),tile('3',2.4,0),tile('4',-2.4,-1.2),tile('5',2.4,-1.2)];
+  await page.evaluate(()=>window.attach());
+  await page.waitForSelector('canvas[data-ready="true"]');
+  const hits=await page.evaluate(()=>[-1,0,1].map(i=>{
+    const p=view.viewport.toScreen(1500+i*240,880);
+    return !!layer.pingPosition(p.x,p.y);
+  }));
+  assert.deepEqual(hits,[true,false,true],'El espacio entre pisos no pertenece al mapa');
+  await page.evaluate(()=>layer.destroy());
+  room.instances.push(tile('1',0,-1.2));
+  await assert.rejects(page.evaluate(()=>window.attach()),/repetida/);
   assert.deepEqual(errors,[]);
   console.log('OK navegación 2D y 3D, órbita, cámara libre, ojos del jugador, arrastre, GLB, reutilización, medida, fichas, muro, puerta, grilla y desmontaje');
 } finally {

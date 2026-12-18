@@ -39,7 +39,7 @@ export function cameraPath(view,[ox,oy],unit,floor,level) {
       // Un mismo gesto conserva su destino aun cuando el piso se inclina.
       cursor = screen.clone();
       destination = under(screen);
-      if (destination && !floor.isEmpty()) destination.clamp(floor.min,floor.max);
+      if (destination) floor.clamp(destination);
     }
     if (pixels>0) cursor = destination = null;
   }

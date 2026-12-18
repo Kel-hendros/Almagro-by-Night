@@ -22,7 +22,7 @@ function gridInk(type,uv) {
   return line(float(.5).sub(border));
 }
 
-export function floorGrid(scene,bounds,level,origin,unit) {
+export function floorGrid(scene,bounds,level,origin,unit,visibility) {
   if (bounds.isEmpty()) return ()=>{};
   const size = bounds.getSize(new T.Vector3());
   const alpha = uniform(0), cell = uniform(1), offset = uniform(new T.Vector2());
@@ -45,7 +45,7 @@ export function floorGrid(scene,bounds,level,origin,unit) {
     previous = grid.type;
     const uv = positionWorld.xz.div(cell).add(offset);
     const ink = gridInk(grid.type,uv);
-    plane.material.fragmentNode = vec4(.67,.62,.46,ink.mul(alpha).mul(.78));
+    plane.material.fragmentNode = vec4(.67,.62,.46,ink.mul(alpha).mul(.78).mul(visibility ?? 1));
     plane.material.needsUpdate = true;
   };
 }

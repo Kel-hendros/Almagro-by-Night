@@ -32,7 +32,7 @@ export function configureShadow(light){
  light.shadow.camera.near=.04
 }
 
-// Biblioteca del gabinete de VTT-Revolution. Solo se importan las mallas.
+// Biblioteca de VTT-Revolution. Solo se importan las mallas.
 // El encuentro asigna las reglas a las entidades de Atlas por separado.
 export function biblioteca(renderer,{catalog,models},base){
 const V=(...xyz)=>new T.Vector3(...xyz)
@@ -85,6 +85,8 @@ function sync(e){
 }
 async function place(i){
  const d={...catalog[i.asset],...i.overrides}
+ // Compatibilidad con exportaciones que empaquetaban piso y paredes juntos.
+ if(d.kind==='hall')Object.assign(d,{kind:'floor',composite:true})
  const root=(await model(i.asset)).clone(true)
  new T.Matrix4().set(...i.matrix).decompose(root.position,root.quaternion,root.scale)
  const embedded=[]
@@ -131,7 +133,7 @@ async function place(i){
    else {
     o.intensity*=4*Math.PI/683
     o.distance=d.dim||12
-    if(!['fill','hall'].includes(d.kind))configureShadow(o)
+    if(d.kind!=='fill'&&!d.composite)configureShadow(o)
    }
   }
  })

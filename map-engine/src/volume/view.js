@@ -1,3 +1,5 @@
+import { layout, validatePackage } from './layout.js';
+import { visibility } from './visibility.js';
 import { DEFAULT_BODY } from '../engine/heights';
 import { signals } from './signals.js';
 import { floorGrid } from './floorGrid.js';
@@ -29,8 +31,8 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const result = await fetch(url);
   if (!result.ok) throw Error('No se encontró el paquete 3D');
   const data = await result.json();
+  validatePackage(data,source.origin);
   const { room } = data;
-  if (room?.format !== 'babn.room/1' || !room.instances?.length) throw Error('Sala 3D vacía');
   const [ox,oy] = source.origin;
   // El plano de Atlas guarda 100 unidades por metro del archivo. La grilla
   // cambia lo que mide ese plano en el juego, nunca las coordenadas del paquete.
@@ -54,41 +56,18 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   renderer.shadowMap.autoUpdate = false;
   const sky = new T.HemisphereLight(0xc6e6ff,0xc19783,room.ambient);
   scene.add(sky);
-  const floor = new T.Box3();
-  const sections = [];
+  const floor=layout(entries);
+  const {level,bounds,sections}=floor;
   const roof = 1, exterior = 2, occluded = 3;
   for (const e of entries) {
     scene.add(e.root);
-    if (e.d.kind==='floor' || e.d.kind==='hall') {
-      const bounds=new T.Box3().setFromObject(e.root);
-      if (!bounds.isEmpty()) {
-        // El GLB del zaguán también contiene sus paredes. Sólo su huella
-        // amplía el plano de Atlas. La altura sigue siendo la del parquet.
-        if (e.d.kind==='floor') floor.union(bounds);
-        sections.push({entry:e,bounds});
-      }
-    }
     const layer = e.d.kind==='ceiling' ? roof : e.d.kind==='exterior' ? exterior : 0;
     for (const mesh of e.meshes) mesh.layers.set(layer);
     for (const light of e.root.getObjectsByProperty('isPointLight',true)) light.shadow.camera.layers.enableAll();
     if (e.d.kind === 'door') e.doorId = source.bindings?.[e.id];
   }
-  // La alfombra es parte de la superficie de juego, no un obstáculo para la grilla.
-  const surface = floor.clone();
-  for (const e of entries) if (e.d.kind==='rug') surface.expandByObject(e.root);
-  const level = surface.isEmpty() ? 0 : surface.max.y+.003;
-  const roomFloor = floor.clone();
-  for (const section of sections) {
-    const {entry,bounds}=section;
-    floor.union(bounds);
-    section.grid=floorGrid(scene,bounds,level,source.origin,unit);
-    if (entry.d.kind==='hall') {
-      // El origen está en el umbral, justo sobre el muro de Atlas. Consultar
-      // el interior para decidir si la puerta deja ver el zaguán.
-      entry.sightPoint=bounds.getCenter(new T.Vector3());
-    }
-  }
-  const contains=(b,p)=>p.x>=b.min.x && p.x<=b.max.x && p.z>=b.min.z && p.z<=b.max.z;
+  const sight=visibility(entries,bounds,source.origin,unit);
+  const grids=sections.map(box=>floorGrid(scene,box,level,source.origin,unit,sight.ink));
   const marks = signals(scene,source.origin,level);
   let currentCamera;
   const air = atmosphere(scene,entries,exterior);
@@ -100,9 +79,9 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     .map(e=>{
       const box=new T.Box3().setFromObject(e.root).expandByScalar(.07);
       // Desde adentro se mira por el vano. Retirar el muro compartido
-      // dejaría ver el cielo a ambos lados del zaguán.
+      // dejaría ver el cielo entre piezas contiguas.
       const partition=(e.d.kind==='wall' || e.d.kind==='door') &&
-        sections.some(s=>s.entry.d.kind==='hall' && box.intersectsBox(s.bounds));
+        floor.partition(box);
       return {e,box,partition};
     });
   const sightRay = new T.Ray(), hit = new T.Vector3();
@@ -111,7 +90,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     sightRay.origin.copy(start);
     sightRay.direction.subVectors(end,start).normalize();
     const length=start.distanceTo(end);
-    const overFloor=sections.some(s=>contains(s.bounds,start));
+    const overFloor=floor.contains(start);
     for (const {e,box,partition} of blockers) {
       const hide=!inside && !camera.isOrthographicCamera &&
         (box.containsPoint(start) || (!(partition && overFloor) &&
@@ -164,7 +143,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     const changed = last?.snapshot !== snapshot || last?.player !== player ||
       last?.fog !== fog || last?.scale !== scale;
     if (last?.width !== width || last.height !== height) renderer.setSize(width,height,false);
-    if (changed) lights(scale);
+    if (changed) { lights(scale); sight.update(frame); }
     // Un seguidor controlable puede estar antes que el PJ en la lista.
     const controlled = player ? Object.values(state.tokens).filter(t=>frame.owns(t) && frame.tokenAt(t.id)) : [];
     const eye = controlled.find(ownCharacter) ?? controlled[0];
@@ -175,7 +154,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     if (free!==(last?.free ?? false)) onFirst(free);
     camera.layers.set(0);
     if (inside) camera.layers.enable(roof);
-    if (inside || (!camera.isOrthographicCamera && (roomFloor.isEmpty() || contains(roomFloor,camera.position)))) {
+    if (inside || (!camera.isOrthographicCamera && (bounds.isEmpty() || floor.contains(camera.position)))) {
       camera.layers.enable(exterior);
     }
     cutaway(camera,inside);
@@ -185,7 +164,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
 
     for (const e of entries) {
       if (changed) {
-        const {x,z} = e.sightPoint ?? e.root.position;
+        const {x,z} = e.root.position;
         const hidden = player && !frame.visible(ox+x*unit,oy+z*unit);
         e.root.visible = !hidden || ['wall','floor','window','door','ambient','fill','rug','ceiling','exterior'].includes(e.d.kind);
       }
@@ -236,7 +215,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     if (changed) renderer.shadowMap.needsUpdate = true;
     air(time,camera);
     currentCamera = camera;
-    for (const {entry,grid} of sections) grid(state.grid,entry.root.visible ? frame.gridOpacity : 0);
+    for (const grid of grids) grid(state.grid,frame.gridOpacity);
     marks.update(camera,frame,unit,time,scale,plan);
     rulers.draw(plan ? null : camera,width,height);
     finish.render(scene,camera,time);
@@ -253,7 +232,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     reset: controls.reset,
     followPing: marks.follow,
     pingPosition(clientX,clientY) {
-      if (!currentCamera || !scene.visible || floor.isEmpty()) return null;
+      if (!currentCamera || !scene.visible || bounds.isEmpty()) return null;
       const box=canvas.getBoundingClientRect();
       const ray=new T.Raycaster();
       ray.layers.mask=currentCamera.layers.mask;
@@ -261,18 +240,18 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
         1-(clientY-box.top)*2/box.height),currentCamera);
       // Si se señaló una ficha o un mueble, apoyar la señal justo debajo.
       const hit=pick(ray,entries,people)?.point;
-      if (!hit || !sections.some(s=>s.entry.root.visible && contains(s.bounds,hit))) return null;
+      if (!hit || !floor.contains(hit) || !frame.visible(ox+hit.x*unit,oy+hit.z*unit)) return null;
       return {x:ox+hit.x*unit,y:oy+hit.z*unit};
     },
     show() {
       if (connected) return;
       controls.connect();
       connected = true;
-      const bounds=floor.isEmpty()?undefined:{
-        x:ox+floor.min.x*unit, y:oy+floor.min.z*unit,
-        width:(floor.max.x-floor.min.x)*unit, height:(floor.max.z-floor.min.z)*unit,
+      const rect=bounds.isEmpty()?undefined:{
+        x:ox+bounds.min.x*unit, y:oy+bounds.min.z*unit,
+        width:(bounds.max.x-bounds.min.x)*unit, height:(bounds.max.z-bounds.min.z)*unit,
       };
-      view.projectFloor(current => { frame = current; },bounds);
+      view.projectFloor(current => { frame = current; },rect);
       raf = requestAnimationFrame(tick);
     },
     destroy() {
@@ -284,6 +263,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
       marks.destroy();
       cancelAnimationFrame(raf);
       if (connected) view.projectFloor();
+      sight.dispose();
       finish.dispose();
       release(scene);
       renderer.dispose();
