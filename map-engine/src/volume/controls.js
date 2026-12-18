@@ -1,0 +1,110 @@
+import * as T from 'three/webgpu';
+
+// Sólo se consulta la geometría al pulsar. La primera superficie opaca impide
+// elegir una ficha detrás del mobiliario, pero nunca decide si se puede caminar.
+function pick(ray, entries, people) {
+  const targets = new Map(), meshes = [];
+  function collect(root, target) {
+    root.traverseVisible(o => {
+      if (!o.isMesh || o.material.colorWrite === false) return;
+      if (!target && o.material.transparent && !o.material.depthWrite) return;
+      meshes.push(o);
+      if (target) targets.set(o,target);
+    });
+  }
+  for (const [id,root] of people) collect(root,{id,root});
+  for (const e of entries) collect(e.root,e.doorId ? {door:e.doorId} : null);
+  const hit = ray.intersectObjects(meshes,false)[0];
+  return hit && targets.get(hit.object);
+}
+
+export function roomControls(canvas, view, camera, entries, people, origin, ceiling) {
+  const angles = {yaw:0,pitch:0,zoom:1,lift:0};
+  const ray = new T.Raycaster(), point = new T.Vector3();
+  const events = new AbortController();
+  const on = (name,fn) => canvas.addEventListener(name,fn,{signal:events.signal});
+  let drag, active = false, player;
+  const at = e => {
+    const box = canvas.getBoundingClientRect();
+    return new T.Vector2(2*(e.clientX-box.left)/box.width-1,1-2*(e.clientY-box.top)/box.height);
+  };
+  function targetAt(screen) {
+    ray.layers.mask = camera.layers.mask;
+    ray.setFromCamera(screen,camera);
+    return pick(ray,entries,people);
+  }
+  function finish(e) {
+    const d = drag;
+    if (!d || (e && e.pointerId !== d.pointer)) return;
+    drag = null;
+    canvas.style.cursor = '';
+    if (canvas.hasPointerCapture(d.pointer)) canvas.releasePointerCapture(d.pointer);
+    if (!e || e.type !== 'pointerup' || e.button!==(d.right ? 2 : 0)) return d.grab?.cancel();
+    if (d.grab) return d.grab.release();
+    if (d.moved) return;
+    const hit = d.right ? targetAt(at(e)) : d.hit;
+    if (hit?.id && (d.right || player)) view.showTokenMenu(hit.id,e);
+    else if (!d.right && hit?.door) view.useDoor(hit.door);
+    else if (!d.right && !player && !hit && !e.shiftKey) view.clearSelection();
+  }
+  on('contextmenu',e=>e.preventDefault());
+  on('pointerdown',e=>{
+    if (!active || drag || !e.isPrimary || (e.button!==0 && e.button!==2)) return;
+    const right = e.button===2;
+    const start = at(e);
+    const hit = right ? null : targetAt(start);
+    canvas.setPointerCapture(e.pointerId);
+    drag = {pointer:e.pointerId,right,hit,x:e.clientX,y:e.clientY,...angles,
+      elevate:right && e.shiftKey && !player};
+    if (!right && !player && hit?.id) {
+      drag.grab = view.grabToken(hit.id,e);
+      if (drag.grab) {
+        // El cursor mantiene su distancia en pantalla respecto de los pies.
+        const base = hit.root.position;
+        drag.offset = new T.Vector2().copy(point.copy(base).project(camera)).sub(start);
+        drag.plane = new T.Plane(new T.Vector3(0,1,0),-base.y);
+        const grid = view.store.getState().grid;
+        drag.unit = grid.size/grid.metersPerCell;
+      }
+    }
+  });
+  on('pointermove',e=>{
+    const d = drag;
+    if (!d || d.pointer!==e.pointerId) return;
+    const dx = e.clientX-d.x, dy = e.clientY-d.y;
+    if (!d.moved && Math.hypot(dx,dy)<4) return;
+    d.moved = true;
+    if (d.right) {
+      canvas.style.cursor = 'grabbing';
+      if (d.elevate) {
+        const base = camera.position.y-angles.lift;
+        angles.lift = T.MathUtils.clamp(base+d.lift-dy*.008,.15,ceiling)-base;
+      } else {
+        angles.yaw = d.yaw+dx*.003/d.zoom;
+        angles.pitch = T.MathUtils.clamp(d.pitch+dy*.003/d.zoom,-1.5,1.5);
+      }
+    } else if (d.grab) {
+      canvas.style.cursor = 'grabbing';
+      ray.setFromCamera(at(e).add(d.offset),camera);
+      if (ray.ray.intersectPlane(d.plane,point) && point.distanceTo(camera.position)<camera.far) {
+        d.grab.move({x:origin[0]+point.x*d.unit,y:origin[1]+point.z*d.unit},e.altKey);
+      }
+    }
+  });
+  for (const name of ['pointerup','pointercancel','lostpointercapture']) on(name,finish);
+  window.addEventListener('blur',()=>finish(),{signal:events.signal});
+  on('wheel',e=>{
+    e.preventDefault();
+    if (active && !drag) angles.zoom = T.MathUtils.clamp(angles.zoom*Math.exp(-.001*e.deltaY),.85,4);
+  });
+  return {
+    angles,
+    enable(inside,firstPerson) {
+      if (!inside || player!==firstPerson) finish();
+      active = inside;
+      player = firstPerson;
+    },
+    reset() { finish(); Object.assign(angles,{yaw:0,pitch:0,zoom:1,lift:0}); },
+    destroy() { finish(); events.abort(); },
+  };
+}

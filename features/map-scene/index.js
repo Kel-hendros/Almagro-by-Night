@@ -1285,7 +1285,7 @@
     } });
   }
 
-  // La cámara es local a esta pantalla. Cambiarla conserva la partida, la herramienta y el turno.
+  // La cámara es local a esta pantalla. Cambiarla conserva la partida y el turno. Las herramientas de plano se usan en Cenital.
   function bindCamera(opening, container) {
     const box = el("map-camera");
     box.hidden = true;
@@ -1332,7 +1332,11 @@
       if (stopped) { mounted.destroy(); return; }
       layer = mounted;
       container.insertBefore(canvas, container.querySelector("canvas"));
-      room.onclick = () => select(false);
+      room.onclick = () => {
+        if (!overhead) return layer.reset();
+        if (opening.view.tool !== "move") choose({ tool: "move", moveMode: "move" });
+        select(false);
+      };
       plan.onclick = () => select(true);
       select(overhead);
       box.hidden = false;

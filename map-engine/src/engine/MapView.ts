@@ -4,6 +4,7 @@ import { Application } from 'pixi.js';
 import { Viewport } from 'pixi-viewport';
 import { GridSystem } from '../atlas/grid/GridSystem';
 import { addBeforeRender, RenderScheduler } from '../atlas/pixi/RenderScheduler';
+import { MouseDrag } from '../atlas/pixi/input/MouseDrag';
 import { SmoothDecelerate } from '../atlas/pixi/SmoothDecelerate';
 import { SmoothWheelZoom } from '../atlas/pixi/SmoothWheelZoom';
 import { fitMapRect, mapFit, refitZoomRange } from '../atlas/pixi/fitMapRect';
@@ -203,7 +204,9 @@ export class MapView {
     });
     viewport.enableRenderGroup();
     app.stage.addChild(viewport);
-    viewport.drag({ mouseButtons: 'all' }).pinch();
+    // Para ambos roles y todas las herramientas el izquierdo queda libre para interactuar.
+    viewport.plugins.add('drag', new MouseDrag(viewport, { mouseButtons: 'right', pressDrag: true }));
+    viewport.pinch();
     viewport.clampZoom({ minScale: MIN_ZOOM, maxScale: MAX_ZOOM });
     viewport.plugins.add('decelerate', new SmoothDecelerate(viewport));
     viewport.plugins.add('wheel', new SmoothWheelZoom(
@@ -1185,6 +1188,20 @@ export class MapView {
     // El visor se va antes que la aplicación: al destruirse suelta su paso del reloj, que la aplicación destruye primero.
     this.viewport.destroy({ children: true });
     this.app.destroy({ removeView: true }, { children: true });
+  }
+
+  /** El visor aporta el blanco y las coordenadas. Atlas resuelve permisos, movimiento y acciones. */
+  grabToken(id: string, event: PointerEvent) {
+    if (this.tool !== 'move') return;
+    return this.tokens.grabProjected(id, event);
+  }
+
+  useDoor(id: string): void {
+    this.tools.useDoor(id);
+  }
+
+  showTokenMenu(id: string, event: PointerEvent): void {
+    if (this.tool === 'move' && this.tokens.visibleToken(id)) this.tools.tokenMenu(id)(event);
   }
 
   /** La ortográfica usa exactamente el plano interactivo de Atlas. */

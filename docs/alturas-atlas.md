@@ -34,13 +34,20 @@ Los cambios en la escena se sincronizan por Supabase. Para cambiar el código de
 
 En una escena sin `map_scenes.volume` se usa el mapa habitual de Atlas y no se descarga Three. La migración `sql/map_volume.sql` agrega una referencia opcional al escenario. El prototipo del gabinete se cargó en la base y el almacenamiento locales.
 
-Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrador mira desde la cámara del archivo y el jugador desde los ojos de su primera ficha controlable. Arrastrar gira la cámara, la rueda acerca y el doble clic restablece el encuadre. **Cenital** usa una cámara ortográfica sobre los mismos GLB, sin techo. Ahí se arrastran las fichas y se usan las herramientas de Atlas. Elegir la regla, el dibujo o las herramientas de luz abre esa vista automáticamente. Cada pantalla elige su cámara.
+Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrador mira desde la cámara del archivo y el jugador desde los ojos de su primera ficha controlable. **Cenital** usa una cámara ortográfica sobre los mismos GLB, sin techo. Ahí se arrastran las fichas y se usan las herramientas de Atlas. Elegir la regla, el dibujo o las herramientas de luz abre esa vista automáticamente. Cada pantalla elige su cámara. Volver a Sala desde una herramienta de plano activa Mover.
+
+### Controles del mouse
+
+- En 2D, Cenital y Sala el izquierdo interactúa y el arrastre derecho navega. La rueda ajusta el zoom. El clic derecho sin arrastrar sobre una ficha conserva el menú según los permisos.
+- En Sala, arrastrá con el derecho para mirar alrededor. El narrador también puede mantener Mayús y arrastrar con el derecho en vertical para cambiar su altura. En primera persona la altura sigue a los ojos del personaje. Volvé a pulsar **Sala** para recuperar el encuadre inicial.
+- Con **Mover**, el izquierdo selecciona y arrastra fichas permitidas, y un clic en una puerta vinculada usa las reglas de Atlas. En primera persona se puede solicitar una puerta e interactuar con las fichas permitidas. Para mover personajes hay que pasar a Cenital.
+- En 2D y Cenital el derecho desplaza el mapa para ambos roles. El izquierdo queda disponible para la herramienta activa.
 
 ### Retratos y luz
 
 Al subir la cámara el arco se inclina, el borde inferior se redondea y el encuadre pasa de la figura al rostro. La base conserva el diámetro y la silueta que proyecta sombras mantiene la altura del personaje. La cámara cenital se encuadra sobre la tarima. Atlas recibe el arrastre y dibuja el nombre, la altura y los controles. El tamaño visual del medallón no altera la distancia de movimiento.
 
-El techo y el exterior se recortan por cámara. Ambas vistas comparten las fuentes de luz, los objetos que proyectan sombras y el acabado de imagen. Para el gabinete se adaptaron la dirección lunar del panorama de Balvanera, el haz del ventanal, la lluvia exterior, el polvo, el halo de las luces, el grano y la viñeta. Los valores visuales se configuran en el visor. El panel de ambiente del laboratorio sigue fuera de Atlas.
+Las sombras de los focos usan un mapa de profundidad por luz y filtrado PCF. Se omite el muestreo del color de la sombra para reservar texturas para los materiales. El techo y el exterior se recortan por cámara. Ambas vistas comparten las fuentes de luz, los objetos que proyectan sombras y el acabado de imagen. Para el gabinete se adaptaron la dirección lunar del panorama de Balvanera, el haz del ventanal, la lluvia exterior, el polvo, el halo de las luces, el grano y la viñeta. Los valores visuales se configuran en el visor. El panel de ambiente del laboratorio sigue fuera de Atlas.
 
 ### Datos del encuentro
 

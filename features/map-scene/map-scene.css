@@ -2384,9 +2384,8 @@ button.turn-person:hover {
 .mesa-volume[data-camera="room"] {
     z-index: 1;
     touch-action: none;
-    cursor: grab;
+    cursor: default;
 }
-.mesa-volume[data-camera="room"]:active { cursor: grabbing; }
 .mesa-volume[data-camera="plan"] { pointer-events: none; }
 .mesa-volume + canvas { position: relative; }
 .mesa-camera:not([hidden]),

@@ -133,7 +133,8 @@ export function portrait(token, source) {
   shade.castShadow=true;
   root.add(plane,foot,veil,shade);
   const dir=new T.Vector3(), center=new T.Vector3();
-  root.present = (camera,diameter,height,firstPerson,color) => {
+  root.present = (camera,diameter,height,firstPerson,color,selected) => {
+    brass.emissiveIntensity = selected ? 1.55 : .17;
     plane.visible=foot.visible=!firstPerson;
     band.color.setHex(color ?? 0x75152b);
     band.emissive.copy(band.color);

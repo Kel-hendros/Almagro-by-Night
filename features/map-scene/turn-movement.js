@@ -196,7 +196,7 @@
       }
     };
     const deselect = event => {
-      if (event.target.tagName === "CANVAS") { picked = null; paint(); }
+      if (event.button === 0 && event.target.tagName === "CANVAS") { picked = null; paint(); }
     };
     const focus = () => refresh(current);
     canvas.addEventListener("pointerdown", deselect, true);

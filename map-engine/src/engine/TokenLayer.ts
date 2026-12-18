@@ -89,7 +89,7 @@ export interface TokenSelection {
   ids(): readonly string[];
   set(ids: string[]): void;
   /** Si un clic suma a lo elegido en vez de reemplazarlo (`picksMore` de Atlas). */
-  more(event: FederatedPointerEvent): boolean;
+  more(event: { shiftKey: boolean }): boolean;
 }
 
 /** Un arrastre de tokens con el puntero, como lo lleva Atlas (`InteractionController`). */
@@ -545,11 +545,26 @@ export class TokenLayer {
 
   private startDrag(id: string, event: FederatedPointerEvent): void {
     const view = this.views.get(id);
-    if (!view || event.button !== 0 || !this.deps.canMove(view.drawn)) return;
-    // El mapa no se desplaza mientras se lleva un token.
+    if (event.button !== 0 || this.dragging || !view || !this.deps.canMove(view.drawn)) return;
     event.stopPropagation();
+    this.beginDrag(id, view, this.deps.viewport.toWorld(event.global), event);
+  }
+
+  /** El arrastre en perspectiva parte de la base de la ficha, aunque se agarre por la cara. */
+  grabProjected(id: string, event: PointerEvent) {
+    const view = this.views.get(id);
+    if (event.button !== 0 || this.dragging || !view?.root.visible || !this.deps.canMove(view.drawn)) return;
+    const origin = this.deps.canEdit() ? view.ground : view.drawn;
+    this.beginDrag(id, view, origin, event);
+    return {
+      move: (point: { x: number; y: number }, alt: boolean) => this.moveTo(id, point, alt),
+      release: () => this.endDrag(id),
+      cancel: () => this.cancelDrag(id),
+    };
+  }
+
+  private beginDrag(id: string, view: TokenView, world: { x: number; y: number }, event: { shiftKey: boolean }): void {
     this.deps.viewport.plugins.pause('drag');
-    const world = this.deps.viewport.toWorld(event.global);
     // Qué se lleva y qué pasa con lo elegido, como en Atlas (`prepareInteraction`).
     const decor = isDecor(view.drawn);
     if (decor) this.deps.selection?.set([]);
@@ -592,12 +607,15 @@ export class TokenLayer {
   }
 
   private moveDrag(id: string, event: FederatedPointerEvent): void {
+    if (this.dragging?.id === id) this.moveTo(id, this.deps.viewport.toWorld(event.global), event.altKey);
+  }
+
+  private moveTo(id: string, world: { x: number; y: number }, alt: boolean): void {
     const drag = this.dragging;
     if (drag?.id !== id) return;
     const view = this.views.get(id);
     const start = drag.starts.get(id);
     if (!view || !start) return;
-    const world = this.deps.viewport.toWorld(event.global);
     const x = world.x - drag.grabX;
     const y = world.y - drag.grabY;
     const first = !drag.moved;
@@ -609,7 +627,7 @@ export class TokenLayer {
       else if (!isDecor(view.drawn)) this.deps.ruler?.begin(id, start);
     }
     if (drag.turn) {
-      this.turnTo(drag.turn, world, event.altKey);
+      this.turnTo(drag.turn, world, alt);
       return;
     }
     const dx = x - start.x;
@@ -634,6 +652,32 @@ export class TokenLayer {
 
   private movementLimits(token: MapToken) {
     return movementLimits(this.deps.canEdit(), blockingWalls(this.deps.store.getState()), this.deps.bounds(), token);
+  }
+
+  private cancelDrag(id: string): void {
+    const drag = this.dragging;
+    if (drag?.id !== id) return;
+    this.dragging = null;
+    this.deps.viewport.plugins.resume('drag');
+    this.deps.ruler?.end();
+    if (drag.turn) {
+      for (const mark of drag.turn.marks) mark.destroy();
+      for (const [key, rotation] of drag.turn.before) this.deps.store.getState().patchToken(key, { rotation });
+    }
+    for (const key of drag.starts.keys()) {
+      const view = this.views.get(key);
+      if (!view) continue;
+      const { x, y } = view.drawn;
+      view.target = { x, y };
+      this.place(view, x, y);
+      this.permissions(view, view.drawn);
+      if (drag.moved && !drag.turn) {
+        this.deps.onDrag(key, x, y);
+        this.deps.onCancelDrag(key);
+      }
+    }
+    this.deps.onShownChange?.();
+    this.deps.requestRender();
   }
 
   private endDrag(id: string): void {

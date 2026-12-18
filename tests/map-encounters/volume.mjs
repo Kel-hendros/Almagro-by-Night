@@ -11,13 +11,22 @@ try {
   // Dos instancias de un mismo GLB autocontenido, sin depender del gabinete local.
   const file = 'a'.repeat(64) + '.glb';
   const matrix = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
-  const room = {format:'babn.room/1',eye:[0,2,4],target:[0,0,0],tanHalfFov:.5,ambient:.5,
-    instances:['a','b'].map(id=>({id,asset:'floor',matrix}))};
-  const data = {room,models:{floor:file},catalog:{floor:{kind:'floor'}}};
-  const json = JSON.stringify({asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{name:'floor'}]});
+  const room = {format:'babn.room/1',eye:[0,3,7],target:[0,0,0],tanHalfFov:.5,ambient:.5,
+    instances:['a','b'].map((id,i)=>({id,asset:'door',matrix:matrix.map((n,j)=>j===3 ? i*3 : n)}))};
+  // Hoja delante de los ojos del PJ, a un metro de distancia.
+  const data = {room,models:{door:file},catalog:{door:{kind:'door',angle:90}}};
+  const vertices = new Float32Array([-1.5,0,-.7, -1.5,0,.5, -1.5,2.4,.5,
+    -1.5,0,-.7, -1.5,2.4,.5, -1.5,2.4,-.7]);
+  const length = vertices.byteLength;
+  const json = JSON.stringify({asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],
+    nodes:[{name:'leaf',extras:{role:'leaf'},mesh:0}],meshes:[{primitives:[{attributes:{POSITION:0}}]}],
+    accessors:[{bufferView:0,componentType:5126,count:6,type:'VEC3',min:[-1.5,0,-.7],max:[-1.5,2.4,.5]}],
+    buffers:[{byteLength:length}],bufferViews:[{buffer:0,byteLength:length}]});
   const chunk = json.padEnd(Math.ceil(json.length/4)*4);
-  const header = new Uint32Array([0x46546c67,2,20+chunk.length,chunk.length,0x4e4f534a]);
-  const glb = Buffer.concat([Buffer.from(header.buffer),Buffer.from(chunk)]);
+  const header = new Uint32Array([0x46546c67,2,28+chunk.length+length,chunk.length,0x4e4f534a]);
+  const binary = new Uint32Array([length,0x004e4942]);
+  const glb = Buffer.concat([Buffer.from(header.buffer),Buffer.from(chunk),Buffer.from(binary.buffer),Buffer.from(vertices.buffer)]);
+  page.on('console', msg=>{if (/Shader Error|program not linked|MAX_TEXTURE_IMAGE_UNITS/.test(msg.text())) errors.push(msg.text().slice(0,200));});
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => {
     const path = new URL(route.request().url()).pathname;
@@ -37,31 +46,51 @@ try {
     const { MapView } = window.ABNMapEngine;
     const container = document.querySelector('#map');
     const view = window.view = await MapView.create({
-      container, gridSize:50, playerView:()=>true, controlsToken:t=>t.id==='pj', canEdit:()=>false,
+      container, gridSize:50, playerView:()=>!window.gm, controlsToken:t=>t.id==='pj', canEdit:()=>!!window.gm,
+      onDoorRequest:(id,pj)=>{window.ask={id,pj};},
       onTokenDrop:(id,x,y)=>{ window.drop={x,y}; view.store.getState().moveToken(id,x,y); },
     });
     const state = window.state = view.store.getState;
     const grid = state().grid;
     const wall = window.wall = { id:'wall',x1:750,y1:0,x2:750,y2:1000,type:'solid',wallHeight:1.2 };
     state().replaceScene({grid, tokens:[
-      { id:'pj', name:'PJ', size:1, color:0x226688, x:625,y:525, vision:{enabled:true} },
+      { id:'pj', characterSheetId:'pj', name:'PJ', size:1, color:0x226688, x:625,y:525, vision:{enabled:true} },
       { id:'other', name:'Otro', size:1, color:0x663311, x:875,y:525 },
     ],walls:[wall],lighting:{enabled:true,ambient:1,exploredMemory:false}});
     view.setTool('move');
     view.followToken('pj',(x,y,r)=>{ if (r) window.pos={x,y}; });
     const { mount } = await import('/volume.js');
-    const source = {origin:[750,500]};
+    const source = {origin:[750,500],bindings:{a:'door'}};
     await mount(document.createElement('canvas'),view,null,source,'http://localhost/empty.json')
       .then(()=>{throw Error('Aceptó una sala vacía');},err=>{if (!err.message.includes('vacía')) throw err;});
     window.attach = async () => {
       const canvas = document.createElement('canvas');
-      canvas.style.cssText='position:absolute;inset:0;pointer-events:none;width:100%;height:100%';
+      canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%';
       container.prepend(canvas);
       window.layer = await mount(canvas,view,err=>{throw err;},source,'http://localhost/room.json');
       window.layer.show(false);
     };
   });
   await page.waitForFunction(()=>window.pos);
+  await page.addStyleTag({ content: 'canvas[data-camera=room]{z-index:1}canvas[data-camera=plan]{pointer-events:none}' });
+  const stroke = async (button,x,y,dx,dy) => {
+    await page.mouse.move(x,y);
+    await page.mouse.down({button});
+    await page.mouse.move(x+dx,y+dy,{steps:6});
+    await page.mouse.up({button});
+    await page.waitForTimeout(160);
+  };
+  const center = () => page.evaluate(()=>[view.viewport.center.x,view.viewport.center.y]);
+  const checkPan = async () => {
+    const initial = await center();
+    await stroke('left',110,140,95,40);
+    assert.deepEqual(await center(),initial,'El izquierdo movió el mapa');
+    await stroke('right',110,140,95,40);
+    assert.notDeepEqual(await center(),initial,'El derecho no lo desplazó');
+    await page.evaluate(()=>view.fit());
+    await page.waitForTimeout(480);
+  };
+  await checkPan();
   const position = () => page.evaluate(()=>window.pos);
   const start = await position();
   const measure = () => page.evaluate(()=>view.travelLeg([{x:625,y:525}],{x:625,y:675},1,undefined,'pj').meters);
@@ -70,8 +99,46 @@ try {
   await page.evaluate(()=>window.attach());
   await page.waitForSelector('canvas[data-ready="true"]');
   assert.equal(downloads,1);
+  await page.evaluate(()=>{window.gm=true;view.refreshPermissions()});
+  await page.waitForTimeout(650);
+  // En Sala se puede tomar el retrato por la cara. Navegar sobre él no lo mueve.
+  await stroke('right',175,230,90,45);
+  assert.equal(await page.evaluate(()=>window.drop),undefined);
+  assert.deepEqual(await page.evaluate(()=>view.selectedTokens),[]);
+  await page.evaluate(()=>layer.reset());
+  await page.waitForTimeout(150);
+  await page.mouse.click(175,230);
+  assert.deepEqual(await page.evaluate(()=>view.selectedTokens),['pj']);
+  await stroke('left',175,230,120,0);
+  assert.deepEqual(await page.evaluate(()=>window.drop),{x:675,y:525});
+  await page.evaluate(()=>{view.clearSelection();state().moveToken('pj',625,525);window.drop=null;});
+  await page.waitForTimeout(550);
+  await page.evaluate(()=>{window.gm=false;view.refreshPermissions()});
+  await page.waitForTimeout(250);
+  await page.evaluate(()=>{
+    state().putWall({id:'door',x1:675,y1:465,x2:675,y2:525,type:'door'});
+    // Nueve sombras con dos texturas cada una excederían los 16 samplers de WebGL 2.
+    for(let n=0;n<9;n++) state().putLight({id:'lamp'+n,x:600+n*5,y:480,bright:1,dim:4,
+      color:'#ffaa55',intensity:1,elevation:1.4,animation:'none'});
+  });
+  await page.waitForFunction(()=>view.tools.nearby.has('door'));
+  await page.mouse.click(480,320);
+  assert.deepEqual(await page.evaluate(()=>window.ask),{id:'door',pj:'pj'});
+  assert.equal(await page.evaluate(()=>!!state().walls.door.open),false);
+  await page.evaluate(()=>{
+    state().removeWall('door');
+    window.ask=null;
+    state().putLight({...state().lights.lamp0,hidden:true});
+  });
+  await page.waitForTimeout(220);
+  await page.evaluate(()=>state().putLight({...state().lights.lamp0,hidden:false}));
+  await stroke('left',420,180,140,30);
+  await stroke('right',420,180,140,30);
+  assert.equal(await page.evaluate(()=>window.drop),null);
+  await page.evaluate(()=>layer.reset());
   await page.evaluate(()=>layer.show(true));
   await page.waitForSelector('canvas[data-camera="plan"]');
+  await checkPan();
   const discVisible = () => page.evaluate(()=>view.tokens.containers().pj.getChildByLabel('tokenArtDisc',true).renderable);
   assert.equal(await discVisible(),false);
   await page.evaluate(()=>layer.show(false));
@@ -105,7 +172,7 @@ try {
   assert.equal(await page.locator('canvas').count(),1);
   assert.deepEqual(await page.evaluate(()=>[state().tokens.pj.x,state().tokens.pj.y]),[open.x,open.y]);
   assert.deepEqual(errors,[]);
-  console.log('OK GLB, reutilización, medida, fichas, muro, puerta, grilla y desmontaje');
+  console.log('OK navegación 2D y 3D, arrastre en Sala, GLB, reutilización, medida, fichas, muro, puerta, grilla y desmontaje');
 } finally {
   await browser.close();
 }

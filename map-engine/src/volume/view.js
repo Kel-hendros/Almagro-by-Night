@@ -1,3 +1,4 @@
+import { roomControls } from './controls.js';
 import { film } from './film.js';
 import { atmosphere } from './atmosphere.js';
 import { cameraPath } from './camera.js';
@@ -18,28 +19,6 @@ function release(scene) {
   });
   for (const r of resources) { r.dispose(); r.image?.close?.(); }
   scene.removeFromParent();
-}
-
-// Mirar alrededor nunca escribe posiciones. En cenital los eventos van al lienzo de Atlas.
-function look(canvas) {
-  const angles = { yaw:0, pitch:0, zoom:1 };
-  let drag;
-  canvas.onpointerdown = e => {
-    canvas.setPointerCapture(e.pointerId);
-    drag = [e.clientX,e.clientY,angles.yaw,angles.pitch];
-  };
-  canvas.onlostpointercapture = () => { drag = null; };
-  canvas.onpointermove = e => {
-    if (!drag) return;
-    angles.yaw = drag[2]+(e.clientX-drag[0])*.003/angles.zoom;
-    angles.pitch = T.MathUtils.clamp(drag[3]+(e.clientY-drag[1])*.003/angles.zoom,-1.2,1.2);
-  };
-  canvas.onwheel = e => {
-    e.preventDefault();
-    angles.zoom = T.MathUtils.clamp(angles.zoom*Math.exp(-.001*e.deltaY),.85,4);
-  };
-  canvas.ondblclick = () => Object.assign(angles,{ yaw:0, pitch:0, zoom:1 });
-  return angles;
 }
 
 export async function mount(canvas, view, fail, source, url) {
@@ -81,12 +60,15 @@ export async function mount(canvas, view, fail, source, url) {
   }
   const air = atmosphere(scene,entries,exterior);
   const finish = film(renderer,air.beam);
-  const angles = look(canvas);
   const roomCam = new T.PerspectiveCamera(49,1,.035,70);
   const planCam = new T.OrthographicCamera(-1,1,1,-1,.01,120);
   planCam.up.set(0,0,-1);
   const path = cameraPath(roomCam,planCam);
   const people = new Map(), emitters = new Map();
+  const roofBounds = new T.Box3();
+  for (const e of entries) if (e.d.kind==='ceiling') roofBounds.expandByObject(e.root);
+  const controls = roomControls(canvas,view,roomCam,entries,people,source.origin,roofBounds.min.y-.1);
+  const { angles } = controls;
   let frame, top, connected = false, dead = false, raf, last, lastTime = 0;
 
   function lights(unit) {
@@ -149,12 +131,14 @@ export async function mount(canvas, view, fail, source, url) {
       }
       roomCam.rotation.reorder('YXZ');
       roomCam.rotation.y += angles.yaw;
-      roomCam.rotation.x += angles.pitch;
+      roomCam.rotation.x = T.MathUtils.clamp(roomCam.rotation.x+angles.pitch,-1.56,1.56);
+      if (!player) roomCam.position.y += angles.lift;
       roomCam.updateProjectionMatrix();
     }
 
     const camera = path.at(time,player);
     const plan = camera===planCam, inside = camera===roomCam;
+    controls.enable(inside && !top && (!player || !!eye),player);
     camera.layers.set(0);
     if (inside) camera.layers.enable(roof);
     if (!plan) camera.layers.enable(exterior);
@@ -185,6 +169,7 @@ export async function mount(canvas, view, fail, source, url) {
         root.visible = false; renderer.shadowMap.needsUpdate = true;
       }
     }
+    const selected = inside && !player ? view.selectedTokens : null;
     for (const token of Object.values(state.tokens)) {
       const pos = frame.tokenAt(token.id);
       let root = people.get(token.id);
@@ -208,7 +193,7 @@ export async function mount(canvas, view, fail, source, url) {
         Object.assign(root.userData,{height,diameter});
       }
       const self = token===eye && camera.position.distanceTo(root.position)<height+.35;
-      root.present(camera,diameter,height,self,token.color);
+      root.present(camera,diameter,height,self,token.color,selected?.includes(token.id));
     }
     animateWicks(entries,time/1000);
     scene.visible = !player || !!eye;
@@ -225,8 +210,10 @@ export async function mount(canvas, view, fail, source, url) {
     raf = requestAnimationFrame(tick);
   }
   return {
+    reset: controls.reset,
     show(overhead) {
       if (top===overhead) return;
+      controls.enable(false);
       top = overhead;
       path.go(top,!connected);
       canvas.dataset.camera = 'room';
@@ -244,6 +231,7 @@ export async function mount(canvas, view, fail, source, url) {
     destroy() {
       if (dead) return;
       dead = true;
+      controls.destroy();
       cancelAnimationFrame(raf);
       if (connected) view.projectFloor();
       finish.dispose();
