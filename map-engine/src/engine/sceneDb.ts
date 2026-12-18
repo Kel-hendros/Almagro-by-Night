@@ -10,6 +10,7 @@ import { fogLookForFile, readFogLook, type FogLook } from '../atlas/fog/fogLook'
 import { DEFAULT_GRID_ALPHA } from './sceneStore';
 import type { DrawingStroke, FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapPin, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TextElement, TokenChanges, TokenVision } from './sceneStore';
 import { readMeasure } from '../atlas/measure/keptMeasures';
+import { sceneAssetUrl } from './sceneAssets';
 import { dragPositions, tokenDragSender } from './tokenDragSync';
 
 /** Sin noticias de un arrastre ajeno por este tiempo, el token vuelve a su lugar guardado. */
@@ -80,6 +81,7 @@ export interface ScenePing {
 }
 
 export interface OpenSceneOptions {
+  localApi?: string | null;
   client: SupabaseClient;
   sceneId: string;
   view: MapView;
@@ -262,12 +264,12 @@ function speedsFromRow(raw: unknown): SheetSpeed[] | undefined {
   });
 }
 
-const sceneFromRow = (row: SceneRow): SceneInfo => ({
+const readSceneRow = (row: SceneRow, assetUrl: ReturnType<typeof sceneAssetUrl>): SceneInfo => ({
   id: row.id,
   chronicleId: row.chronicle_id,
   name: row.name,
   status: row.status,
-  backgroundUrl: row.background_url,
+  backgroundUrl: assetUrl(row.background_url),
   ...(row.volume ? { volume: row.volume } : {}),
 });
 
@@ -280,14 +282,14 @@ const gridFromRow = (row: SceneRow): SceneGrid => ({
   offsetY: row.grid_offset_y,
 });
 
-const tokenFromRow = (row: TokenRow): MapToken => ({
+const readTokenRow = (row: TokenRow, assetUrl: ReturnType<typeof sceneAssetUrl>): MapToken => ({
   id: row.id,
   name: row.name,
   x: row.x,
   y: row.y,
   size: row.size,
   color: row.color,
-  imageUrl: row.image_url,
+  imageUrl: assetUrl(row.image_url),
   characterSheetId: row.character_sheet_id,
   ...(row.resource && { resource: row.resource }),
   ...(row.vision && { vision: row.vision }),
@@ -648,6 +650,9 @@ function syncedRows<T extends { id: string }, R extends { id: string }>(deps: {
  */
 export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
+  const assetUrl = sceneAssetUrl(options.localApi);
+  const sceneFromRow = (row: SceneRow) => readSceneRow(row, assetUrl);
+  const tokenFromRow = (row: TokenRow) => readTokenRow(row, assetUrl);
   const store = view.store;
 
   const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, personalResult, manualResult, zonesResult, measuresResult, annotationsResult, pinsResult] = await Promise.all([

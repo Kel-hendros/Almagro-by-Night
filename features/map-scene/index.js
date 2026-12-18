@@ -1434,6 +1434,7 @@
     try {
       opening.scene = await engine.openScene({
         client: global.supabase,
+        localApi: typeof ABN_LOCAL_SUPABASE !== "undefined" ? ABN_LOCAL_SUPABASE?.url ?? null : null,
         sceneId,
         view: opening.view,
         onError: (message, error) => {
