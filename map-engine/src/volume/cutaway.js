@@ -16,7 +16,7 @@ export function viewMask(entries,floor) {
   const back=max(0,front.mul(shape.x).oneMinus());
   const side=max(0,lateral.mul(shape.y).sub(edge).div(spread));
   const surface=shape.z.add(shape.w.mul(back.mul(back).add(side.mul(side))));
-  // Cilindro con extremos redondeados desde el foco hasta la cámara.
+  // Cilindro desde el foco hasta la cámara.
   // En la sección vertical, tube.xy es el segmento (avance, desnivel).
   // Prolongar el corte hacia arriba evita dejar estantes suspendidos.
   const along=clamp(front.div(tube.x),0,1);
@@ -24,7 +24,11 @@ export function viewMask(entries,floor) {
   const point=vec2(front,y);
   const t=clamp(dot(point,tube.xy).div(dot(tube.xy,tube.xy)),0,1);
   const distance=length(vec3(point.sub(tube.xy.mul(t)),lateral));
-  const section=min(surface.sub(positionWorld.y),distance.sub(tube.w));
+  // La tapa vertical pasa por delante del foco, incluso al inclinar la
+  // cámara. La franja oscura termina en el foco y nunca alcanza el fondo.
+  const cap=.03, fadeWidth=.24;
+  const stop=front.mul(fadeWidth/cap).negate().add(fadeWidth);
+  const section=max(stop,min(surface.sub(positionWorld.y),distance.sub(tube.w)));
   const cuts=new WeakMap(), configured=new Map(), variants=new Map();
   for (const entry of entries) {
     const {d,meshes}=entry;
@@ -53,7 +57,7 @@ export function viewMask(entries,floor) {
     // Oscurecer los últimos centímetros del corte sin cambiar el alfa del
     // material ni la máscara de niebla. La pasada de sombras usa la malla entera.
     const base=mat.outputNode ?? output;
-    const fade=shape.w.equal(0).select(1,smoothstep(0,.24,remaining).mul(.84).add(.16));
+    const fade=shape.w.equal(0).select(1,smoothstep(0,fadeWidth,remaining).mul(.84).add(.16));
     mat.outputNode=vec4(base.rgb.mul(fade),base.a);
     const key=mat.customProgramCacheKey()+(lowFurniture ? ':low-cut' : ':wall-cut');
     mat.customProgramCacheKey=()=>key;
@@ -88,6 +92,7 @@ export function viewMask(entries,floor) {
     if (low===undefined || point.y<=low || !s.w) return false;
     const x=point.x-a.x,z=point.z-a.y;
     const front=x*a.z+z*a.w,lateral=Math.abs(x*a.w-z*a.z);
+    if (front<=cap) return false;
     const back=Math.max(0,1-front*s.x);
     const side=Math.max(0,(lateral*s.y-edge)/spread);
     if (point.y>s.z+s.w*(back*back+side*side)) return true;

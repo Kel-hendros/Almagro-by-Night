@@ -100,6 +100,15 @@ assert(!cut(shelf,1.25,1.6,0));
 assert(!cut(desk,.48,.95,.04));
 assert(cut(shelf,0,2,1));
 assert(!cut(shelf,0,2,-1));
+// La tapa protege incluso los estantes altos pegados a la espalda de la
+// ficha. Antes el extremo esférico los cortaba hasta casi un metro atrás.
+for (const z of [-.8,-.25,-.001,0,.02]) {
+  for (const y of [.25,1,2.4,3.5]) {
+    assert(!cut(shelf,.15,y,z));
+    assert(!cut(wallEntry,0,y,z));
+  }
+}
+assert(cut(shelf,.15,2.4,.08));
 const rev=mask.revision;
 mask.update(lens,path);
 assert.equal(mask.revision,rev);
@@ -112,11 +121,17 @@ const ray={intersectObjects:()=>[
 ]};
 door.doorId='cerrada';
 assert.equal(pick(ray,[door],people,mask).target.id,'pj');
+start.set(0,3,-4);
+mask.update(lens,path);
+assert(!cut(shelf,.15,2.4,.08));
+assert(cut(shelf,.15,2.4,-.08));
 start.set(4,3,0);
 mask.update(lens,path);
 assert(mask.revision>rev);
 assert(!cut(wallEntry,0,2,1));
 assert(cut(wallEntry,1,2,0));
+assert(!cut(shelf,-.08,2.4,.15));
+assert(cut(shelf,.08,2.4,.15));
 assert.equal(pick(ray,[door],people,mask).target.door,'cerrada');
 path.first=true;
 mask.update(lens,path);
