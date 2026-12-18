@@ -28,6 +28,7 @@ export interface SceneInfo {
   name: string;
   status: SceneStatus;
   backgroundUrl: string | null;
+  volume?: Record<string, unknown>;
 }
 
 export interface NewToken {
@@ -139,6 +140,7 @@ interface SceneRow {
   grid_offset_x: number;
   grid_offset_y: number;
   background_url: string | null;
+  volume?: Record<string, unknown> | null;
   /** Cómo se ve la niebla, como lo guarda Atlas en su archivo (`fogLookForFile`); null, lisa. */
   fog_look?: unknown;
   lighting_enabled: boolean;
@@ -266,6 +268,7 @@ const sceneFromRow = (row: SceneRow): SceneInfo => ({
   name: row.name,
   status: row.status,
   backgroundUrl: row.background_url,
+  ...(row.volume ? { volume: row.volume } : {}),
 });
 
 const gridFromRow = (row: SceneRow): SceneGrid => ({

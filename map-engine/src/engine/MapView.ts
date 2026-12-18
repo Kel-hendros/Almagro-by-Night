@@ -140,10 +140,9 @@ export class MapView {
   private drawing: Drawing | null = null;
   private pins: Pins | null = null;
   private laser: Laser | null = null;
-  private groundScale = 1;
-  private verticalPadding = 0;
   private stopProjection: (() => void) | undefined;
   private isPlayerView = () => false;
+  private ownsToken: (token: MapToken) => boolean = () => false;
   private fogOpacity = DEFAULT_GM_FOG_OPACITY;
 
   private constructor(
@@ -178,6 +177,7 @@ export class MapView {
       width,
       height,
       backgroundColor: 0x0e0d10,
+      backgroundAlpha: 0, // WebGL debe admitir transparencia al componer sobre un mapa GLB.
       antialias: true,
       // La iluminación lee lo dibujado debajo de ella, y en WebGL eso pide dibujar a través de un buffer intermedio.
       useBackBuffer: true,
@@ -186,6 +186,7 @@ export class MapView {
       powerPreference: 'high-performance',
       accessibilityOptions: { activateOnTab: false },
     });
+    app.renderer.background.alpha = 1;
     container.appendChild(app.canvas);
     app.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     // Desde acá el lienzo se redibuja solo cuando algo cambió, no en cada cuadro.
@@ -444,6 +445,7 @@ export class MapView {
     ruler.current = new DragRuler(new TurnRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => dragDistance.on, atlas.movement);
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring.current, atlas, store, container);
     view.isPlayerView = playerView;
+    view.ownsToken = controlsToken;
     view.dragRuler = ruler.current;
     view.drawing = drawing;
     view.pins = pins;
@@ -973,7 +975,7 @@ export class MapView {
       lastX = x;
       lastY = y;
       lastRadius = r;
-      place(x, y * this.groundScale, r, this.viewport.scale.x, lift * this.groundScale);
+      place(x, y, r, this.viewport.scale.x, lift);
     };
     update();
     this.app.ticker.add(update);
@@ -1029,7 +1031,7 @@ export class MapView {
       lastX = x;
       lastY = y;
       lastSize = size;
-      place(x, y * this.groundScale, size);
+      place(x, y, size);
     };
     update();
     this.app.ticker.add(update);
@@ -1048,7 +1050,7 @@ export class MapView {
       lastX = x;
       lastY = y;
       lastRadius = radius;
-      place(x, y * this.groundScale, radius);
+      place(x, y, radius);
     };
     // Centrar y encuadrar también mueven la cámara, sin emitir un gesto de desplazamiento.
     update();
@@ -1066,9 +1068,7 @@ export class MapView {
   /** Encuadra el mapa entero. */
   fit(): void {
     const rect = this.map.worldRect;
-    if (rect) fitMapRect(this.viewport, this.verticalPadding
-      ? { ...rect, y: -this.verticalPadding * 2, height: rect.height + this.verticalPadding * 2 }
-      : rect);
+    if (rect) fitMapRect(this.viewport, rect);
     this.measuring.zoomed();
   }
 
@@ -1182,19 +1182,15 @@ export class MapView {
     this.app.destroy({ removeView: true }, { children: true });
   }
 
-  /** Un solo plano interactivo. Pixi transforma el puntero con el tamaño CSS del canvas,
-   * y la cámara ortográfica de la capa 3D comprime el eje de profundidad en la misma proporción. */
-  projectFloor(cosine: number, draw?: (frame: ReturnType<MapView['projectionFrame']>) => void): void {
+  /** La ortográfica usa exactamente el plano interactivo de Atlas. */
+  projectFloor(draw?: (frame: ReturnType<MapView['projectionFrame']>) => void): void {
     this.stopProjection?.();
+    this.app.renderer.background.color = draw ? 0 : 0x0e0d10;
+    this.app.renderer.background.alpha = draw ? 0 : 1;
+    this.map.layer.visible = !draw;
+    this.lighting.useSpatialMap(!!draw);
     this.stopProjection = draw ? addBeforeRender(this.app, () => draw(this.projectionFrame()), 2) : undefined;
-    this.groundScale = draw ? Math.min(1, Math.max(0.55, cosine)) : 1;
-    const { size, metersPerCell } = this.store.getState().grid;
-    const { x, y } = this.viewport.center;
-    this.tokens.projectionSlope = Math.sqrt(1 - this.groundScale ** 2) / this.groundScale;
-    const pad = Math.min(size / metersPerCell * this.tokens.projectionSlope, this.viewport.worldScreenHeight * .18);
-    this.resize(this.container.clientWidth, this.container.clientHeight);
-    this.viewport.moveCenter(x, y + this.verticalPadding - pad);
-    this.verticalPadding = pad;
+    this.scheduler.requestRender();
   }
 
   private projectionFrame() {
@@ -1205,10 +1201,10 @@ export class MapView {
     const visible = (x: number, y: number) => !player ||
       (!!snapshot?.player && snapshot.visible({ x, y }) && !fog?.covers({ x, y }));
     return {
-      state, player, snapshot, fog, visible, bounds: this.map.worldRect,
+      state, player, snapshot, fog, visible, owns: this.ownsToken, bounds: this.map.worldRect,
       center: this.viewport.center, zoom: this.viewport.scale.x,
-      width: this.app.screen.width, height: this.app.screen.height * this.groundScale,
-      cosine: this.groundScale, tokenAt: (id: string) => this.tokens.visibleToken(id),
+      width: this.app.screen.width, height: this.app.screen.height,
+      tokenAt: (id: string) => this.tokens.visibleToken(id),
     };
   }
 
@@ -1216,10 +1212,7 @@ export class MapView {
     if (width < 1 || height < 1) return;
     // Mantener el punto de mira si cambia la ventana o la altura de la persiana.
     const center = this.viewport.center;
-    const displayHeight = height;
-    height /= this.groundScale;
     this.app.renderer.resize(width, height);
-    this.app.canvas.style.height = displayHeight + 'px';
     this.viewport.resize(width, height);
     refitZoomRange(this.viewport);
     this.viewport.moveCenter(center);

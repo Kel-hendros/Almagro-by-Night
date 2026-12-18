@@ -2367,18 +2367,30 @@ button.turn-person:hover {
     .map-ping-halo::after { opacity: .45; }
 }
 
-/* El lienzo de Atlas conserva todos los gestos y las herramientas. */
-.map-scene__canvas .mesa-volume {
+.map-scene__canvas .mesa-volume,
+.mesa-volume-loading {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    pointer-events: none;
 }
+.mesa-volume-loading {
+    display: grid;
+    place-items: center;
+    color: var(--color-text-secondary);
+    background: var(--color-bg-surface);
+    z-index: 2;
+}
+.mesa-volume[data-camera="room"] {
+    z-index: 1;
+    touch-action: none;
+    cursor: grab;
+}
+.mesa-volume[data-camera="room"]:active { cursor: grabbing; }
+.mesa-volume[data-camera="plan"] { pointer-events: none; }
+.mesa-volume + canvas { position: relative; }
 .mesa-camera:not([hidden]),
-.mesa-camera__options:not([hidden]),
-.mesa-camera__switch,
-.mesa-camera label {
+.mesa-camera__switch {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -2390,9 +2402,6 @@ button.turn-person:hover {
     color: var(--color-text-secondary);
 }
 .mesa-camera:not([hidden]) + .mesa-state { margin-left: 0; }
-.mesa-camera input { accent-color: var(--color-warning); margin: 0; }
-.mesa-camera input[type=range] { width: clamp(70px, 9vw, 126px); }
-.mesa-camera output { min-width: 3ch; font-variant-numeric: tabular-nums; }
 .mesa-camera__switch {
     border: 1px solid var(--color-border-strong);
     border-radius: 8px;
@@ -2411,15 +2420,5 @@ button.turn-person:hover {
     color: var(--color-text-primary);
 }
 @media (max-width: 760px) {
-    .mesa-camera__options:not([hidden]) {
-        position: absolute;
-        z-index: 5;
-        background: var(--color-bg-surface);
-        border: 1px solid var(--color-border-subtle);
-        border-radius: 8px;
-        top: 56px;
-        left: 8px;
-        padding: 7px;
-    }
     .mesa-camera__switch .btn { padding-inline: 7px; }
 }

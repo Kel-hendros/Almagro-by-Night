@@ -30,13 +30,24 @@ En ambas máquinas abrí la URL que imprime el servidor. La API de Supabase loca
 
 Los cambios en la escena se sincronizan por Supabase. Para cambiar el código del motor, ejecutá `npm run build` desde `map-engine` y recargá la página. Para comprobar las reglas, ejecutá `node scripts/alturas.mjs` en esa misma carpeta.
 
-## Primera vista 3D en Atlas
+## Encuentros con mapa 3D
 
-El selector **2D / 3D** está en la cabecera del encuentro. La elección, el ángulo de la cámara y **Corte** son locales a cada pantalla. Se puede dirigir en 2D y jugar en 3D en la misma escena. La vista inicial sigue siendo 2D. La calibración de grilla vuelve al plano.
+En una escena sin `map_scenes.volume` se usa el mapa habitual de Atlas y no se descarga Three. La migración `sql/map_volume.sql` agrega una referencia opcional al escenario. El prototipo del gabinete se cargó en la base y el almacenamiento locales.
 
-- La inclinación se ajusta entre 15° y 54°. El zoom y el desplazamiento siguen disponibles. **Corte** baja las paredes laterales y las del frente y marca con una guía los límites transitables. No cambia los bloqueos ni guarda una nueva altura.
-- En **Iluminación → Dibujar muros**, el clic derecho en la base del tramo abre las opciones de bloqueo y altura. Un muro sin altura se representa con 2,6 m para que se vea. La regla de bloqueo sigue sin límite.
-- La ficha se puede agarrar por el peón o la base. Las mallas son visuales. Tanto la colisión como el alcance y la medida se calculan en las coordenadas originales del mapa, con los obstáculos ya configurados en Atlas.
-- El suelo, el mobiliario, la niebla, la memoria y la iluminación siguen dibujándose en el plano de Atlas. La capa 3D añade volúmenes de referencia para los muros, puertas, ventanas, personajes y focos. Consulta la luz y visibilidad de Atlas y recorta los tramos por muestras. No hay sombras volumétricas ni importación de modelos GLB en esta etapa.
+Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrador mira desde la cámara del archivo y el jugador desde los ojos de su primera ficha controlable. Arrastrar gira la cámara, la rueda acerca y el doble clic restablece el encuadre. **Cenital** usa una cámara ortográfica sobre los mismos GLB, sin techo. Ahí se arrastran las fichas y se usan las herramientas de Atlas. Elegir la regla, el dibujo o las herramientas de luz abre esa vista automáticamente. Cada pantalla elige su cámara.
 
-El módulo de Three.js se descarga al elegir 3D. Intenta usar WebGPU si el navegador lo ofrece y admite WebGL 2 para navegadores sin WebGPU, incluida la conexión HTTP por IP local. Para generar los tres archivos del motor, instalar las dependencias actualizadas y ejecutar `npm run build` en `map-engine`. La prueba `node tests/map-encounters/volume.mjs` se ejecuta desde la raíz con Playwright y Chrome, sin conexión a la base.
+### Datos del encuentro
+
+- `volume.format` vale `babn.room/1`. `volume.manifest` indica la ruta relativa al bucket `encounter-assets`, en la forma `carpeta/<sha256>.json`. Los GLB autocontenidos están en esa carpeta. Cada modelo se carga una vez y sus instancias comparten geometrías y texturas.
+- El manifiesto contiene `room` (cámara, ambiente, instancias y matrices en orden de filas), `models` (clave de biblioteca a nombre de GLB) y `catalog` (propiedades visuales). Los nombres con hash identifican la versión exportada. Cambiar la referencia requiere volver a abrir la escena.
+- `volume.origin` es el punto en píxeles que corresponde a X y Z cero. En el gabinete es `[750,500]`. Con una celda de 50 píxeles por medio metro, una posición de Blender exportada como X 1, Z −1 cae en (850, 400). Y es la altura en metros.
+- `volume.bindings` enlaza el identificador de una instancia a la fila de puerta o luz de Atlas. El gabinete enlaza una puerta, tres candelabros y la lámpara del escritorio. La luz de luna y el rebote forman parte de la ambientación del paquete.
+- El reparto vive en `map_tokens`. `volume.portraits` admite un recorte opcional por ficha con izquierda, arriba, ancho y alto en píxeles. El jugador controla a Julián por la ficha de personaje vinculada. El narrador conserva a Liandra y Maurice.
+
+### Alcance de la prueba
+
+Las mallas no aportan colisiones. El movimiento y la regla usan los muros de Atlas. Los retratos consultan la visibilidad del motor. Los muebles se ocultan por su punto de origen. La arquitectura y el piso todavía no se recortan por fragmento con la niebla. Las sombras visuales provienen de la geometría y las luces de Three. Dibujar un muro de reglas no construye una pared de madera ni produce una sombra física.
+
+La carga del paquete aún es manual. No se genera una imagen 2D ni se convierte un escenario plano a 3D. Los datos de prueba y los retratos quedan fuera del repositorio. En esta prueba el bucket local es público para quien tenga acceso a la red y a las URL.
+
+El módulo usa WebGPU cuando está disponible y WebGL 2 para la conexión HTTP por IP local. Para compilar, ejecutar `npm run build` en `map-engine`. La prueba `node tests/map-encounters/volume.mjs` corre desde la raíz con Playwright y Chrome y no usa la base.

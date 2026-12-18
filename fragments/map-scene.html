@@ -21,18 +21,9 @@
             </button>
         </form>
         <div class="mesa-camera" id="map-camera" hidden>
-            <div class="mesa-camera__options" id="map-camera-options" hidden>
-                <label title="Inclinación de la cámara">
-                    <input id="map-camera-tilt" type="range" aria-label="Inclinación de la cámara" min="15" max="54" value="32">
-                    <output for="map-camera-tilt">32°</output>
-                </label>
-                <label title="Recortar las paredes laterales y las del frente">
-                    <input id="map-camera-cut" type="checkbox" checked>Corte
-                </label>
-            </div>
-            <div class="mesa-camera__switch" role="group" aria-label="Vista del mapa">
-                <button id="map-camera-flat" class="btn btn--ghost" type="button" aria-pressed="true">2D</button>
-                <button id="map-camera-volume" class="btn btn--ghost" type="button" aria-pressed="false">3D</button>
+            <div class="mesa-camera__switch" role="group" aria-label="Cámara del escenario 3D">
+                <button id="map-camera-room" class="btn btn--ghost" type="button" title="Arrastrá para mirar y usá la rueda para acercarte" aria-pressed="true">Sala</button>
+                <button id="map-camera-plan" class="btn btn--ghost" type="button" title="Mover fichas, medir y editar desde arriba" aria-pressed="false">Cenital</button>
             </div>
         </div>
         <label class="mesa-state">

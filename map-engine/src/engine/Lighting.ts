@@ -152,6 +152,14 @@ export class Lighting {
   private ambient: { level: number; zones: SceneState['lightZones']; light: AmbientLight } | null = null;
   private zones: { from: SceneState['lightZones']; cellSize: number; list: readonly EngineZone[] } | null = null;
   private dirty = true;
+  private spatial = false;
+
+  /** En cenital Atlas compone las herramientas sobre Three. La visión sigue calculándose. */
+  useSpatialMap(on: boolean): void {
+    this.spatial = on;
+    this.engine.setEnabled(false);
+    this.refresh();
+  }
   // La vista espacial usa el mismo corte que la niebla, incluso durante el arrastre.
   // No usar onSight para esto: dispara descubrimientos al confirmar la posición.
   projection: { player: boolean; visible: (point: { x: number; y: number }) => boolean;
@@ -309,7 +317,7 @@ export class Lighting {
       }
       return;
     }
-    this.engine.setEnabled(true);
+    this.engine.setEnabled(!this.spatial);
     const playerView = this.deps.playerView();
     this.engine.setMode(playerView ? 'player' : 'gm');
 

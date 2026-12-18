@@ -415,6 +415,7 @@
     if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
     if (tool === "measure" && !playerPreview) current.view.setMeasureMode(picked.measureMode);
     if (tool === "draw") current.view.setDrawTool({ mode: picked.drawMode });
+    if (tool && tool !== "move") current.flatCamera?.();
     current.view.setTool(tool || "move");
     toolbar?.refresh();
     let hint = PENDING_HINT;
@@ -1286,64 +1287,58 @@
 
   // La cámara es local a esta pantalla. Cambiarla conserva la partida, la herramienta y el turno.
   function bindCamera(opening, container) {
-    const box = el("map-camera"), options = el("map-camera-options");
-    const flat = el("map-camera-flat"), volume = el("map-camera-volume");
-    const tilt = el("map-camera-tilt"), cut = el("map-camera-cut");
-    let layer, pending, stopped = false;
-    box.hidden = false;
-    function selected(on) {
-      options.hidden = !on;
-      flat.setAttribute("aria-pressed", String(!on));
-      volume.setAttribute("aria-pressed", String(on));
-    }
-    function update() {
-      tilt.nextElementSibling.textContent = tilt.value + "°";
-      layer?.show(tilt.valueAsNumber, cut.checked);
-    }
-    function reset() {
-      pending?.remove();
-      pending = null;
-      layer?.destroy();
-      layer = null;
-      volume.disabled = false;
-      selected(false);
+    const box = el("map-camera");
+    box.hidden = true;
+    const source = opening.scene.scene.volume;
+    if (source?.format !== "babn.room/1" || !/^[a-z0-9_-]+\/[a-f0-9]{64}\.json$/.test(source.manifest)) return;
+
+    const room = el("map-camera-room"), plan = el("map-camera-plan");
+    let layer, stopped = false, overhead = false;
+    const canvas = document.createElement("canvas");
+    canvas.className = "mesa-volume";
+    const notice = document.createElement("div");
+    notice.className = "mesa-volume-loading";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Cargando la sala 3D…";
+    container.append(notice);
+    function select(top) {
+      overhead = top;
+      room.setAttribute("aria-pressed", String(!top));
+      plan.setAttribute("aria-pressed", String(top));
+      layer?.show(top);
     }
     function failure(error) {
+      if (stopped) return;
       console.error("Vista 3D", error);
-      reset();
-      setMessage("No se pudo iniciar la vista 3D en este navegador. Seguís en 2D.", true);
+      layer?.destroy();
+      layer = null;
+      box.hidden = true;
+      notice.textContent = "No se pudo cargar la sala 3D. Recargá la página para reintentar.";
+      container.append(notice);
     }
-    flat.onclick = reset;
-    tilt.oninput = cut.onchange = update;
-    volume.onclick = async () => {
-      if (layer || pending || alignment) return;
-      const canvas = document.createElement("canvas");
-      canvas.className = "mesa-volume";
-      canvas.setAttribute("aria-hidden", "true");
-      pending = canvas;
-      volume.disabled = true;
-      try {
-        const module = await import(new URL("map-engine/dist/abn-volume.js", document.baseURI).href);
-        if (pending !== canvas) return;
-        const mounted = await module.mount(canvas, opening.view, failure);
-        if (pending !== canvas || stopped) { mounted.destroy(); return; }
-        pending = null;
-        layer = mounted;
-        container.append(canvas);
-        volume.disabled = false;
-        selected(true);
-        update();
-      } catch (error) {
-        if (!stopped && (pending === canvas || layer)) failure(error);
-      }
-    };
-    opening.flatCamera = reset;
+    opening.flatCamera = () => select(true);
     opening.closeCamera = () => {
       stopped = true;
-      reset();
-      flat.onclick = volume.onclick = tilt.oninput = cut.onchange = null;
+      layer?.destroy();
+      notice.remove();
+      room.onclick = plan.onclick = null;
       box.hidden = true;
     };
+    async function start() {
+      const module = await import(new URL("map-engine/dist/abn-volume.js", document.baseURI).href);
+      if (stopped) return;
+      const url = global.ABN_SUPABASE_URL + "/storage/v1/object/public/encounter-assets/" + source.manifest;
+      const mounted = await module.mount(canvas, opening.view, failure, source, url);
+      if (stopped) { mounted.destroy(); return; }
+      layer = mounted;
+      container.insertBefore(canvas, container.querySelector("canvas"));
+      room.onclick = () => select(false);
+      plan.onclick = () => select(true);
+      select(overhead);
+      box.hidden = false;
+      notice.remove();
+    }
+    start().catch(failure);
   }
 
   async function closeCurrent() {
