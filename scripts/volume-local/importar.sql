@@ -18,7 +18,7 @@ insert into map_lights(scene_id,x,y,bright,dim,color,intensity,elevation)
  from paquete,jsonb_array_elements(d->'lights') l;
 update map_scenes set volume=jsonb_build_object('format','babn.room/1','manifest',concat(d->>'folder','/',d->>'manifest'),
  'origin',d->'origin','bindings',coalesce((select jsonb_object_agg(w->>'bind',id) from tramos where w->>'type'='door'),'{}'::jsonb)),
- grid_type='square',grid_size=100,grid_meters_per_cell=1,grid_opacity=0,background_url=null,lighting_enabled=true,ambient=(d->>'ambient')::float
+ weather=nullif(d->'weather','null'::jsonb),grid_type='square',grid_size=100,grid_meters_per_cell=1,grid_opacity=0,background_url=null,lighting_enabled=true,ambient=(d->>'ambient')::float
  from paquete where id=:'sid';
 select :'sid';
 commit;

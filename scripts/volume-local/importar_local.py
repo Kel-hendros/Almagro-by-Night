@@ -79,7 +79,10 @@ def create(args,room,rules,files):
   new+=1
  print('Archivos nuevos',new,'reutilizados',len(files)-new)
  # La base recibe un único JSON como datos, sin interpolar nombres en SQL.
- payload=base64.b64encode(json.dumps(dict(name=room['name'],cid=str(args.crear),folder=folder,**rules),allow_nan=False).encode()).decode()
+ # Blender sólo propone la lluvia inicial. Después manda el clima de Atlas.
+ rain=room.get('atmosphere',{}).get('rain',0)
+ weather=dict(kind='rain',direction=135,speed=.3,density=min(1,rain/2.5)) if rain else None
+ payload=base64.b64encode(json.dumps(dict(weather=weather,name=room['name'],cid=str(args.crear),folder=folder,**rules),allow_nan=False).encode()).decode()
  sql=Path(__file__).with_name('importar.sql').read_text().replace('PAYLOAD_BASE64',payload)
  sid=local(sql).splitlines()[-1]
  print('Escena',uuid.UUID(sid),'crónica',args.crear)

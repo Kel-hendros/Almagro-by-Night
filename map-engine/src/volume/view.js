@@ -115,7 +115,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const grids=sections.map(box=>floorGrid(scene,box,level,source.origin,unit,sight.ink));
   const marks = signals(scene,source.origin,level);
   let currentCamera;
-  const air = atmosphere(scene,entries,exterior,floor,room.atmosphere);
+  const air = atmosphere(scene,entries,exterior,floor,room.atmosphere,sight.ink);
   const finish = film(renderer,air);
   const path = cameraPath(view,source.origin,unit,floor,level);
   // Componer el corte después de instalar la visibilidad de Atlas.
@@ -215,7 +215,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     animateWicks(entries,time/1000);
     scene.visible = !player || !!eye;
     if (changed) renderer.shadowMap.needsUpdate = true;
-    air.update(time,camera,p=>!player || frame.visible(ox+p.x*unit,oy+p.z*unit),weight);
+    air.update(time,camera,p=>!player || frame.visible(ox+p.x*unit,oy+p.z*unit),weight,state.weather);
     currentCamera = camera;
     for (const grid of grids) grid(state.grid,frame.gridOpacity);
     marks.update(camera,frame,unit,time,scale,plan);

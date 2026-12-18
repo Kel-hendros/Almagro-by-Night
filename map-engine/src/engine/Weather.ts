@@ -21,6 +21,8 @@ export interface WeatherDeps {
  * justo debajo de la iluminación, o justo encima cuando su tipo brilla solo, como lo pide su zIndex.
  */
 export class Weather {
+  private spatial = false;
+  private spatialRain = false;
   private readonly layer: WeatherLayer;
   private readonly unsubscribe: () => void;
 
@@ -34,7 +36,18 @@ export class Weather {
     this.unsubscribe = deps.store.subscribe(() => this.place());
   }
 
+  useSpatialMap(spatial: boolean): void {
+    this.spatial = spatial;
+    this.place();
+  }
+
   private place(): void {
+    // Al dibujar la lluvia en el mundo, retirar también el ticker de Pixi.
+    const spatialRain = this.spatial && this.deps.store.getState().weather?.kind === 'rain';
+    if (spatialRain !== this.spatialRain) {
+      this.spatialRain = spatialRain;
+      this.layer.cover(spatialRain ? { worldRect: null, onChange: () => () => {} } : this.deps.map);
+    }
     const { viewport, lightingLayer } = this.deps;
     const { container } = this.layer;
     const above = container.zIndex > MAP_LAYER_Z.weather;

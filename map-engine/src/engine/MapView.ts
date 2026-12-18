@@ -1282,6 +1282,7 @@ export class MapView {
     this.map.layer.visible = !draw;
     this.grid.setEnabled(!draw);
     this.lighting.useSpatialMap(!!draw);
+    this.weather?.useSpatialMap(!!draw);
     if (draw) {
       const stop = addBeforeRender(this.app, () => {
         this.showFlatHighlights(false);

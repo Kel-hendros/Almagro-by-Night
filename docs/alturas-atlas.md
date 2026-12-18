@@ -145,10 +145,18 @@ Las propiedades personalizadas de la escena viajan en `room.atmosphere`. El expo
 | `moonDirection` | [0, 1, 1] | Vector XYZ hacia la luna, con Z positivo. Una luz direccional y un mapa de sombras cubren los pisos de la escena. |
 | `moonPower`, `moonColor` | 0, #80baff | Intensidad y color de la luz exterior. Cero apaga luna y haces. |
 | `skyColor`, `groundColor` | #c6e6ff, #c19783 | Colores del cielo y del rebote inferior de la luz hemisférica. La intensidad usa `ambient`. |
-| `rain` | 0 | Densidad de gotas frente a cada ventana exterior. 1 equivale a unas 16 gotas por metro cuadrado del modelo, hasta 384 por ventana. |
+| `rain` | 0 | Propuesta al importar. El importador local pasa 0 a Despejado y los valores positivos a Lluvia en Atlas con densidad `min(1, rain/2.5)`. El viento arranca a 135° y 30 %. |
 | `dust` | 0 | Densidad del polvo sobre las secciones de piso. 1 equivale a cinco partículas por metro cuadrado, con un máximo de 192 por escena. |
 | `haze`, `beamDepth` | 0, 6 | Intensidad y profundidad en metros del haz visual por las ventanas orientadas hacia la luna. Hasta 128 haces visibles. Es una aproximación por profundidad y no calcula sombras volumétricas internas. |
 
 Los colores se escriben en hexadecimal de seis dígitos con #. Las intensidades admiten valores de 0 a 100 y la profundidad debe superar 0,2 m, hasta 100 m. El formato anterior sin estos campos conserva el ambiente nocturno cuando hay una ventana y un foco de ambiente importado.
+
+### Clima durante la partida
+
+En **Iluminación → Clima**, el narrador decide si llueve y ajusta la densidad, la velocidad y la dirección del viento. Se usa el mismo `map_scenes.weather` que en 2D, compartido en vivo con los jugadores. Si está vacío, el cielo queda despejado aunque el paquete original tuviera lluvia. Los otros cinco efectos climáticos mantienen su representación plana. La luz ambiental y el clima se ajustan por separado.
+
+El visor proyecta cada pieza rectangular de techo (`ceiling`) sobre las secciones de piso. Las áreas descubiertas reciben las gotas en perspectiva, hasta 6144 por escena. Marcá como `indoor=true` un piso interior sin techo que deba permanecer seco. Para una cubierta en L usá dos piezas rectangulares alineadas con los ejes. La cobertura se determina al cargar y no crea paredes de movimiento ni modifica la visión. La lluvia usa la máscara de visión del jugador y se desvanece hacia la vista cenital.
+
+Si hay piso descubierto al otro lado de una ventana, desde adentro se ven las mismas gotas de la calle. Para una ventana con exterior de decorado se dibujan gotas detrás del vidrio, hasta 384 por ventana. El gabinete antiguo conserva este último método.
 
 La colección `window` mira al exterior por +Y local en Blender. Marcá el vidrio con `role=glazing` para determinar el rectángulo de la abertura y dejar pasar la luz. Sin vidrio se toma el tamaño completo. La propiedad `indoor=true` de la colección excluye las ventanas interiores de lluvia y haces. El decorado `exterior` y la lluvia aparecen gradualmente al bajar a perspectiva y se ocultan en cenital. Cruzar el límite de un piso no corta la calle. Si el narrador vuelve de la cámara libre desde fuera del tablero, el foco regresa a la superficie jugable más cercana durante el zoom. Podés instanciar distintos exteriores y ventanas sin asociación por nombre. Para el icono y el bloqueo de movimiento agregá por separado un tramo `rule=window` con `end` y `height`. Se importa como muro sólido de Atlas con `blocks=movement`.

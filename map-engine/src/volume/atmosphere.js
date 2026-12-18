@@ -1,4 +1,6 @@
 import * as T from 'three/webgpu';
+import { windVector } from '../atlas/pixi/weather/weatherMotion.ts';
+import { openGround, outdoorRain } from './rain.js';
 
 // La cara exterior apunta a -Z en el marco local de cada abertura.
 // Obtener el hueco antes de aplicar la escala y rotación de la instancia.
@@ -44,9 +46,9 @@ function moonlight(scene,floor,axis,settings) {
   scene.add(source,source.target);
 }
 
-function rainfall(pane,layer,amount,random) {
+function rainfall(pane,layer,random) {
   const {center,size,root}=pane;
-  const n=T.MathUtils.clamp(Math.round(size.x*size.y*16*amount),1,384);
+  const n=T.MathUtils.clamp(Math.round(size.x*size.y*40),1,384);
   const drops=new T.BufferAttribute(new Float32Array(n*6),3);
   const rain=new T.LineSegments(new T.BufferGeometry().setAttribute('position',drops),
     new T.LineBasicMaterial({color:0xa0c3dd,transparent:true,opacity:.24,depthWrite:false}));
@@ -55,17 +57,25 @@ function rainfall(pane,layer,amount,random) {
   root.add(rain);
   const seeds=Array.from({length:n},()=>[random(),random(),random()]);
   const local=new T.Vector3();
-  return (t,camera,weight)=>{
+  const right=new T.Vector3(1,0,0).transformDirection(root.matrixWorld);
+  let drift=0,previous=0;
+  return (t,camera,weight,density,x,z)=>{
+    const speed=(right.x*x+right.z*z)/size.x;
+    drift=(drift+speed*Math.min(.1,Math.max(0,t-previous))+1)%1;
+    previous=t;
     rain.material.opacity=.24*weight;
-    rain.visible=pane.visible && local.copy(camera.position).applyMatrix4(pane.inverse).z>center.z;
+    rain.visible=density>0 && weight>0 && pane.visible && local.copy(camera.position).applyMatrix4(pane.inverse).z>center.z;
     if (!rain.visible || !camera.layers.isEnabled(layer)) return;
-    seeds.forEach(([x,y,s],i)=>{
-      const k=(y+t*(2+s))%1;
-      const dx=center.x+(x-.5)*size.x*.96, dy=center.y+(.5-k)*size.y*.94;
+    const count=Math.round(n*density);
+    rain.geometry.setDrawRange(0,2*count);
+    for (let i=0;i<count;i++) {
+      const [u,y,s]=seeds[i];
+      const k=(y+t*(1.7+s))%1;
+      const dx=center.x+((u+drift)%1-.5)*size.x*.94, dy=center.y+(.5-k)*size.y*.94;
       const z=center.z-size.z/2-.07;
       drops.setXYZ(2*i,dx,dy,z);
-      drops.setXYZ(2*i+1,dx-.002,dy+Math.min(size.y*.03,.025+s*.044),z);
-    });
+      drops.setXYZ(2*i+1,dx-speed*size.x*.009,dy+Math.min(size.y*.03,.025+s*.044),z);
+    }
     drops.needsUpdate=true;
   };
 }
@@ -102,7 +112,7 @@ function dust(scene,floor,amount,random) {
   };
 }
 
-export function atmosphere(scene,entries,layer,floor,options) {
+export function atmosphere(scene,entries,layer,floor,options,ink) {
   const panes=[];
   for (const entry of entries) {
     if (entry.d.kind!=='window') continue;
@@ -116,7 +126,7 @@ export function atmosphere(scene,entries,layer,floor,options) {
   const settings=options ?? (legacy ?
     {moonDirection:[-1/3,.5985,-1],moonPower:5.3,moonColor:'#80baff',rain:1,dust:1,haze:1,beamDepth:6.2} :
     {moonPower:0,rain:0,dust:0,haze:0});
-  const beams=[],showers=[];
+  const beams=[],windows=[];
   let seed=5091;
   const random=()=>((seed=seed*16807%2147483647)/2147483647);
   const axis=new T.Vector3();
@@ -131,19 +141,34 @@ export function atmosphere(scene,entries,layer,floor,options) {
     }
     moonlight(scene,floor,axis,settings);
   }
+  const areas=legacy ? [] : openGround(entries,floor);
+  let outside,showers;
   for (const pane of panes) {
     pane.world=pane.root.localToWorld(pane.center.clone());
     pane.visible=true;
-    if (settings.rain>0) showers.push(rainfall(pane,layer,settings.rain,random));
+    // Si hay calle detrás del vidrio se ven las mismas gotas desde ambos lados.
+    const p=pane.root.localToWorld(pane.center.clone().setZ(pane.center.z-pane.size.z/2-.25));
+    if (!areas.some(a=>p.x>=a.x && p.x<=a.right && p.z>=a.z && p.z<=a.bottom))
+      windows.push(pane);
     const matrix=settings.haze && axis.lengthSq() ? beamMatrix(pane,axis) : null;
     if (matrix) beams.push({matrix,pane});
   }
   const drift=dust(scene,floor,settings.dust,random);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  return {beams,settings,update(time,camera,visible,weight=1) {
+  return {beams,settings,update(time,camera,visible,weight=1,weather) {
     const t=reduced.matches?0:time*.00025;
     for (const pane of panes) pane.visible=visible(pane.world);
-    for (const shower of showers) shower(t,camera,weight);
+    const density=weather?.kind==='rain' ? weather.density : 0;
+    if (density && !showers) {
+      showers=windows.map(pane=>rainfall(pane,layer,random));
+      outside=outdoorRain(scene,areas,floor.level,layer,random,ink);
+    }
+    if (showers) {
+      const wind=density ? windVector(weather.direction) : {x:0,y:0};
+      const speed=density ? weather.speed*3.6 : 0;
+      outside?.(t*4,weight,density,wind.x*speed,wind.y*speed);
+      for (const shower of showers) shower(t*4,camera,weight,density,wind.x*speed,wind.y*speed);
+    }
     drift(t,camera,visible);
   }};
 }
