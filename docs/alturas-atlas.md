@@ -36,6 +36,12 @@ En una escena sin `map_scenes.volume` se usa el mapa habitual de Atlas y no se d
 
 Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrador mira desde la cámara del archivo y el jugador desde los ojos de su primera ficha controlable. Arrastrar gira la cámara, la rueda acerca y el doble clic restablece el encuadre. **Cenital** usa una cámara ortográfica sobre los mismos GLB, sin techo. Ahí se arrastran las fichas y se usan las herramientas de Atlas. Elegir la regla, el dibujo o las herramientas de luz abre esa vista automáticamente. Cada pantalla elige su cámara.
 
+### Retratos y luz
+
+Al subir la cámara el arco se inclina, el borde inferior se redondea y el encuadre pasa de la figura al rostro. La base conserva el diámetro y la silueta que proyecta sombras mantiene la altura del personaje. La cámara cenital se encuadra sobre la tarima. Atlas recibe el arrastre y dibuja el nombre, la altura y los controles. El tamaño visual del medallón no altera la distancia de movimiento.
+
+El techo y el exterior se recortan por cámara. Ambas vistas comparten las fuentes de luz, los objetos que proyectan sombras y el acabado de imagen. Para el gabinete se adaptaron la dirección lunar del panorama de Balvanera, el haz del ventanal, la lluvia exterior, el polvo, el halo de las luces, el grano y la viñeta. Los valores visuales se configuran en el visor. El panel de ambiente del laboratorio sigue fuera de Atlas.
+
 ### Datos del encuentro
 
 - `volume.format` vale `babn.room/1`. `volume.manifest` indica la ruta relativa al bucket `encounter-assets`, en la forma `carpeta/<sha256>.json`. Los GLB autocontenidos están en esa carpeta. Cada modelo se carga una vez y sus instancias comparten geometrías y texturas.
@@ -43,7 +49,7 @@ Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrado
 - `volume.origin` es el punto en píxeles que corresponde a X y Z cero. En el gabinete es `[750,500]`. Con una celda de 50 píxeles por medio metro, una posición de Blender exportada como X 1, Z −1 cae en (850, 400). Y es la altura en metros.
 - Cada luz colocada en Atlas se dibuja a partir de su propia fila en `map_lights`. Moverla, cambiar su altura, apagarla o borrarla deja los objetos en su lugar. Los candelabros y la lámpara son decorado. El aspecto de sus mechas y su pantalla viene del modelo. Se descartan los focos que traen esos GLB para evitar duplicar la iluminación.
 - `volume.bindings` se usa únicamente para abrir y cerrar la hoja de la puerta desde el muro de Atlas. La luz de luna y el rebote forman parte de la ambientación del paquete.
-- El reparto vive en `map_tokens`. `volume.portraits` admite un recorte opcional por ficha con izquierda, arriba, ancho y alto en píxeles. El jugador controla a Julián por la ficha de personaje vinculada. El narrador conserva a Liandra y Maurice.
+- El reparto vive en `map_tokens`. `volume.portraits` admite un recorte opcional por ficha con izquierda, arriba, ancho y alto en píxeles. Por nombre de archivo, `volume.closeups` indica el cuadrado del rostro con izquierda, arriba y lado en píxeles. `volume.portraitStyles` conserva los ajustes de brillo (`gain`) y encuadre (`coverage`) del retrato original. El jugador controla a Julián por la ficha de personaje vinculada. El narrador conserva a Liandra y Maurice.
 
 ### Alcance de la prueba
 

@@ -195,6 +195,35 @@ export class TokenLayer {
   private readonly factory: SpriteFactory;
   /** Retratos por dirección: la textura, o null si no se pudo cargar. */
   private readonly portraits = new Map<string, Texture | null>();
+  private medallions = false;
+
+  /** El medallón 3D reemplaza el retrato plano. Atlas conserva los eventos y carteles. */
+  useMedallions(on: boolean): void {
+    this.medallions = on;
+    for (const view of this.views.values()) this.syncPortrait(view);
+    this.deps.requestRender();
+  }
+
+  private portraitScale(): number {
+    const cell = this.deps.store.getState().grid.metersPerCell;
+    return this.medallions ? Math.min(1.52, .76 / cell) : 1;
+  }
+
+  private syncPortrait(view: TokenView): void {
+    const group = view.group;
+    if (!group) return;
+    for (const part of group.children) {
+      if (['tokenRing','tokenRingShadow','glassOverlay','tokenArtDisc','tokenSprite'].includes(part.label)) {
+        part.renderable = !this.medallions;
+      }
+    }
+    const radius = getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2 * this.portraitScale();
+    view.root.hitArea = new Circle(0, 0, radius);
+    const plate = view.root.getChildByLabel('nameplate');
+    if (plate) plate.y = this.medallions ? radius + NAMEPLATE_HEIGHT * plate.scale.y : group.tokenSize / 2;
+    this.placeChip(view);
+  }
+
   private readonly portraitLoads = new Set<string>();
   private readonly initialsArts = new Map<string, Texture>();
   private destroyed = false;
@@ -216,7 +245,10 @@ export class TokenLayer {
     // El anillo es una imagen: hasta que carga, Atlas dibuja uno liso.
     this.factory.setTokenRingTextureReadyCallback(() => {
       for (const view of this.views.values()) {
-        if (view.group) this.factory.createTokenRing(view.group, hexColor(view.drawn.color));
+        if (view.group) {
+          this.factory.createTokenRing(view.group, hexColor(view.drawn.color));
+          if (this.medallions) this.syncPortrait(view);
+        }
       }
       deps.requestRender();
     });
@@ -265,7 +297,7 @@ export class TokenLayer {
     if (!view?.root.visible || !view.group || isDecor(view.drawn)) return null;
     const { x, y } = view.root;
     const radius = getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2;
-    return { x, y, radius, lift: view.flight?.lift ?? 0 };
+    return { x, y, radius: radius * this.portraitScale(), lift: view.flight?.lift ?? 0 };
   }
 
   /** El dibujo de cada token, por id: lo que la selección de Atlas mira y enmarca. */
@@ -280,7 +312,7 @@ export class TokenLayer {
     for (const view of views) {
       if (!view.root.visible || isDecor(view.drawn)) continue;
       const { radius } = tokenBounds({ x: view.root.x, y: view.root.y, size: view.drawn.size }, cell);
-      if (Math.hypot(x - view.root.x, y - view.root.y) <= radius) return view.drawn.id;
+      if (Math.hypot(x - view.root.x, y - view.root.y) <= radius * this.portraitScale()) return view.drawn.id;
     }
     return null;
   }
@@ -421,7 +453,7 @@ export class TokenLayer {
       this.hiddenIcon.update(group, !!token.hidden);
       if (token.showNameplate && token.name.trim()) view.root.addChild(nameplate(token.name.trim(), group.tokenSize));
       // El grupo de Atlas no atiende al puntero: el token se agarra de todo su círculo, anillo incluido.
-      view.root.hitArea = new Circle(0, 0, getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2);
+      this.syncPortrait(view);
       this.dress(view, view.drawn);
       this.deps.onShownChange?.();
     });
@@ -456,7 +488,7 @@ export class TokenLayer {
   private placeChip(view: TokenView): void {
     if (!view.chip || !view.group) return;
     const zoom = this.deps.viewport.scale.x || 1;
-    view.chip.place(getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2, 1 / zoom, 0);
+    view.chip.place(getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2 * this.portraitScale(), 1 / zoom, 0);
   }
 
   private clearView(view: TokenView): void {

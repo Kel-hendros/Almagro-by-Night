@@ -6,7 +6,7 @@ import { GridSystem } from '../atlas/grid/GridSystem';
 import { addBeforeRender, RenderScheduler } from '../atlas/pixi/RenderScheduler';
 import { SmoothDecelerate } from '../atlas/pixi/SmoothDecelerate';
 import { SmoothWheelZoom } from '../atlas/pixi/SmoothWheelZoom';
-import { fitMapRect, refitZoomRange } from '../atlas/pixi/fitMapRect';
+import { fitMapRect, mapFit, refitZoomRange } from '../atlas/pixi/fitMapRect';
 import { DragRuler } from '../atlas/pixi/token-renderer/DragRuler';
 import { DragRulerView } from '../atlas/pixi/token-renderer/DragRulerView';
 import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
@@ -140,6 +140,7 @@ export class MapView {
   private drawing: Drawing | null = null;
   private pins: Pins | null = null;
   private laser: Laser | null = null;
+  private floorBounds: { x: number; y: number; width: number; height: number } | undefined;
   private stopProjection: (() => void) | undefined;
   private isPlayerView = () => false;
   private ownsToken: (token: MapToken) => boolean = () => false;
@@ -1068,7 +1069,11 @@ export class MapView {
   /** Encuadra el mapa entero. */
   fit(): void {
     const rect = this.map.worldRect;
-    if (rect) fitMapRect(this.viewport, rect);
+    if (this.floorBounds) {
+      const fit = mapFit(this.viewport, this.floorBounds);
+      this.viewport.setZoom(fit.scale);
+      this.viewport.moveCenter(fit.x, fit.y);
+    } else if (rect) fitMapRect(this.viewport, rect);
     this.measuring.zoomed();
   }
 
@@ -1183,8 +1188,12 @@ export class MapView {
   }
 
   /** La ortográfica usa exactamente el plano interactivo de Atlas. */
-  projectFloor(draw?: (frame: ReturnType<MapView['projectionFrame']>) => void): void {
+  projectFloor(draw?: (frame: ReturnType<MapView['projectionFrame']>) => void,
+    bounds?: { x: number; y: number; width: number; height: number }): void {
     this.stopProjection?.();
+    this.tokens.useMedallions(!!draw);
+    this.floorBounds = bounds;
+    if (bounds) this.fit();
     this.app.renderer.background.color = draw ? 0 : 0x0e0d10;
     this.app.renderer.background.alpha = draw ? 0 : 1;
     this.map.layer.visible = !draw;

@@ -1,3 +1,6 @@
+import { film } from './film.js';
+import { atmosphere } from './atmosphere.js';
+import { cameraPath } from './camera.js';
 import * as T from 'three/webgpu';
 import { biblioteca, configureShadow } from './models.js';
 import { animateWicks } from './flames.js';
@@ -60,21 +63,29 @@ export async function mount(canvas, view, fail, source, url) {
   canvas.dataset.backend = renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
   renderer.setPixelRatio(Math.min(1.5,window.devicePixelRatio || 1));
   renderer.setClearColor(0x0b1014);
-  renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.03;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const sky = new T.HemisphereLight(0xc6e6ff,0xc19783,room.ambient);
   scene.add(sky);
+  const floor = new T.Box3();
+  const roof = 1, exterior = 2, front = 3;
   for (const e of entries) {
     scene.add(e.root);
+    if (e.d.kind==='floor') floor.expandByObject(e.root);
+    const layer = e.d.kind==='ceiling' ? roof : e.d.cutaway ? front :
+      ['exterior','hall'].includes(e.d.kind) ? exterior : 0;
+    for (const mesh of e.meshes) mesh.layers.set(layer);
+    for (const light of e.root.getObjectsByProperty('isPointLight',true)) light.shadow.camera.layers.enableAll();
     if (e.d.kind === 'door') e.doorId = source.bindings?.[e.id];
   }
+  const air = atmosphere(scene,entries,exterior);
+  const finish = film(renderer,air.beam);
   const angles = look(canvas);
   const roomCam = new T.PerspectiveCamera(49,1,.035,70);
   const planCam = new T.OrthographicCamera(-1,1,1,-1,.01,120);
   planCam.up.set(0,0,-1);
+  const path = cameraPath(roomCam,planCam);
   const people = new Map(), emitters = new Map();
   let frame, top, connected = false, dead = false, raf, last, lastTime = 0;
 
@@ -91,7 +102,10 @@ export async function mount(canvas, view, fail, source, url) {
       let light = emitters.get(key);
       if (!light) {
         light = new T.PointLight();
-        if (placed) configureShadow(light);
+        if (placed) {
+          configureShadow(light);
+          light.shadow.camera.layers.enableAll();
+        }
         scene.add(light);
         emitters.set(key,light);
       }
@@ -110,17 +124,18 @@ export async function mount(canvas, view, fail, source, url) {
     const { state, player, width, height, center, zoom, snapshot, fog } = frame;
     const unit = state.grid.size/state.grid.metersPerCell;
     const changed = last?.snapshot !== snapshot || last?.player !== player ||
-      last?.top !== top || last?.fog !== fog || last?.unit !== unit;
+      last?.fog !== fog || last?.unit !== unit;
     if (last?.width !== width || last.height !== height) renderer.setSize(width,height,false);
     if (changed) lights(unit);
     const eye = player && Object.values(state.tokens).find(t=>frame.owns(t) && frame.tokenAt(t.id));
-    if (top) {
+    {
       const w = width/(unit*zoom), h = height/(unit*zoom);
       Object.assign(planCam,{left:-w/2,right:w/2,top:h/2,bottom:-h/2});
       planCam.position.set((center.x-ox)/unit,40,(center.y-oy)/unit);
       planCam.lookAt(planCam.position.x,0,planCam.position.z);
       planCam.updateProjectionMatrix();
-    } else {
+    }
+    {
       roomCam.aspect = width/height;
       roomCam.zoom = angles.zoom;
       if (eye) {
@@ -138,14 +153,21 @@ export async function mount(canvas, view, fail, source, url) {
       roomCam.updateProjectionMatrix();
     }
 
+    const camera = path.at(time,player);
+    const plan = camera===planCam, inside = camera===roomCam;
+    camera.layers.set(0);
+    if (inside) camera.layers.enable(roof);
+    if (!plan) camera.layers.enable(exterior);
+    if (inside && player) camera.layers.enable(front);
+    camera.updateMatrixWorld();
+    const mode = plan ? 'plan' : 'room';
+    if (canvas.dataset.camera!==mode) canvas.dataset.camera=mode;
+
     for (const e of entries) {
       if (changed) {
         const {x,z} = e.root.position;
         const hidden = player && !frame.visible(ox+x*unit,oy+z*unit);
-        const kind = e.d.kind;
-        e.root.visible = kind==='ceiling' ? !top : e.d.cutaway ? !top && player :
-          kind==='exterior' ? !top : kind==='hall' ? !top && !hidden :
-          !hidden || ['wall','floor','window','door','ambient','fill','rug'].includes(kind);
+        e.root.visible = !hidden || ['wall','floor','window','door','ambient','fill','rug','ceiling','exterior'].includes(e.d.kind);
       }
       if (e.d.kind==='door' && e.doorId) {
         const target = Number(!!state.walls[e.doorId]?.open);
@@ -166,9 +188,9 @@ export async function mount(canvas, view, fail, source, url) {
     for (const token of Object.values(state.tokens)) {
       const pos = frame.tokenAt(token.id);
       let root = people.get(token.id);
-      const visible = !top && token!==eye && !!pos && frame.visible(pos.x,pos.y+pos.lift);
+      const visible = !!pos && (eye===token || frame.visible(pos.x,pos.y+pos.lift));
       if (visible && !root) {
-        root = portrait(token,source.portraits?.[token.id]);
+        root = portrait(token,source);
         scene.add(root); people.set(token.id,root);
         renderer.shadowMap.needsUpdate = true;
       }
@@ -177,18 +199,25 @@ export async function mount(canvas, view, fail, source, url) {
       root.visible = visible;
       if (!visible) continue;
       const x = (pos.x-ox)/unit, z = (pos.y+pos.lift-oy)/unit;
-      if (root.position.x!==x || root.position.z!==z) renderer.shadowMap.needsUpdate = true;
-      root.position.set(x,.035+(token.elevation??0),z);
-      root.scale.setScalar(token.bodyHeight ?? 1.75);
-      root.rotation.y = Math.atan2(roomCam.position.x-x,roomCam.position.z-z);
+      const y = .035+(token.elevation??0), height = token.bodyHeight ?? 1.75;
+      const diameter = 2*pos.radius/unit;
+      if (root.position.x!==x || root.position.z!==z || root.position.y!==y ||
+          root.userData.height!==height || root.userData.diameter!==diameter) {
+        renderer.shadowMap.needsUpdate = true;
+        root.position.set(x,y,z);
+        Object.assign(root.userData,{height,diameter});
+      }
+      const self = token===eye && camera.position.distanceTo(root.position)<height+.35;
+      root.present(camera,diameter,height,self,token.color);
     }
     animateWicks(entries,time/1000);
     scene.visible = !player || !!eye;
     if (changed) renderer.shadowMap.needsUpdate = true;
-    renderer.render(scene,top ? planCam : roomCam);
+    air(time,camera);
+    finish.render(scene,camera,time);
     last = {width,height,top,player,snapshot,fog,unit};
     lastTime = time;
-    canvas.dataset.ready = 'true';
+    if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
   }
   function tick(time) {
     if (dead) return;
@@ -197,11 +226,19 @@ export async function mount(canvas, view, fail, source, url) {
   }
   return {
     show(overhead) {
+      if (top===overhead) return;
       top = overhead;
-      canvas.dataset.camera = top ? 'plan' : 'room';
+      path.go(top,!connected);
+      canvas.dataset.camera = 'room';
       if (connected) return;
       connected = true;
-      view.projectFloor(current => { frame = current; });
+      const {size,metersPerCell}=view.store.getState().grid;
+      const unit=size/metersPerCell;
+      const bounds=floor.isEmpty()?undefined:{
+        x:ox+floor.min.x*unit, y:oy+floor.min.z*unit,
+        width:(floor.max.x-floor.min.x)*unit, height:(floor.max.z-floor.min.z)*unit,
+      };
+      view.projectFloor(current => { frame = current; },bounds);
       raf = requestAnimationFrame(tick);
     },
     destroy() {
@@ -209,6 +246,7 @@ export async function mount(canvas, view, fail, source, url) {
       dead = true;
       cancelAnimationFrame(raf);
       if (connected) view.projectFloor();
+      finish.dispose();
       release(scene);
       renderer.dispose();
       canvas.remove();

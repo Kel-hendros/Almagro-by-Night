@@ -71,6 +71,13 @@ try {
   await page.waitForSelector('canvas[data-ready="true"]');
   assert.equal(downloads,1);
   await page.evaluate(()=>layer.show(true));
+  await page.waitForSelector('canvas[data-camera="plan"]');
+  const discVisible = () => page.evaluate(()=>view.tokens.containers().pj.getChildByLabel('tokenArtDisc',true).renderable);
+  assert.equal(await discVisible(),false);
+  await page.evaluate(()=>layer.show(false));
+  await page.waitForTimeout(150);
+  await page.evaluate(()=>layer.show(true));
+  await page.waitForSelector('canvas[data-camera="plan"]');
   assert.deepEqual(await position(),start);
   assert.equal(await measure(),meters);
   const drag = async (dx,dy) => {
@@ -92,6 +99,7 @@ try {
   assert(open.x>750);
   assert.equal(open.y,675);
   await page.evaluate(()=>layer.destroy());
+  assert.equal(await discVisible(),true);
   assert.equal(await page.locator('canvas').count(),1);
   await page.evaluate(async()=>{await window.attach();layer.show(true);layer.destroy();});
   assert.equal(await page.locator('canvas').count(),1);

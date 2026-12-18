@@ -1,56 +1,170 @@
+// Adaptación de arch.js del laboratorio. El mismo material TSL funciona en WebGPU y WebGL 2.
 import * as T from 'three/webgpu';
+import { abs, dot, fwidth, length, max, min, mix, normalView, positionViewDirection,
+  smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
-// Un retrato por ficha del encuentro. El archivo del mapa no incluye el reparto.
-export function portrait(token, crop) {
+function paint(w,h,draw) {
+  const c=document.createElement('canvas');
+  c.width=w; c.height=h;
+  draw(c.getContext('2d'));
+  return new T.CanvasTexture(c);
+}
+
+function panel(art, ornament, u) {
+  const { ratio, round, upright, closeup, dim, coverage, gain } = u;
+  const half = ratio.mul(.5);
+  const p = vec2(uv().x.sub(.5),uv().y.sub(.5).mul(ratio));
+  const r = p.y.greaterThan(0).select(.49, mix(.025,.49,round));
+  const q = abs(p).sub(vec2(.49,half.sub(.01))).add(r);
+  const dist = r.sub(length(max(q,vec2(0)))).sub(min(max(q.x,q.y),0));
+  const aa = max(fwidth(dist).mul(.55),.001);
+
+  // Las dos ventanas de la foto interpolan el centro y el tamaño, sin estirar la cara.
+  const span = upright.w.div(ratio.mul(coverage));
+  const full = upright.xy.add(vec2(p.x,half.sub(p.y)).mul(span));
+  const src = mix(full, closeup.xy.add(vec2(p.x,p.y.negate()).mul(closeup.z)), round);
+  const pixel = texture(art,vec2(src.x.div(dim.x),src.y.div(dim.y).oneMinus()));
+  const fade = mix(.16,.015,smoothstep(.93,1,coverage));
+  const mask = smoothstep(fade.oneMinus(),1,src.y.sub(upright.y).div(upright.w)).oneMinus()
+    .mul(smoothstep(.445,.5,abs(src.x.sub(upright.x)).div(upright.z)).oneMinus());
+  const photo = mix(vec3(.005,.006,.008),pixel.rgb.mul(gain),pixel.a.mul(mask));
+  const ink = mix(vec3(.006,.006,.009),photo,smoothstep(0,.15,dist).mul(.41).add(.59));
+
+  const line = smoothstep(.003,aa.add(.004),abs(dist.sub(.009))).oneMinus();
+  const inner = smoothstep(.001,aa.add(.002),abs(dist.sub(.032))).oneMinus();
+  const end = half.add(p.y);
+  const mark = texture(ornament,vec2(p.x.div(.32).add(.5),end.sub(.007).div(.16).oneMinus())).a;
+  const gold = max(line.mul(.78),max(inner.mul(.37),mark).mul(round.oneMinus()));
+  const mat = new T.NodeMaterial();
+  mat.transparent = true;
+  mat.depthWrite = false;
+  // El canal alfa evita que el haz del ventanal se pinte encima del retrato.
+  mat.blending=T.CustomBlending;
+  mat.blendSrc=T.SrcAlphaFactor; mat.blendDst=T.OneMinusSrcAlphaFactor;
+  mat.blendSrcAlpha=T.ZeroFactor; mat.blendDstAlpha=T.OneMinusSrcAlphaFactor;
+  mat.fragmentNode = vec4(mix(ink,vec3(.62,.36,.125),gold),smoothstep(aa.negate(),aa,dist));
+  // También se conservan referencias para liberar las texturas al retirar la ficha.
+  mat.map = art;
+  mat.ornament = ornament;
+  return mat;
+}
+
+export function portrait(token, source) {
   const root = new T.Group();
-  const canvas = document.createElement('canvas');
-  canvas.width = 512; canvas.height = 896;
-  const ctx = canvas.getContext('2d');
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 4;
-  function paint(image) {
-    ctx.clearRect(0,0,512,896);
-    const arch = (pad, fill) => {
-      ctx.beginPath();
-      ctx.arc(256,256,256-pad,Math.PI,2*Math.PI);
-      ctx.lineTo(512-pad,896-pad);
-      ctx.lineTo(pad,896-pad);
-      ctx.closePath();
-      ctx.fillStyle = fill; ctx.fill();
-    };
-    ctx.save();
-    arch(0,'#26170e'); arch(4,'#d4af67'); arch(10,'#4e2b18');
-    arch(17,'#c6a05b'); arch(20,'#152323');
-    ctx.clip();
-    if (image) {
-      const [x,y,w,h] = crop ?? [0,0,image.width,image.height];
-      const scale = Math.max(472/w,856/h);
-      ctx.drawImage(image,x,y,w,h,256-w*scale/2,20,w*scale,h*scale);
-    } else {
-      ctx.fillStyle = '#ecd9b2'; ctx.font = '190px Georgia'; ctx.textAlign = 'center';
-      ctx.fillText(token.name?.[0] ?? '?',256,480);
-    }
-    ctx.restore();
-    map.needsUpdate = true;
-  }
-  paint();
-  if (token.imageUrl) {
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
-    image.onload = () => paint(image);
-    image.src = token.imageUrl;
-  }
-  const face = new T.Mesh(new T.PlaneGeometry(.55,.96), new T.MeshStandardMaterial({
-    map, side:T.DoubleSide, alphaTest:.5, roughness:.72,
-    emissive:0xffffff, emissiveMap:map, emissiveIntensity:.48,
-  }));
-  face.castShadow = true;
-  face.position.y = .52;
-  const foot = new T.Mesh(new T.CylinderGeometry(.19,.21,.05,48),
-    new T.MeshStandardMaterial({color:0xba8d4c,metalness:.57,roughness:.39}));
-  foot.position.y = .025;
-  root.add(face,foot);
   root.userData.image = token.imageUrl;
+  const file = token.imageUrl?.split(/[?#]/)[0].split('/').pop();
+  const crop = source.portraits?.[token.id];
+  const face = source.closeups?.[file];
+  const style = source.portraitStyles?.[file];
+  const art = paint(768,1152,g=>{
+    g.scale(3,4.5);
+    g.fillStyle='#152323'; g.fillRect(0,0,256,256);
+    g.fillStyle='#ecd9b2'; g.font='100px Georgia'; g.textAlign='center';
+    g.fillText(token.name?.[0] ?? '?',128,153);
+  });
+  art.colorSpace=T.SRGBColorSpace;
+  art.anisotropy=4;
+  const u = {
+    ratio:uniform(1), round:uniform(0), coverage:uniform(1), gain:uniform(style?.gain ?? 1),
+    dim:uniform(new T.Vector2(256,256)), upright:uniform(new T.Vector4(128,0,256,256)),
+    closeup:uniform(new T.Vector3(128,128,256)),
+  };
+  if (token.imageUrl) {
+    const image=new Image();
+    image.crossOrigin='anonymous';
+    image.onload=()=>{
+      const w=image.naturalWidth, h=image.naturalHeight;
+      const [left,top,width,height]=crop ?? [0,0,w,h];
+      const side=Math.min(width,height)*.72;
+      const [x,y,size]=face ?? [left+(width-side)/2,top+height*.05,side];
+      u.dim.value.set(w,h);
+      u.upright.value.set(left+width/2,top,width,height);
+      u.closeup.value.set(x+size/2,y+size/2,size);
+      const ctx=art.image.getContext('2d');
+      ctx.resetTransform();
+      ctx.clearRect(0,0,art.image.width,art.image.height);
+      ctx.drawImage(image,0,0,art.image.width,art.image.height);
+      art.needsUpdate=true;
+    };
+    image.src=token.imageUrl;
+  }
+  const ornament=paint(256,128,g=>{
+    g.translate(128,10)
+    g.strokeStyle='#fff';g.lineWidth=4;g.lineCap='round'
+    for(const side of [-1,1]){
+      g.save();g.scale(side,1)
+      g.stroke(new Path2D('M0 103 Q-2 79 11 55 Q22 32 0 1 M0 89 C26 39 60 29 59 76 Q33 54 0 89 M0 88 Q29 108 33 83 M13 60 Q71 51 112 90'))
+      g.restore()
+    }
+    g.fillStyle='white';g.fill(new Path2D('M0 68 L8 81 L0 95 L-8 81 Z'))
+  })
+  const plane=new T.Mesh(new T.PlaneGeometry(),panel(art,ornament,u))
+  plane.renderOrder=5
+  // La base se mantiene fija al variar el ángulo.
+  const foot=new T.Group()
+  const lacquer=new T.MeshStandardMaterial({color:0x201c1c,roughness:.47,metalness:.26})
+  const brass=new T.MeshStandardMaterial({color:0xb99559,metalness:.57,roughness:.36,
+    emissive:0xb99559,emissiveIntensity:.17})
+  const band=new T.MeshStandardMaterial({color:token.color ?? 0x75152b,roughness:.42,metalness:.18,
+    emissive:token.color ?? 0x75152b,emissiveIntensity:.14})
+  function layer(name,y0,y1,r0,r1,material){
+    const part=new T.Mesh(new T.CylinderGeometry(r1,r0,y1-y0,72),material)
+    part.position.y=(y0+y1)/2
+    part.name=name
+    part.receiveShadow=true
+    foot.add(part)
+  }
+  layer('Foot',0,.16,.47,.50,lacquer)
+  layer('Lower bevel',.16,.26,.50,.50,brass)
+  layer('Band',.26,.73,.50,.50,band)
+  layer('Rim',.73,.88,.50,.485,brass)
+  layer('Face',.88,1,.485,.469,lacquer)
+  const veilMaterial=new T.NodeMaterial();
+  const strength=uniform(0);
+  const rim=abs(dot(normalView,positionViewDirection)).oneMinus().pow(5);
+  const fade=abs(uv().y.mul(2).sub(1)).mul(.3).add(.7);
+  veilMaterial.transparent=true;
+  veilMaterial.depthWrite=false;
+  veilMaterial.fragmentNode=vec4(mix(vec3(.008,.012,.014).mul(fade),vec3(.42,.28,.13),
+    smoothstep(.18,.94,rim).mul(.56)),strength.mul(.97));
+  const veil=new T.Mesh(new T.CylinderGeometry(.49,.49,1,64,1,true),veilMaterial);
+  // Una silueta de altura constante solo para los mapas de sombra.
+  const shade=new T.Mesh(new T.CylinderGeometry(.5,.5,1,48),new T.MeshBasicMaterial({colorWrite:false,depthWrite:false}));
+  shade.castShadow=true;
+  root.add(plane,foot,veil,shade);
+  const dir=new T.Vector3(), center=new T.Vector3();
+  root.present = (camera,diameter,height,firstPerson,color) => {
+    plane.visible=foot.visible=!firstPerson;
+    band.color.setHex(color ?? 0x75152b);
+    band.emissive.copy(band.color);
+    shade.scale.set(diameter,height,diameter);
+    shade.position.y=height/2;
+    const elevation=Math.asin(T.MathUtils.clamp(-camera.getWorldDirection(dir).y,0,1));
+    const t=T.MathUtils.smoothstep(elevation,Math.PI/7,Math.PI*.43);
+    const cap=T.MathUtils.smoothstep(elevation,Math.PI*.32,Math.PI*.445);
+    const thickness=Math.min(.095,diameter*.105);
+    const width=diameter*(1-.058*t);
+    const upright=Math.max(.01,height-thickness);
+    const span=width*t, rise=upright*(1-cap), lift=upright*cap;
+    const yaw=camera.isOrthographicCamera ? 0 : Math.atan2(-dir.x,-dir.z);
+    const length=Math.hypot(rise,span);
+    plane.rotation.set(-Math.atan2(span,rise),yaw,0,'YXZ');
+    plane.scale.set(width,length,1);
+    plane.position.y=thickness+lift+rise*.5;
+    foot.scale.set(diameter,thickness,diameter);
+    veil.visible=!firstPerson && cap>.001;
+    strength.value=T.MathUtils.smoothstep(cap,0,.1);
+    veil.scale.set(width,Math.max(.001,lift),width);
+    veil.position.y=thickness+lift/2;
+    center.copy(root.position).add(plane.position).applyMatrix4(camera.matrixWorldInverse);
+    const slope=camera.isPerspectiveCamera ? center.y/Math.max(camera.near,-center.z) : 0;
+    const correction=T.MathUtils.smoothstep(t,0,.5)*slope*(rise*Math.sin(elevation)-span*Math.cos(elevation));
+    const projected=rise*Math.cos(elevation)+span*Math.sin(elevation);
+    u.ratio.value=Math.max(1,(projected+correction)/width);
+    u.round.value=cap;
+    u.coverage.value=style ? style.coverage*(1.85-thickness)/1.85/upright : 1;
+    // En planta la ficha se lee también sobre el respaldo del asiento.
+    plane.material.depthTest=!camera.isOrthographicCamera;
+  };
   return root;
 }
