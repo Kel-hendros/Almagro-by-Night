@@ -40,8 +40,15 @@ Con un paquete `babn.room/1` válido, el encuentro entra en **Sala**. El narrado
 
 - En 2D, Cenital y Sala el izquierdo interactúa y el arrastre derecho navega. La rueda ajusta el zoom. El clic derecho sin arrastrar sobre una ficha conserva el menú según los permisos.
 - En Sala, arrastrá con el derecho para mirar alrededor. El narrador también puede mantener Mayús y arrastrar con el derecho en vertical para cambiar su altura. En primera persona la altura sigue a los ojos del personaje. Volvé a pulsar **Sala** para recuperar el encuadre inicial.
+- Los encuentros 3D empiezan con **Mover → Ajustar** desactivado. Al activarlo, tanto Sala como Cenital ajustan el destino a la grilla. Los mapas 2D conservan el ajuste inicial. La regla de movimiento usa la misma opción que el arrastre.
 - Con **Mover**, el izquierdo selecciona y arrastra fichas permitidas, y un clic en una puerta vinculada usa las reglas de Atlas. En primera persona se puede solicitar una puerta e interactuar con las fichas permitidas. Para mover personajes hay que pasar a Cenital.
 - En 2D y Cenital el derecho desplaza el mapa para ambos roles. El izquierdo queda disponible para la herramienta activa.
+
+### Grilla y señales
+
+La visibilidad de la grilla se ajusta con el mismo deslizador de Atlas. Las líneas se dibujan sobre la tarima y la alfombra, con el tamaño y los desplazamientos de la escena. Mostrar la grilla y ajustar las fichas son opciones independientes.
+
+En juego, un doble clic con **Mover** señala un punto. La cámara 3D localiza la superficie bajo el cursor y transmite las coordenadas del plano de Atlas. En Sala el Ankh mide 1,80 m y se apoya en el suelo bajo ese punto, con un haz del color del participante. El efecto es visual y no modifica la iluminación ni la visión. Cenital y los mapas 2D conservan el marcador clásico.
 
 ### Retratos y luz
 

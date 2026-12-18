@@ -1,4 +1,6 @@
-import { roomControls } from './controls.js';
+import { signals } from './signals.js';
+import { floorGrid } from './floorGrid.js';
+import { pick, roomControls } from './controls.js';
 import { film } from './film.js';
 import { atmosphere } from './atmosphere.js';
 import { cameraPath } from './camera.js';
@@ -58,6 +60,13 @@ export async function mount(canvas, view, fail, source, url) {
     for (const light of e.root.getObjectsByProperty('isPointLight',true)) light.shadow.camera.layers.enableAll();
     if (e.d.kind === 'door') e.doorId = source.bindings?.[e.id];
   }
+  // La alfombra es parte de la superficie de juego, no un obstáculo para la grilla.
+  const surface = floor.clone();
+  for (const e of entries) if (e.d.kind==='rug') surface.expandByObject(e.root);
+  const level = surface.isEmpty() ? 0 : surface.max.y+.003;
+  const gridLines = floorGrid(scene,floor,level,source.origin);
+  const marks = signals(scene,source.origin,level);
+  let currentCamera;
   const air = atmosphere(scene,entries,exterior);
   const finish = film(renderer,air.beam);
   const roomCam = new T.PerspectiveCamera(49,1,.035,70);
@@ -199,6 +208,9 @@ export async function mount(canvas, view, fail, source, url) {
     scene.visible = !player || !!eye;
     if (changed) renderer.shadowMap.needsUpdate = true;
     air(time,camera);
+    currentCamera = camera;
+    gridLines(state.grid,frame.gridOpacity);
+    marks.update(camera,frame,unit,time);
     finish.render(scene,camera,time);
     last = {width,height,top,player,snapshot,fog,unit};
     lastTime = time;
@@ -211,6 +223,20 @@ export async function mount(canvas, view, fail, source, url) {
   }
   return {
     reset: controls.reset,
+    followPing: marks.follow,
+    pingPosition(clientX,clientY) {
+      if (!currentCamera || !scene.visible || floor.isEmpty()) return null;
+      const box=canvas.getBoundingClientRect();
+      const ray=new T.Raycaster();
+      ray.layers.mask=currentCamera.layers.mask;
+      ray.setFromCamera(new T.Vector2((clientX-box.left)*2/box.width-1,
+        1-(clientY-box.top)*2/box.height),currentCamera);
+      // Si se señaló una ficha o un mueble, apoyar la señal justo debajo.
+      const hit=pick(ray,entries,people)?.point;
+      if (!hit || hit.x<floor.min.x || hit.x>floor.max.x || hit.z<floor.min.z || hit.z>floor.max.z) return null;
+      const grid=frame.state.grid, unit=grid.size/grid.metersPerCell;
+      return {x:ox+hit.x*unit,y:oy+hit.z*unit};
+    },
     show(overhead) {
       if (top===overhead) return;
       controls.enable(false);
@@ -232,6 +258,7 @@ export async function mount(canvas, view, fail, source, url) {
       if (dead) return;
       dead = true;
       controls.destroy();
+      marks.destroy();
       cancelAnimationFrame(raf);
       if (connected) view.projectFloor();
       finish.dispose();

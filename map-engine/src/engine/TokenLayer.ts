@@ -39,6 +39,7 @@ export interface TokenLayerDeps {
   /** Algo cambió fuera de un cuadro (llegó una imagen): hay que volver a dibujar. */
   requestRender(): void;
   canEdit(): boolean;
+  snapOnDrop(): boolean;
   bounds(): MapSize | null;
   /** Si quien mira puede mover este token. */
   canMove(token: MapToken): boolean;
@@ -96,6 +97,8 @@ export interface TokenSelection {
 interface Drag {
   /** El token apretado: es el que sigue el puntero. */
   id: string;
+  /** Pixi escucha el documento incluso con el puntero capturado en la otra cámara. */
+  projected: boolean;
   grabX: number;
   grabY: number;
   /** Los que se llevan juntos, y dónde estaba cada uno al empezar. */
@@ -400,8 +403,9 @@ export class TokenLayer {
     root.position.set(token.x, token.y);
     root.on('pointerdown', (event) => this.startDrag(token.id, event));
     root.on('globalpointermove', (event) => this.moveDrag(token.id, event));
-    root.on('pointerup', () => this.endDrag(token.id));
-    root.on('pointerupoutside', () => this.endDrag(token.id));
+    const release = () => { if (!this.dragging?.projected) this.endDrag(token.id); };
+    root.on('pointerup', release);
+    root.on('pointerupoutside', release);
     const view: TokenView = { root, drawn: token, drawnGridSize: gridSize, ground: { x: token.x, y: token.y }, target: { x: token.x, y: token.y }, group: null, drawing: 0 };
     this.draw(view, token, gridSize);
     this.container.addChild(root);
@@ -547,7 +551,7 @@ export class TokenLayer {
     const view = this.views.get(id);
     if (event.button !== 0 || this.dragging || !view || !this.deps.canMove(view.drawn)) return;
     event.stopPropagation();
-    this.beginDrag(id, view, this.deps.viewport.toWorld(event.global), event);
+    this.beginDrag(id, view, this.deps.viewport.toWorld(event.global), event, false);
   }
 
   /** El arrastre en perspectiva parte de la base de la ficha, aunque se agarre por la cara. */
@@ -555,7 +559,7 @@ export class TokenLayer {
     const view = this.views.get(id);
     if (event.button !== 0 || this.dragging || !view?.root.visible || !this.deps.canMove(view.drawn)) return;
     const origin = this.deps.canEdit() ? view.ground : view.drawn;
-    this.beginDrag(id, view, origin, event);
+    this.beginDrag(id, view, origin, event, true);
     return {
       move: (point: { x: number; y: number }, alt: boolean) => this.moveTo(id, point, alt),
       release: () => this.endDrag(id),
@@ -563,7 +567,7 @@ export class TokenLayer {
     };
   }
 
-  private beginDrag(id: string, view: TokenView, world: { x: number; y: number }, event: { shiftKey: boolean }): void {
+  private beginDrag(id: string, view: TokenView, world: { x: number; y: number }, event: { shiftKey: boolean }, projected: boolean): void {
     this.deps.viewport.plugins.pause('drag');
     // Qué se lleva y qué pasa con lo elegido, como en Atlas (`prepareInteraction`).
     const decor = isDecor(view.drawn);
@@ -595,7 +599,7 @@ export class TokenLayer {
     }
     const grabbed = starts.get(id)!;
     this.dragging = {
-      id, grabX: world.x - grabbed.x, grabY: world.y - grabbed.y, starts, moved: false, selectsOnRelease, deselectsOnRelease: leaves,
+      id, projected, grabX: world.x - grabbed.x, grabY: world.y - grabbed.y, starts, moved: false, selectsOnRelease, deselectsOnRelease: leaves,
       // Con Mayús, arrastrar gira lo que se lleva en vez de moverlo (`turnsOnDrag` de Atlas).
       turns: event.shiftKey && !!this.deps.turning?.allowed(),
     };
@@ -607,7 +611,7 @@ export class TokenLayer {
   }
 
   private moveDrag(id: string, event: FederatedPointerEvent): void {
-    if (this.dragging?.id === id) this.moveTo(id, this.deps.viewport.toWorld(event.global), event.altKey);
+    if (this.dragging?.id === id && !this.dragging.projected) this.moveTo(id, this.deps.viewport.toWorld(event.global), event.altKey);
   }
 
   private moveTo(id: string, world: { x: number; y: number }, alt: boolean): void {
@@ -621,7 +625,8 @@ export class TokenLayer {
     const first = !drag.moved;
     if (first) {
       const scale = this.deps.viewport.scale.x || 1;
-      if (Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
+      // Sala ya aplicó el umbral en píxeles de su cámara. El zoom cenital no interviene.
+      if (!drag.projected && Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
       drag.moved = true;
       if (drag.turns) this.beginTurn(drag);
       else if (!isDecor(view.drawn)) this.deps.ruler?.begin(id, start);
@@ -711,7 +716,7 @@ export class TokenLayer {
       if (!other) continue;
       const limits = this.movementLimits(other.drawn);
       const snapped = each === drag.id && drag.limitedDrop ? drag.limitedDrop
-        : isDecor(other.drawn) ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
+        : isDecor(other.drawn) || !this.deps.snapOnDrop() ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
       other.target = snapped;
       positions.push({ id: each, x: snapped.x, y: snapped.y });
     }

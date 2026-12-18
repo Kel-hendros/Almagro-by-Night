@@ -242,6 +242,7 @@ export class MapView {
       requestRender: () => scheduler.requestRender(),
       canEdit: options.canEdit ?? (() => true),
       bounds: () => map.worldRect,
+      snapOnDrop: () => atlas.store.getState().toolSwitches.selectSnap,
       canMove: (token) => isDecor(token)
         ? (options.canEdit?.() ?? true) && !options.playerView?.() && !token.resource.locked
         : (options.canMove?.(token) ?? true),
@@ -1016,7 +1017,7 @@ export class MapView {
     const state = this.store.getState();
     const { size, metersPerCell } = state.grid;
     const limits = movementLimits(this.canEdit(), blockingWalls(state), this.map.worldRect, tokenId ? state.tokens[tokenId] : undefined);
-    const end = previewSize === undefined ? point : dropPosition(limits, point, previewSize, this.grid);
+    const end = previewSize === undefined || !this.selectSnap ? point : dropPosition(limits, point, previewSize, this.grid);
     if (remaining !== undefined) return explorationLeg(limits, path, point, end, metersPerCell / size, remaining);
     return travelLeg(limits, path, point, end, metersPerCell / size);
   }
@@ -1214,6 +1215,7 @@ export class MapView {
     this.app.renderer.background.color = draw ? 0 : 0x0e0d10;
     this.app.renderer.background.alpha = draw ? 0 : 1;
     this.map.layer.visible = !draw;
+    this.grid.setEnabled(!draw);
     this.lighting.useSpatialMap(!!draw);
     this.stopProjection = draw ? addBeforeRender(this.app, () => draw(this.projectionFrame()), 2) : undefined;
     this.scheduler.requestRender();
@@ -1227,6 +1229,7 @@ export class MapView {
     const visible = (x: number, y: number) => !player ||
       (!!snapshot?.player && snapshot.visible({ x, y }) && !fog?.covers({ x, y }));
     return {
+      gridOpacity: this.grid.getOptions().alpha ?? state.grid.alpha,
       state, player, snapshot, fog, visible, owns: this.ownsToken, bounds: this.map.worldRect,
       center: this.viewport.center, zoom: this.viewport.scale.x,
       width: this.app.screen.width, height: this.app.screen.height,

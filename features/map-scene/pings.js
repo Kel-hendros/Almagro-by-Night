@@ -40,7 +40,10 @@
       mark.setAttribute("role", "status");
       mark.append(element("span", "map-ping-halo"), element("span", "map-ping-ankh"), name);
       host.append(mark);
-      const untrack = view.followArea({ x: ping.x, y: ping.y, diameter: 0 }, (x, y) => {
+      const place = (x, y, spatial = false, behind = false) => {
+        mark.hidden = behind;
+        if (behind) return;
+        mark.classList.toggle("is-spatial", spatial);
         // Si la cámara mira otro lugar, señalar la dirección sin moverla.
         const width = host.clientWidth, height = host.clientHeight;
         const outside = x < 0 || x > width || y < 0 || y > height;
@@ -53,7 +56,10 @@
         name.style.left = Math.max(half - left, Math.min(0, width - half - left)) + "px";
         mark.classList.toggle("is-low", top > height - 44);
         mark.classList.toggle("is-high", top < 70);
-      });
+      };
+      const untrack = opening.spatial
+        ? opening.spatial.followPing(ping, place)
+        : view.followArea({ x: ping.x, y: ping.y, diameter: 0 }, place);
       const timer = global.setTimeout(remove, lifetime);
       function remove() {
         live.delete(remove);
@@ -70,7 +76,7 @@
           scene.scene.status !== "in_game" || view.tool !== "move" || !opening.canPing()) return;
       const now = performance.now();
       if (now - last < 400) return;
-      const point = view.pingPosition(event.clientX, event.clientY);
+      const point = (opening.spatial || view).pingPosition(event.clientX, event.clientY);
       if (!point) return;
       last = now;
       const ping = { ...point, hue, name: participants.pingName().slice(0, 64) };

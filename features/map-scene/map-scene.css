@@ -2288,6 +2288,8 @@ button.turn-person:hover {
     user-select: none;
     animation: ping-life 2.8s both;
 }
+.map-ping.is-spatial .map-ping-ankh,
+.map-ping.is-spatial .map-ping-halo { display: none; }
 .map-ping-halo, .map-ping-halo::before, .map-ping-halo::after {
     content: "";
     position: absolute;

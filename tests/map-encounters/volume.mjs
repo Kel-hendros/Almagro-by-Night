@@ -48,6 +48,7 @@ try {
     const view = window.view = await MapView.create({
       container, gridSize:50, playerView:()=>!window.gm, controlsToken:t=>t.id==='pj', canEdit:()=>!!window.gm,
       onDoorRequest:(id,pj)=>{window.ask={id,pj};},
+      onTokenDrag:(id,x,y)=>window.path?.push({x,y}),
       onTokenDrop:(id,x,y)=>{ window.drop={x,y}; view.store.getState().moveToken(id,x,y); },
     });
     const state = window.state = view.store.getState;
@@ -101,14 +102,32 @@ try {
   assert.equal(downloads,1);
   await page.evaluate(()=>{window.gm=true;view.refreshPermissions()});
   await page.waitForTimeout(650);
+  // El mismo punto de Atlas sigue al suelo al girar, y al pasar al plano.
+  await page.evaluate(()=>{
+    window.unmark=layer.followPing({x:750,y:500,hue:44},(x,y,spatial)=>{window.mark={x,y,spatial};});
+  });
+  await page.waitForFunction(()=>window.mark?.spatial && Math.abs(window.mark.x-480)<1);
   // En Sala se puede tomar el retrato por la cara. Navegar sobre él no lo mueve.
   await stroke('right',175,230,90,45);
+  await page.waitForFunction(()=>Math.abs(window.mark.x-480)>10);
   assert.equal(await page.evaluate(()=>window.drop),undefined);
   assert.deepEqual(await page.evaluate(()=>view.selectedTokens),[]);
   await page.evaluate(()=>layer.reset());
   await page.waitForTimeout(150);
   await page.mouse.click(175,230);
   assert.deepEqual(await page.evaluate(()=>view.selectedTokens),['pj']);
+  await page.evaluate(()=>{view.setSelectSnap(false);window.path=[];});
+  await stroke('left',175,230,22,0);
+  const {path,drop} = await page.evaluate(()=>({path:window.path,drop:window.drop}));
+  assert(path.length>0 && path.every(p=>p.x>=625 && p.x<650 && Math.abs(p.y-525)<.01),
+    'El mapa de fondo también interpretó el arrastre');
+  assert(drop.x>625 && drop.x<650,'Un movimiento corto volvió al centro de la casilla');
+  assert.deepEqual(drop,path.at(-1));
+  assert.deepEqual(await page.evaluate(()=>[state().tokens.pj.x,state().tokens.pj.y]),[drop.x,drop.y]);
+  const distance = await page.evaluate(()=>view.travelLeg([{x:625,y:525}],window.drop,1,undefined,'pj').meters);
+  assert(Math.abs(distance-(drop.x-625)/50)<.001);
+  await page.evaluate(()=>{view.setSelectSnap(true);state().moveToken('pj',625,525);window.drop=null;});
+  await page.waitForTimeout(550);
   await stroke('left',175,230,120,0);
   assert.deepEqual(await page.evaluate(()=>window.drop),{x:675,y:525});
   await page.evaluate(()=>{view.clearSelection();state().moveToken('pj',625,525);window.drop=null;});
@@ -138,6 +157,8 @@ try {
   await page.evaluate(()=>layer.reset());
   await page.evaluate(()=>layer.show(true));
   await page.waitForSelector('canvas[data-camera="plan"]');
+  await page.waitForFunction(()=>!window.mark.spatial);
+  await page.evaluate(()=>window.unmark());
   await checkPan();
   const discVisible = () => page.evaluate(()=>view.tokens.containers().pj.getChildByLabel('tokenArtDisc',true).renderable);
   assert.equal(await discVisible(),false);

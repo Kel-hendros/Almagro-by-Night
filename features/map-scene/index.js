@@ -1292,6 +1292,8 @@
     const source = opening.scene.scene.volume;
     if (source?.format !== "babn.room/1" || !/^[a-z0-9_-]+\/[a-f0-9]{64}\.json$/.test(source.manifest)) return;
 
+    // El escenario 3D empieza con colocación libre. Mover → Ajustar rige las dos cámaras.
+    opening.view.setSelectSnap(false);
     const room = el("map-camera-room"), plan = el("map-camera-plan");
     let layer, stopped = false, overhead = false;
     const canvas = document.createElement("canvas");
@@ -1311,7 +1313,7 @@
       if (stopped) return;
       console.error("Vista 3D", error);
       layer?.destroy();
-      layer = null;
+      opening.spatial = layer = null;
       box.hidden = true;
       notice.textContent = "No se pudo cargar la sala 3D. Recargá la página para reintentar.";
       container.append(notice);
@@ -1319,6 +1321,7 @@
     opening.flatCamera = () => select(true);
     opening.closeCamera = () => {
       stopped = true;
+      opening.spatial = null;
       layer?.destroy();
       notice.remove();
       room.onclick = plan.onclick = null;
@@ -1330,7 +1333,7 @@
       const url = global.ABN_SUPABASE_URL + "/storage/v1/object/public/encounter-assets/" + source.manifest;
       const mounted = await module.mount(canvas, opening.view, failure, source, url);
       if (stopped) { mounted.destroy(); return; }
-      layer = mounted;
+      opening.spatial = layer = mounted;
       container.insertBefore(canvas, container.querySelector("canvas"));
       room.onclick = () => {
         if (!overhead) return layer.reset();
