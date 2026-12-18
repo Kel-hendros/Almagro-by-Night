@@ -79,7 +79,7 @@ export function roomControls(canvas,view,path,entries,people,origin,unit,rulers,
       }
     }
   });
-  on('pointermove',e=>{
+  function movePointer(e) {
     const d = drag;
     if (enabled && view.tool==='measure' && (!d || d.measure) && e.isPrimary) {
       rulers.point(e,camera);
@@ -101,9 +101,16 @@ export function roomControls(canvas,view,path,entries,people,origin,unit,rulers,
         d.grab.move({x:origin[0]+point.x*unit,y:origin[1]+point.z*unit},e.altKey);
       }
     }
-  });
-  for (const name of ['pointerup','pointercancel','lostpointercapture']) on(name,finish);
+  }
+  on('pointermove',movePointer);
   const options={capture:true,signal:events.signal};
+  // La captura puede cambiar de elemento sin que se haya soltado la ficha.
+  // Mientras siga el gesto, escuchar el mismo puntero incluso sobre la interfaz.
+  on('lostpointercapture',e=>{ if (!drag?.grab) finish(e); });
+  window.addEventListener('pointermove',e=>{
+    if (drag?.grab && e.target!==canvas) movePointer(e);
+  },options);
+  for (const name of ['pointerup','pointercancel']) window.addEventListener(name,finish,options);
   function clear() {
     finish();
     orbitPointer=null;

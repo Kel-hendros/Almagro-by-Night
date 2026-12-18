@@ -2,10 +2,12 @@ import { layout, validatePackage } from './layout.js';
 import { BACKGROUND, visibility } from './visibility.js';
 import { DEFAULT_BODY } from '../engine/heights';
 import { signals } from './signals.js';
+import { floorRanges } from './floorRanges.js';
 import { floorGrid } from './floorGrid.js';
 import { pick, roomControls } from './controls.js';
 import { film } from './film.js';
 import { atmosphere } from './atmosphere.js';
+import { tokenMarkers } from './tokenMarkers.js';
 import { projectedOpenings } from './openings.js';
 import { projectedRulers } from './rulers.js';
 import { cameraPath } from './camera.js';
@@ -107,6 +109,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     if (e.d.kind === 'door') e.doorId = source.bindings?.[e.id];
   }
   const sight=visibility(entries,bounds,source.origin,unit);
+  const drawRanges=floorRanges(scene,sections,level,source.origin,unit,sight.ink);
   const grids=sections.map(box=>floorGrid(scene,box,level,source.origin,unit,sight.ink));
   const marks = signals(scene,source.origin,level);
   let currentCamera;
@@ -143,6 +146,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
   const openings = projectedOpenings(canvas,source.origin,unit,level);
   const rulers = projectedRulers(canvas,view,source.origin,unit,level,floor);
   const people = new Map();
+  const markers = tokenMarkers(canvas,view,entries);
   const emitters = sceneLights(scene,source.origin,unit);
   const controls = roomControls(canvas,view,path,entries,people,source.origin,unit,rulers,openings);
   let frame, connected=false, dead=false, raf, last, lastTime=0;
@@ -233,6 +237,8 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     currentCamera = camera;
     for (const grid of grids) grid(state.grid,frame.gridOpacity);
     marks.update(camera,frame,unit,time,scale,plan);
+    drawRanges(plan || !scene.visible ? null : frame,people,scale);
+    markers.draw(!plan && scene.visible ? camera : null,frame,people,selected);
     openings.draw(scene.visible ? camera : null,frame,scale,plan);
     rulers.draw(plan ? null : camera,width,height);
     finish.render(scene,camera,time);
@@ -277,6 +283,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
       dead = true;
       controls.destroy();
       if (last?.free) onFirst(false);
+      markers.destroy();
       openings.destroy();
       rulers.destroy();
       marks.destroy();

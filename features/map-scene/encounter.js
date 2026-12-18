@@ -139,13 +139,17 @@
         current = id;
         ring.hidden = true;
         if (!id) return;
-        stop = opening.view.followToken(id, (x, y, radius) => {
-          onPlace?.(x, y, radius);
+        stop = opening.view.followToken(id, (x, y, radius, _scale, _lift, marker) => {
+          const h = marker?.halfHeight ?? radius;
+          onPlace?.(x, y + (radius ? h - radius + (marker?.caption ? 24 : 0) : 0), radius);
           ring.hidden = !radius;
           if (!radius) return;
           ring.style.left = x + "px";
           ring.style.top = y + "px";
-          ring.style.width = ring.style.height = (2 * radius) + "px";
+          ring.classList.toggle("is-spatial", !!marker);
+          ring.style.width = 2 * radius + "px";
+          ring.style.height = 2 * h + "px";
+          ring.style.borderRadius = marker ? marker.outline : "";
         });
       }
       return { follow, remove() { stop?.(); ring.remove(); } };

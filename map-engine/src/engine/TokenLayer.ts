@@ -392,8 +392,11 @@ export class TokenLayer {
         && !view.drawn.hidden === !token.hidden && !view.drawn.showNameplate === !token.showNameplate;
       if (!sameLook) this.draw(view, token, gridSize);
       else if (view.drawn.rotation !== token.rotation || view.drawn.elevation !== token.elevation) this.dress(view, token);
+      // Un cambio de luz, de atributos o de otra ficha no confirma ni cancela
+      // el recorrido propuesto. Al rechazarlo, endRemoteDrag restaura el origen.
+      const moved = view.drawn.x !== token.x || view.drawn.y !== token.y;
       view.drawn = token;
-      if (!this.remoteDrags.has(token.id) && !this.dragging?.starts.has(token.id)) view.target = { x: token.x, y: token.y };
+      if (moved && !this.remoteDrags.has(token.id) && !this.dragging?.starts.has(token.id)) view.target = { x: token.x, y: token.y };
     }
   }
 

@@ -76,6 +76,14 @@ Al subir la cámara el arco se inclina, el borde inferior se redondea y el encua
 
 Las sombras de los focos usan un mapa de profundidad por luz y filtrado PCF. Se omite el muestreo del color de la sombra para reservar texturas para los materiales. El techo y el exterior se recortan por cámara. Ambas vistas comparten las fuentes de luz, los objetos que proyectan sombras y el acabado de imagen. Para el gabinete se adaptaron la dirección lunar del panorama de Balvanera, el haz del ventanal, la lluvia exterior, el polvo, el halo de las luces, el grano y la viñeta. Los valores visuales se configuran en el visor. El panel de ambiente del laboratorio sigue fuera de Atlas.
 
+### Fichas y movimiento en la mesa
+
+En perspectiva, el nombre visible, la elevación, el contorno de selección, el turno y los estados acompañan al retrato. El narrador reconoce una ficha oculta por el rótulo «Oculto». Los indicadores del jugador siguen los permisos y la visión de la mesa. El alcance de movimiento y el área de silencio se dibujan sobre las superficies de piso. Al volver al plano se usan los indicadores de Atlas 2D.
+
+Soltar dos veces la misma ficha en rápida sucesión conserva el último destino mientras se guardan los movimientos en orden. Las demás fichas se guardan de forma independiente. Si el servidor rechaza el último movimiento, se recupera la posición confirmada. En exploración, el jugador ve el retrato en destino mientras espera la respuesta y la visión se actualiza al confirmar el paso.
+
+Las pruebas de Chrome `group-drag.mjs`, `exploration-sight.mjs` y `volume.mjs` en `tests/map-encounters` simulan avisos de posiciones demorados, cambios de otras fichas y pérdida de captura del puntero durante el arrastre.
+
 ### Datos del encuentro
 
 - `volume.format` vale `babn.room/1`. `volume.manifest` indica la ruta relativa al bucket `encounter-assets`, en la forma `carpeta/<sha256>.json`. Los GLB autocontenidos están en esa carpeta. Cada modelo se carga una vez y sus instancias comparten geometrías y texturas.

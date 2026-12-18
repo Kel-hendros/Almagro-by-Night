@@ -2467,3 +2467,47 @@ button.turn-person:hover {
     font-variant-numeric: tabular-nums;
 }
 .token-portraits__controls .btn { width: 26px; height: 26px; }
+
+/* El panel 3D pasa del arco al disco con la cámara. */
+.mesa-token {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    pointer-events: none;
+    box-sizing: border-box;
+}
+.mesa-token.is-selected {
+    outline: 2px solid var(--color-accent);
+    box-shadow: 0 0 8px var(--color-accent);
+}
+.mesa-token.is-hidden-token {
+    outline: 2px dashed var(--color-text-secondary);
+}
+.mesa-token > span:not(:empty) {
+    position: absolute;
+    top: calc(100% + 9px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 7px;
+    max-width: 180px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font: 600 12px/1.3 var(--app-font-body);
+    background: color-mix(in srgb, var(--color-bg-base) 92%, transparent);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 8px;
+    box-shadow: 0 1px 4px #0008;
+}
+.turn-spotlight.is-spatial { z-index: 2; }
+.turn-marker.is-spatial.has-badges { transform: translate(-50%, -50%); }
+.turn-marker.is-spatial.has-badges::before { top: -36px; }
+.map-traits.is-spatial { z-index: 3; }
+.map-traits.is-spatial .map-traits__badges { bottom: calc(var(--half-height) + 4px); }
+.map-traits.is-spatial :is(.map-silence-badge, .token-serial) { top: calc(var(--half-height) * .76); }
+.map-traits.is-spatial .map-traits__area,
+.map-scene__canvas:has(.mesa-volume:is([data-camera="room"], [data-camera="first"])) .travel-area {
+    display: none;
+}

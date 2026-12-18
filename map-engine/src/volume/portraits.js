@@ -99,6 +99,7 @@ export function portrait(token, source, previewImage) {
   })
   const plane=new T.Mesh(new T.PlaneGeometry(),panel(art,ornament,u))
   if (previewImage) plane.material.blending=T.NormalBlending;
+  root.face=plane;
   plane.renderOrder=5
   // La base se mantiene fija al variar el ángulo.
   const foot=new T.Group()
@@ -173,6 +174,7 @@ export function portrait(token, source, previewImage) {
     const projected=rise*Math.cos(elevation)+span*Math.sin(elevation);
     u.ratio.value=Math.max(1,(projected+correction)/width);
     u.round.value=cap;
+    root.round=cap;
     // En planta la ficha se lee también sobre el respaldo del asiento.
     plane.material.depthTest=!camera.isOrthographicCamera;
   };

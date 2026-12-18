@@ -27,6 +27,7 @@ import { MeasurePanelHost } from './MeasurePanel';
 import { LightingSettingsHost, type LightingSettings } from './LightingSettings';
 import { dropPosition, explorationLeg, movementLimits, travelLeg } from './tokenMovement';
 import type { Point } from '../atlas/online/movement/wallCollision';
+import { heightChipText } from '../atlas/measure/tokenHeight';
 import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
@@ -117,6 +118,17 @@ export interface MapViewOptions {
   onTokenDialog?(dialog: TokenDialog | null): void;
 }
 
+// En perspectiva la silueta de una ficha deja de ser un círculo. Las distancias
+// de reglas siguen usando su centro en el plano, incluso fuera de la cámara.
+type FloorRange =
+  | { kind: 'silence'; tokenId: string; radius: number }
+  | { kind: 'travel'; tokenId: string; x: number; y: number; radius: number; free: number };
+
+interface TokenMarker {
+  x: number; y: number; radius: number; halfHeight: number; outline: string;
+  caption: boolean; groundX: number; groundY: number;
+}
+
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
 export class MapView {
   readonly store: SceneStore;
@@ -142,6 +154,9 @@ export class MapView {
   private pins: Pins | null = null;
   private laser: Laser | null = null;
   private floorBounds: { x: number; y: number; width: number; height: number } | undefined;
+  private readonly floorRanges = new Set<() => FloorRange | null>();
+  private markerPositions: ReadonlyMap<string, TokenMarker> | null = null;
+  private readonly markerUpdates = new Set<() => void>();
   private stopProjection: (() => void) | undefined;
   private isPlayerView = () => false;
   private ownsToken: (token: MapToken) => boolean = () => false;
@@ -955,12 +970,35 @@ export class MapView {
     return true;
   }
 
+  /** La pantalla determina qué radios corresponden al rol y al turno actuales. */
+  trackFloorRange(read: () => FloorRange | null): () => void {
+    this.floorRanges.add(read);
+    return () => { this.floorRanges.delete(read); };
+  }
+
+  projectTokenMarkers(positions: ReadonlyMap<string, TokenMarker> | null): void {
+    if (!positions && !this.markerPositions) return;
+    this.markerPositions = positions;
+    for (const update of this.markerUpdates) update();
+  }
+
   /** Un aura puede seguir en pantalla aunque su centro ya esté fuera. El margen en
    * píxeles de mundo no revela tokens ocultos ni fuera del campo de visión. */
-  followToken(id: string, place: (x: number, y: number, radius: number, scale: number, lift: number) => void,
+  followToken(id: string, place: (x: number, y: number, radius: number, scale: number, lift: number, marker?: TokenMarker) => void,
     areaRadius = 0): () => void {
     let lastX = NaN, lastY = NaN, lastRadius = NaN, lastLift = NaN;
+    let previous: TokenMarker | null | undefined = null;
     const update = () => {
+      if (this.markerPositions) {
+        const marker = this.markerPositions.get(id);
+        if (marker === previous && Number.isNaN(lastRadius)) return;
+        previous = marker;
+        lastRadius = NaN;
+        if (marker) place(marker.x, marker.y, marker.radius, 1, 0, marker);
+        else place(0, 0, 0, 1, 0);
+        return;
+      }
+      previous = null;
       const token = this.tokens.visibleToken(id);
       if (!token) {
         if (lastRadius !== 0) place(0, 0, 0, this.viewport.scale.x, 0);
@@ -982,9 +1020,11 @@ export class MapView {
       lastRadius = r;
       place(x, y, r, this.viewport.scale.x, lift);
     };
+    const flat = () => { if (!this.markerPositions) update(); };
     update();
-    this.app.ticker.add(update);
-    return () => { this.app.ticker.remove(update); };
+    this.markerUpdates.add(update);
+    this.app.ticker.add(flat);
+    return () => { this.markerUpdates.delete(update); this.app.ticker.remove(flat); };
   }
 
   setShrouds(lights: readonly ShroudLight[]): void {
@@ -1227,6 +1267,7 @@ export class MapView {
   projectFloor(draw?: (frame: ReturnType<MapView['projectionFrame']>) => void,
     bounds?: { x: number; y: number; width: number; height: number }): void {
     this.stopProjection?.();
+    this.projectTokenMarkers(null);
     this.tokens.useMedallions(!!draw);
     this.floorBounds = bounds;
     if (bounds) this.fit();
@@ -1248,10 +1289,12 @@ export class MapView {
       (!!snapshot?.player && snapshot.visible({ x, y }) && !fog?.covers({ x, y }));
     return {
       gridOpacity: this.grid.getOptions().alpha ?? state.grid.alpha,
+      ranges: this.floorRanges,
       doorsInReach: this.tools.doorsInReach, badgeShare: BADGE_SHARE,
       state, player, snapshot, fog, visible, owns: this.ownsToken, bounds: this.map.worldRect,
       center: this.viewport.center, zoom: this.viewport.scale.x,
       width: this.app.screen.width, height: this.app.screen.height,
+      heightLabel: (token: MapToken) => heightChipText(token, this.atlas.measurement()),
       tokenAt: (id: string) => this.tokens.visibleToken(id),
     };
   }

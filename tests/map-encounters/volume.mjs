@@ -49,7 +49,7 @@ try {
       container, gridSize:100, playerView:()=>!window.gm, controlsToken:t=>t.id==='pj', canEdit:()=>!!window.gm,
       onDoorRequest:(id,pj)=>{window.ask={id,pj};window.requests=(window.requests||0)+1;},
       onTokenDrag:(id,x,y)=>window.path?.push({x,y}),
-      onTokenDrop:(id,x,y)=>{ window.drop={x,y}; view.store.getState().moveToken(id,x,y); },
+      onTokenDrop:(id,x,y)=>{ window.dropCount=(window.dropCount??0)+1; window.drop={x,y}; view.store.getState().moveToken(id,x,y); },
     });
     const state = window.state = view.store.getState;
     const grid = state().grid;
@@ -73,7 +73,7 @@ try {
     };
   });
   await page.waitForFunction(()=>window.pos);
-  await page.addStyleTag({ content: 'canvas:is([data-camera=room],[data-camera=first]){z-index:1}canvas[data-camera=plan]{pointer-events:none}.mesa-openings{width:100%;height:100%;z-index:2}.mesa-openings,.mesa-rulers{position:absolute;inset:0;pointer-events:none;overflow:hidden}' });
+  await page.addStyleTag({ content: 'canvas:is([data-camera=room],[data-camera=first]){z-index:1}canvas[data-camera=plan]{pointer-events:none}.mesa-token{position:absolute;pointer-events:none}.mesa-openings{width:100%;height:100%;z-index:2}.mesa-openings,.mesa-rulers{position:absolute;inset:0;pointer-events:none;overflow:hidden}' });
   const stroke = async (button,x,y,dx,dy) => {
     await page.mouse.move(x,y);
     await page.mouse.down({button});
@@ -203,8 +203,18 @@ try {
   const step=(480-px)/2.5;
   await page.mouse.click(px,py-25);
   assert.deepEqual(await page.evaluate(()=>view.selectedTokens),['pj']);
+  await page.waitForSelector('.mesa-token.is-selected',{state:'attached',timeout:3000});
   await page.evaluate(()=>{view.setSelectSnap(false);window.path=[];});
+  // La mesa puede perder la captura antes del pointerup (p. ej. por una superposición).
+  // El gesto sigue activo y debe persistir exactamente una vez al soltar.
+  await page.evaluate(()=>{
+    const canvas=document.querySelector('canvas[data-camera=room]');
+    canvas.addEventListener('gotpointercapture',e=>canvas.releasePointerCapture(e.pointerId),{once:true});
+    window.releases=0;
+    canvas.addEventListener('lostpointercapture',()=>window.releases++,{once:true});
+  });
   await stroke('left',px,py-25,step*.23,0);
+  assert.deepEqual(await page.evaluate(()=>[window.releases,window.dropCount]),[1,1]);
   const {path,drop} = await page.evaluate(()=>({path:window.path,drop:window.drop}));
   assert(path.length>0 && path.every(p=>p.x>=1250 && p.x<1300 && Math.abs(p.y-1050)<.01),
     'El mapa de fondo también interpretó el arrastre');
@@ -374,7 +384,37 @@ try {
     return !!layer.pingPosition(p.x,p.y);
   }));
   assert.deepEqual(hits,[true,false,true],'El espacio entre pisos no pertenece al mapa');
-  await page.evaluate(()=>layer.destroy());
+  // La marca del turno, la selección y la placa siguen el panel 3D. El narrador
+  // distingue un oculto y el jugador no ve ni su nombre ni sus indicadores.
+  await page.evaluate(()=>{
+    state().moveToken('pj',1450,1000);
+    state().moveToken('other',1580,980);
+    state().patchToken('pj',{showNameplate:true});
+    state().patchToken('other',{name:'Reservado',showNameplate:true,hidden:true,elevation:.2});
+    window.stopMarker=view.followToken('other',(x,y,r,s,l,marker)=>{window.otherMarker=marker??null;});
+    window.stopTravel=view.trackFloorRange(()=>({kind:'travel',tokenId:'pj',x:1450,y:1000,radius:1.5,free:.7}));
+    window.stopSilence=view.trackFloorRange(()=>({kind:'silence',tokenId:'other',radius:2}));
+  });
+  await page.waitForTimeout(450);
+  await wheel(-310);
+  await page.waitForFunction(()=>window.otherMarker?.radius>0,null,{timeout:4000});
+  const privateTag=page.locator('.mesa-token.is-hidden-token');
+  assert.match(await privateTag.textContent(),/Reservado.*↑.*Oculto/);
+  const before=await page.evaluate(()=>window.otherMarker.x);
+  await stroke('right',330,270,45,20);
+  await page.waitForFunction(x=>Math.abs(window.otherMarker?.x-x)>10,before,{timeout:3000});
+  await page.evaluate(()=>{window.gm=false;view.refreshPermissions()});
+  await page.waitForSelector('canvas[data-camera=plan]');
+  assert.equal(await page.locator('.mesa-token').count(),0);
+  await wheel(-310);
+  await page.waitForFunction(()=>document.querySelector('.mesa-token')?.textContent==='PJ',null,{timeout:4000});
+  assert.equal(await page.evaluate(()=>window.otherMarker),null);
+  assert.deepEqual(await page.locator('.mesa-token').allTextContents(),['PJ']);
+  await wheel(-800);
+  await page.waitForSelector('canvas[data-camera=first]');
+  assert.equal(await page.locator('.mesa-token').count(),0);
+  await page.evaluate(()=>{stopMarker();stopTravel();stopSilence();layer.destroy();});
+  assert.equal(await page.locator('.mesa-token').count(),0);
   room.instances.push(tile('1',0,-1.2));
   await assert.rejects(page.evaluate(()=>window.attach()),/repetida/);
   assert.deepEqual(errors,[]);

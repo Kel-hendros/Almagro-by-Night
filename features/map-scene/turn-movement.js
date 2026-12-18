@@ -38,7 +38,11 @@
     bar.hidden = area.hidden = badge.hidden = true;
 
     let current, picked, drag, stopArea, onScreen = false;
-    const position = { x: 0, y: 0, diameter: 0 };
+    const position = { x: 0, y: 0, diameter: 0, free: 0 };
+    const stopFloor = view.trackFloorRange?.(() => !current || area.hidden ? null : {
+      kind: "travel", tokenId: current.id, x: position.x, y: position.y,
+      radius: position.diameter / 2, free: position.free,
+    });
     const tokenOf = id => view.store.getState().tokens?.[id];
     const isSelected = id => gm() ? view.selectedTokens?.includes(id) : picked === id;
     const spent = c => (c.saved.meters || 0) + c.pending;
@@ -94,6 +98,7 @@
       const outer = c.range.max - used;
       const free = Math.max(0, c.range.free - used);
       position.diameter = outer * 2;
+      position.free = free;
       inner.hidden = free === 0;
       area.style.setProperty("--travel-free", (free / outer * 100) + "%");
       area.dataset.distance = meters(outer);
@@ -119,7 +124,7 @@
         if (track) {
           const c = current = {
             key, turn, id, visible, detail, exploring: !!trip, forced: gm() && (pc || !!trip),
-            saved: { meters: 0, revision: 0 }, pending: 0, busy: 0, queue: Promise.resolve(),
+            saved: { meters: 0, revision: 0 }, pending: 0, busy: 0,
           };
           if (detail) stopArea = view.followArea(position, (x, y, diameter) => {
             area.style.left = x + "px";
@@ -164,18 +169,14 @@
       // Un segundo arrastre puede empezar antes de confirmarse el primero.
       const total = spent(c);
       const notice = c.range && status(total, c.range);
-      c.queue = c.queue.then(async () => {
-        try {
-          const saved = await scene.dropToken(id, x, y, {
-            p_turn: c.turn, p_meters: distance, p_notice: notice && notice !== "free" ? notice : null,
-          });
-          accept(c, saved);
-        } finally {
-          c.pending = Math.max(0, c.pending - distance);
-          c.busy--;
-          paint();
-        }
-      }).catch(() => notify("No se pudo guardar el recorrido.", true));
+      // La escena necesita conocer el destino ya, aunque todavía esté guardando el anterior.
+      scene.dropToken(id, x, y, {
+        p_turn: c.turn, p_meters: distance, p_notice: notice && notice !== "free" ? notice : null,
+      }).then(saved => accept(c, saved)).catch(() => notify("No se pudo guardar el recorrido.", true)).finally(() => {
+        c.pending = Math.max(0, c.pending - distance);
+        c.busy--;
+        paint();
+      });
       return true;
     }
 
@@ -232,6 +233,7 @@
       stop() {
         current = null;
         stopArea?.();
+        stopFloor?.();
         global.removeEventListener("focus", focus);
         canvas.removeEventListener("pointerdown", deselect, true);
         area.remove();

@@ -90,6 +90,7 @@ try {
     view.viewport.moveCenter(475,375);
     view.viewport.setZoom(1, true);
     const screen = x => { const p = view.viewport.toScreen(x,375); return [p.x,p.y]; };
+    window.updateOther = () => view.store.getState().patchToken("enemy", { name: "Otro" });
     window.remote = on => on ? view.showRemoteDrag("pj",625,375) : view.endRemoteDrag("pj");
     window.combat = () => {
       ex.render({ activeInstanceId: "pj" }, []);
@@ -146,6 +147,10 @@ try {
     await page.mouse.up();
     await unchanged();
     assert.equal(await page.evaluate(() => window.pending.p_meters), 8);
+    await page.evaluate(() => window.updateOther());
+    await page.waitForTimeout(200);
+    assert(Math.abs(await page.evaluate(() => window.shown) - to[0]) < 1, "La ficha debe esperar en destino");
+    await unchanged();
     await page.evaluate(ok => window.commit(ok), accepted);
     if (!accepted) await unchanged();
   }
