@@ -92,7 +92,21 @@ assert(!cut(wallEntry,0,.08,1));
 assert(!cut(wallEntry,5,2,1));
 assert(!cut(wallEntry,0,2,-1));
 assert(!cut(tile,0,2,1));
-// Junto al foco la curva sola dejaría estantes encima del retrato.
+// Ni el ancho del encuadre ni la distancia de cámara deben vaciar los
+// laterales. El mismo límite se aplica a la pared y a los muebles.
+for (const x of [-1,1]) {
+  assert(!cut(shelf,x,3,1));
+  assert(!cut(wallEntry,x,2,2));
+  assert(cut(shelf,x*.9,3,1));
+}
+start.set(0,9,12);
+mask.update({projectionMatrix:{elements:[.45]}},path);
+assert(!cut(wallEntry,1,2,2));
+assert(!cut(shelf,-1,3,1));
+assert(cut(shelf,.9,3,1));
+start.set(0,3,4);
+mask.update(lens,path);
+// El centro permanece despejado hasta la base del retrato.
 assert(cut(shelf,.48,.25,.04));
 assert(cut(shelf,.48,2.4,.04));
 assert(!cut(shelf,.48,.08,.04));
@@ -130,6 +144,8 @@ mask.update(lens,path);
 assert(mask.revision>rev);
 assert(!cut(wallEntry,0,2,1));
 assert(cut(wallEntry,1,2,0));
+assert(!cut(wallEntry,1,2,1));
+assert(!cut(shelf,1,3,-1));
 assert(!cut(shelf,-.08,2.4,.15));
 assert(cut(shelf,.08,2.4,.15));
 assert.equal(pick(ray,[door],people,mask).target.door,'cerrada');
