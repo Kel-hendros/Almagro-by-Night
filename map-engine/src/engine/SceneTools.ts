@@ -449,6 +449,8 @@ export class SceneTools {
     return { x: point.x, y: point.y };
   }
 
+  get doorsInReach(): ReadonlySet<string> { return this.doorIds; }
+
   /** Solo las puertas comunes que un PJ propio ve ahora y tiene a mano. */
   showPlayerDoors(seen: ReadonlySet<string> | null): void {
     if (this.deps.canEdit()) return;

@@ -23,6 +23,7 @@ import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '..
 import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
 import type { MapPin, MapToken, SceneState, SceneStore } from './sceneStore';
+import { playerOpenings } from './windowIcons';
 import { doorsInSight, mapShownAt } from '../atlas/vision/doorSight';
 import { blockingWalls, isDecor, lightingBarriers } from './decor';
 import { eyes as eyeLevel, section } from './heights';
@@ -162,7 +163,7 @@ export class Lighting {
   }
   // La vista espacial usa el mismo corte que la niebla, incluso durante el arrastre.
   // No usar onSight para esto: dispara descubrimientos al confirmar la posición.
-  projection: { player: boolean; visible: (point: { x: number; y: number }) => boolean;
+  projection: { player: boolean; openings: ReturnType<typeof playerOpenings>; visible: (point: { x: number; y: number }) => boolean;
     lights: readonly EngineLight[]; level: (point: { x: number; y: number }) => string } | null = null;
   private shrouds: readonly ShroudLight[] = [];
 
@@ -302,6 +303,7 @@ export class Lighting {
     const hasDarkness = this.shrouds.some(light => !light.exempt);
     if ((!dynamic && !hasDarkness) || !bounds || this.engine.failed) {
       this.projection = { player: this.deps.playerView(), visible: () => !dynamic && !hasDarkness,
+        openings: this.spatial && this.deps.playerView() && !dynamic && !hasDarkness ? playerOpenings(state.walls) : [],
         lights: [], level: () => 'bright' };
       this.engine.setEnabled(false);
       // Ocultar un token es una decisión del narrador, incluso en escenas sin iluminación.
@@ -370,7 +372,12 @@ export class Lighting {
       sight = { all: false, regions };
     }
 
-    if (playerView) this.deps.onDoors(doorsInSight(segments, sight, ambient, reaches));
+    const doors = playerView ? doorsInSight(segments, sight, ambient, reaches) : undefined;
+    if (doors) this.deps.onDoors(doors);
+    // Una ventana no es una puerta que se pueda pedir abrir. Solo se marca
+    // cuando su centro está a la vista con la luz y los sentidos actuales.
+    const openings = doors && this.spatial
+      ? playerOpenings(state.walls, doors, mapShownAt(sight, ambient, reaches)) : [];
     if (dynamic) this.memory.sync(bounds, state.exploredMask);
     const explored = exploredShapes(sight, ambient, reaches);
     if (dynamic && explored && !this.manualOnly && playerView && state.lighting.exploredMemory !== false) {
@@ -393,7 +400,7 @@ export class Lighting {
     this.hide(hidden);
     if (playerView && !this.held.size) this.deps.onSight?.(visible, this.pinSight(state, sight, ambient, reaches));
 
-    this.projection = { player: playerView, visible, lights, level: point => lightLevelAt(point, ambient, reaches) };
+    this.projection = { player: playerView, openings, visible, lights, level: point => lightLevelAt(point, ambient, reaches) };
     this.engine.update({
       bounds,
       albedo: this.deps.albedo(),

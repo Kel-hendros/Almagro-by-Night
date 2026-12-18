@@ -47,7 +47,7 @@ try {
     const container = document.querySelector('#map');
     const view = window.view = await MapView.create({
       container, gridSize:100, playerView:()=>!window.gm, controlsToken:t=>t.id==='pj', canEdit:()=>!!window.gm,
-      onDoorRequest:(id,pj)=>{window.ask={id,pj};},
+      onDoorRequest:(id,pj)=>{window.ask={id,pj};window.requests=(window.requests||0)+1;},
       onTokenDrag:(id,x,y)=>window.path?.push({x,y}),
       onTokenDrop:(id,x,y)=>{ window.drop={x,y}; view.store.getState().moveToken(id,x,y); },
     });
@@ -73,7 +73,7 @@ try {
     };
   });
   await page.waitForFunction(()=>window.pos);
-  await page.addStyleTag({ content: 'canvas:is([data-camera=room],[data-camera=first]){z-index:1}canvas[data-camera=plan]{pointer-events:none}.mesa-rulers{position:absolute;inset:0;pointer-events:none;overflow:hidden}' });
+  await page.addStyleTag({ content: 'canvas:is([data-camera=room],[data-camera=first]){z-index:1}canvas[data-camera=plan]{pointer-events:none}.mesa-openings{width:100%;height:100%;z-index:2}.mesa-openings,.mesa-rulers{position:absolute;inset:0;pointer-events:none;overflow:hidden}' });
   const stroke = async (button,x,y,dx,dy) => {
     await page.mouse.move(x,y);
     await page.mouse.down({button});
@@ -228,6 +228,38 @@ try {
       color:'#ffaa55',intensity:1,elevation:1.4,animation:'none'});
   });
   await page.waitForFunction(()=>view.tools.nearby.has('door'));
+  // Las ventanas son informativas. No marcar ni lo oculto tras un muro
+  // ni una puerta secreta. Una traba no cambia el símbolo para el jugador.
+  await page.evaluate(()=>{
+    const wall=state().walls.door;
+    state().putWall({...wall,locked:true});
+    state().putWall({...wall,id:'secret',x1:1150,x2:1150,secret:true});
+    state().putWall({...wall,id:'glass',type:'solid',blocks:'movement',x1:1200,x2:1300,y1:890,y2:890});
+    state().putWall({...wall,id:'hidden',type:'solid',blocks:'movement',x1:1440,x2:1440});
+  });
+  const icons=page.locator('.mesa-openings [data-opening]');
+  const request=page.locator('.mesa-openings [data-request]');
+  await page.waitForSelector('[data-opening=window]');
+  assert.equal(await request.count(),0,'Doble marca sobre la puerta de Pixi en planta');
+  await wheel(-410);
+  await request.waitFor();
+  assert.deepEqual(await icons.evaluateAll(list=>list.map(n=>n.dataset.opening).sort()),['closed','window']);
+  const mark=await request.boundingBox();
+  await page.mouse.click(mark.x+mark.width/2,mark.y+mark.height/2);
+  assert.equal(await page.evaluate(()=>window.requests),1);
+  await page.evaluate(()=>{
+    window.ask=null;
+    state().putWall({...state().walls.door,open:true});
+  });
+  await page.waitForSelector('[data-opening=open]');
+  assert.equal(await request.count(),0);
+  await page.evaluate(()=>{
+    for(const id of ['secret','glass','hidden']) state().removeWall(id);
+    state().putWall({...state().walls.door,open:false,locked:false});
+  });
+  await request.waitFor();
+  await page.evaluate(()=>layer.reset());
+  await page.waitForSelector('canvas[data-camera=plan]');
   // Volver desde una vista muy descentrada, orbitar y mirar a la puerta.
   await stroke('right',200,300,500,15);
   await wheel(-710,130,500);
@@ -238,6 +270,12 @@ try {
   await page.keyboard.up('Shift');
   await wheel(-510);
   await page.waitForSelector('canvas[data-camera=first]');
+  await request.waitFor();
+  const firstMark=await request.boundingBox();
+  assert.notEqual(firstMark.x,mark.x);
+  await page.mouse.click(firstMark.x+firstMark.width/2,firstMark.y+firstMark.height/2);
+  assert.equal(await page.evaluate(()=>window.requests),2);
+  await page.evaluate(()=>{window.ask=null;});
   // Mirar desde el personaje permite pedir la puerta pero no caminar con WASD.
   const fixed=await page.evaluate(()=>window.mark.x);
   await walk('d');
@@ -251,6 +289,7 @@ try {
     state().putLight({...state().lights.lamp0,hidden:true});
   });
   await page.waitForTimeout(220);
+  assert.equal(await icons.count(),0);
   await page.evaluate(()=>state().putLight({...state().lights.lamp0,hidden:false}));
   await stroke('left',420,180,140,30);
   await stroke('right',420,180,140,30);
@@ -302,6 +341,7 @@ try {
   assert.equal(open.y,1350);
   await page.evaluate(()=>layer.destroy());
   assert.equal(await discVisible(),true);
+  assert.equal(await page.locator('.mesa-openings').count(),0);
   assert.equal(await page.locator('canvas').count(),1);
   await page.evaluate(async()=>{await window.attach();layer.destroy();});
   assert.equal(await page.locator('canvas').count(),1);

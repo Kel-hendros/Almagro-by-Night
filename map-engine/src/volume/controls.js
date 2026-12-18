@@ -18,7 +18,7 @@ export function pick(ray, entries, people) {
   return hit && {point:hit.point,target:targets.get(hit.object)};
 }
 
-export function roomControls(canvas,view,path,entries,people,origin,unit,rulers) {
+export function roomControls(canvas,view,path,entries,people,origin,unit,rulers,openings) {
   let camera, enabled=false, player=false, drag, orbitPointer;
   const ray = new T.Raycaster(), point = new T.Vector3();
   const events = new AbortController();
@@ -64,7 +64,8 @@ export function roomControls(canvas,view,path,entries,people,origin,unit,rulers)
       return;
     }
     const start = at(e);
-    const hit = right ? null : targetAt(start);
+    const door = !right && view.tool==='move' && openings.hit(start);
+    const hit = right ? null : door ? {door} : targetAt(start);
     canvas.setPointerCapture(e.pointerId);
     drag = {pointer:e.pointerId,right,hit,x:e.clientX,y:e.clientY};
     if (right) drag.navigate = path.begin(start,e.shiftKey);

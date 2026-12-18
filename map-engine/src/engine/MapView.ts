@@ -1248,6 +1248,7 @@ export class MapView {
       (!!snapshot?.player && snapshot.visible({ x, y }) && !fog?.covers({ x, y }));
     return {
       gridOpacity: this.grid.getOptions().alpha ?? state.grid.alpha,
+      doorsInReach: this.tools.doorsInReach, badgeShare: BADGE_SHARE,
       state, player, snapshot, fog, visible, owns: this.ownsToken, bounds: this.map.worldRect,
       center: this.viewport.center, zoom: this.viewport.scale.x,
       width: this.app.screen.width, height: this.app.screen.height,

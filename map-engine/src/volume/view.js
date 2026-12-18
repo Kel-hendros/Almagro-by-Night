@@ -6,6 +6,7 @@ import { floorGrid } from './floorGrid.js';
 import { pick, roomControls } from './controls.js';
 import { film } from './film.js';
 import { atmosphere } from './atmosphere.js';
+import { projectedOpenings } from './openings.js';
 import { projectedRulers } from './rulers.js';
 import { cameraPath } from './camera.js';
 import * as T from 'three/webgpu';
@@ -101,10 +102,11 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
       for (const mesh of e.meshes) mesh.layers.set(hide ? occluded : 0);
     }
   }
+  const openings = projectedOpenings(canvas,source.origin,unit,level);
   const rulers = projectedRulers(canvas,view,source.origin,unit,level,floor);
   const people = new Map();
   const emitters = sceneLights(scene,source.origin,unit);
-  const controls = roomControls(canvas,view,path,entries,people,source.origin,unit,rulers);
+  const controls = roomControls(canvas,view,path,entries,people,source.origin,unit,rulers,openings);
   let frame, connected=false, dead=false, raf, last, lastTime=0;
 
   function lights(scale) {
@@ -193,6 +195,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
     currentCamera = camera;
     for (const grid of grids) grid(state.grid,frame.gridOpacity);
     marks.update(camera,frame,unit,time,scale,plan);
+    openings.draw(scene.visible ? camera : null,frame,scale,plan);
     rulers.draw(plan ? null : camera,width,height);
     finish.render(scene,camera,time);
     last = {width,height,player,snapshot,fog,scale,free};
@@ -235,6 +238,7 @@ export async function mount(canvas, view, fail, source, url, onFirst=()=>{}, own
       dead = true;
       controls.destroy();
       if (last?.free) onFirst(false);
+      openings.destroy();
       rulers.destroy();
       marks.destroy();
       cancelAnimationFrame(raf);

@@ -46,6 +46,12 @@ Cada encuentro con un paquete `babn.room/1` válido empieza en cenital. La cáma
 - La **Regla** funciona sobre el piso desde la perspectiva elegida. Las herramientas de edición de áreas, dibujo e iluminación usan la cenital alineada de Atlas. Con esas herramientas la rueda mantiene el zoom del plano. Elegí **Mover** o **Regla** para volver a inclinar la cámara.
 - Los encuentros 3D empiezan con **Mover → Ajustar** desactivado. Al activarlo, la regla de movimiento y el arrastre ajustan el destino a la grilla.
 
+### Puertas y ventanas del jugador
+
+En el mapa 3D, las marcas siguen el centro de las aberturas de Atlas en planta, en perspectiva y desde los ojos del personaje. Las puertas comunes muestran el símbolo azul de abierta o cerrada. Las ventanas llevan cuatro paños turquesa. Para marcar una ventana, dibujá un muro que bloquee solo el movimiento. El modelo de Blender por sí solo no agrega una marca.
+
+Las marcas tenues son informativas. Con **Mover**, un clic izquierdo sobre una puerta cerrada resaltada pide al narrador que la abra. Atlas elige el personaje que puede alcanzarla y comprueba el permiso. La marca de una puerta trabada es igual a la de cualquier otra puerta cerrada. Las puertas secretas, las aberturas fuera de la visión actual y las cubiertas por la niebla quedan ocultas.
+
 ### Grilla y señales
 
 Al vincular por primera vez un paquete de Blender, la casilla arranca al 100 %. Cubre un metro de Blender por lado y vale un metro de juego. El Narrador puede cambiar **Mapa y grilla → Tamaño de casilla (%)**. El ajuste se guarda en la escena y se conserva al actualizar el manifiesto.
