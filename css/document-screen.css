@@ -989,6 +989,8 @@ select.doc-form-input {
   text-transform: uppercase;
 }
 .ds-subtitle svg { width: 16px; height: 16px; }
+.ds-shell:has(.wd-content) .ds-subtitle { flex-wrap: wrap; row-gap: 0; }
+.wd-kind { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ds-shell:has(.wd-content) .ds-actions .btn, .wd-thread-heading .btn {
   border-color: var(--color-border-strong);
   color: var(--wd-ink);

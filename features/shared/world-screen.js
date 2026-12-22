@@ -672,11 +672,15 @@
       });
       api.setTitle(doc.title);
       api.setSubtitle(kindLabel(doc) + (doc.is_archived ? " · Archivado" : ""));
+      // Tipo y subtipo, cada uno con su ícono.
       const subtitle = body.closest(".ds-shell").querySelector(".ds-subtitle");
-      const marker = document.createElement("i");
-      marker.dataset.lucide = documentIcon(doc);
-      marker.setAttribute("aria-hidden", "true");
-      subtitle.prepend(marker);
+      const part = (icon, label) => `<span class="wd-kind"><i data-lucide="${esc(icon)}" aria-hidden="true"></i>${esc(label)}</span>`;
+      const sub = subtypeOf(doc);
+      subtitle.innerHTML = [
+        part(kind(doc.kind)?.icon || "file", kind(doc.kind)?.label || "Documento"),
+        sub && part(sub.icon, sub.label),
+        doc.is_archived && '<span class="wd-kind">Archivado</span>',
+      ].filter(Boolean).join('<span class="wd-kind-sep" aria-hidden="true">·</span>');
       icons(subtitle);
       api.setTags(doc.tags);
       const writer = doc.people.find(p => p.id === doc.author_id)?.name;
