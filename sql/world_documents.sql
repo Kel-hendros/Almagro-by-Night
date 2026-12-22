@@ -836,6 +836,41 @@ $$;
 revoke all on function public.open_map_pin_doc(uuid, uuid) from public, anon;
 grant execute on function public.open_map_pin_doc(uuid, uuid) to authenticated;
 
+-- Compartir una ficha avisa igual que entregar una revelación: una notificación dirigida
+-- de tipo 'revelation' (chronicle_notifications.sql). La app ya la muestra en la campana,
+-- en el cartel flotante y en la tarjeta que abre el documento; `revelationId` es el id de
+-- la ficha. Quedan fuera las revelaciones anteriores, que ya avisan desde
+-- revelation_players, las notas del Diario y quien se suma a sí mismo (una chincheta).
+-- Cambiar el permiso de alguien que ya participa no vuelve a avisar.
+create or replace function public.world_notify_shared()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  d public.world_documents;
+  actor uuid := public.ent_my_player_id();
+begin
+  select * into d from public.world_documents where id = new.document_id;
+  if d.id is null or d.revelation_id is not null or d.kind = 'note'
+    or new.player_id is not distinct from actor then
+    return null;
+  end if;
+  insert into public.chronicle_notifications(
+    chronicle_id, type, title, body, icon, metadata, actor_player_id, visibility, target_player_ids
+  ) values (
+    d.chronicle_id, 'revelation', left(d.title, 200),
+    case when d.kind = 'knowledge' then 'Nuevo conocimiento disponible'
+      else 'Te compartieron una ficha de Mundo' end,
+    case d.kind when 'npc' then 'user' when 'place' then 'map-pin' when 'object' then 'package'
+      when 'group' then 'users' else 'scroll' end,
+    jsonb_build_object('revelationId', d.id, 'kind', d.kind),
+    coalesce(actor, d.author_id), 'targeted', array[new.player_id]
+  );
+  return null;
+end;
+$$;
+revoke all on function public.world_notify_shared() from public, anon, authenticated;
+create or replace trigger world_participant_notify after insert on public.world_participants
+  for each row execute function public.world_notify_shared();
+
 revoke all on function public.world_member(uuid,uuid), public.world_source_changed() from public,anon,authenticated;
 do $$
 declare f regprocedure;

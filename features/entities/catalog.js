@@ -213,5 +213,13 @@
     await load();
   }
 
+  // Cuando al jugador le comparten una ficha, la pestaña abierta la suma sin recargar.
+  // El archivo se vuelve a ejecutar con cada visita a la crónica: queda un solo oyente.
+  global.removeEventListener("abn-revelation-notification", ns.onWorldShared);
+  ns.onWorldShared = (event) => {
+    if (state.worldEnabled && el("ent-grid") && event.detail?.chronicle_id === state.chronicleId) void load();
+  };
+  global.addEventListener("abn-revelation-notification", ns.onWorldShared);
+
   ns.catalog = { activate, reload: load };
 })(window);

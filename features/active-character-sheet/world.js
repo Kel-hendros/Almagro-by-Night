@@ -88,6 +88,11 @@
     tab.dataset.panel = panel.id;
     tab.textContent = "★ Mundo";
     tab.addEventListener("click", reload);
+    // Cuando al jugador le comparten una ficha, la lista se actualiza sin volver a entrar.
+    global.addEventListener("abn-revelation-notification", function onShared() {
+      if (attached()) reload();
+      else global.removeEventListener("abn-revelation-notification", onShared);
+    });
     if (tab.classList.contains("active") || new URLSearchParams(global.location.hash.split("?")[1]).get("panel") === "mundo") tab.click();
     search.oninput = () => { if (data) render(); };
     host.onclick = event => {
