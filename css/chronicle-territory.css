@@ -120,7 +120,7 @@
 }
 
 .cd-territory-search-clear:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
     color: var(--color-text-primary);
 }
 
@@ -170,7 +170,7 @@
 }
 
 .cd-territory-list-section-header:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
 }
 
 .cd-territory-list-section-arrow {
@@ -241,7 +241,7 @@
 }
 
 .cd-territory-list-item:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
 }
 
 /* Con Mundo: el renglón lleva al punto y este ícono abre la ficha. */
@@ -305,7 +305,7 @@
 .cd-territory-list-item[data-poi-id].selected {
     background:
         linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 22%, transparent), transparent 82%),
-        color-mix(in srgb, var(--color-accent) 12%, var(--color-bg-elevated));
+        color-mix(in srgb, var(--color-accent) 12%, var(--color-bg-raised));
     box-shadow:
         inset 3px 0 0 var(--color-accent),
         inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 22%, transparent);
@@ -595,7 +595,7 @@
     z-index: 1000;
     min-width: 180px;
     padding: 0.35rem 0;
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
     border: 1px solid var(--color-border-subtle);
     border-radius: 8px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
@@ -763,7 +763,7 @@
 }
 
 .cd-territory-kind-option:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
 }
 
 .cd-territory-kind-option.selected {
@@ -854,7 +854,7 @@
 }
 
 .cd-territory-accordion-header:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
 }
 
 .cd-territory-accordion-arrow {
