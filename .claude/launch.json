@@ -21,6 +21,18 @@
       ],
       "port": 3000
     }
+    ,
+    {
+      "name": "map-engine",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "map-engine",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    }
   ],
   "autoVerify": false
 }

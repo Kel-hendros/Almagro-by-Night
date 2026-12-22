@@ -193,7 +193,7 @@
     function findActiveName(snap) {
       if (!snap?.activeInstanceId || !Array.isArray(snap.instances)) return null;
       const inst = snap.instances.find((i) => i.id === snap.activeInstanceId);
-      return inst?.name || null;
+      return inst?.visible === false ? null : inst?.name || null;
     }
 
     function setState(snap) {
@@ -204,12 +204,14 @@
         bar.classList.remove(cls.barVisible, cls.barMyTurn);
         state.currentEncounterId = null;
         close();
+        if (state.loadedEncounterId && state.frame) state.frame.src = "about:blank";
+        state.loadedEncounterId = null;
         return;
       }
 
       state.currentEncounterId = snap.encounterId || null;
       bar.classList.add(cls.barVisible);
-      bar.classList.toggle(cls.barMyTurn, !!snap.isMyTurn);
+      bar.classList.toggle(cls.barMyTurn, !!(snap.isMyTurn || snap.followerTurn));
 
       const statusEl = bar.querySelector("." + cls.status);
       const roundEl = bar.querySelector("." + cls.round);
@@ -220,10 +222,19 @@
         if (snap.encounterName) label += ": " + snap.encounterName;
         statusEl.textContent = label;
       }
-      if (roundEl) roundEl.textContent = "Ronda " + (snap.round || 1);
+      const turn = snap.myInstance?.explore;
+      const group = turn && snap.instances?.find(i => i.id === turn.leader)?.explore;
+      const hasFollowers = turn && snap.instances?.some(i => i.id !== turn.leader &&
+        i.explore?.leader === turn.leader && !i.explore.exhausted);
+      if (roundEl) roundEl.textContent = turn ? "Exploración · Ronda " + turn.round : "Ronda " + (snap.round || 1);
       if (turnEl) {
-        if (snap.isMyTurn) {
+        if (turn) {
+          turnEl.textContent = turn.paused ? "Exploración pausada" : group?.done ? "Listo · Esperando" : turn.exhausted ? (hasFollowers ? "Podés mover seguidores" : "Sin movimiento") :
+            turn.used ? "Acción utilizada" : "Tu turno";
+        } else if (snap.isMyTurn) {
           turnEl.textContent = "Es tu turno";
+        } else if (snap.followerTurn) {
+          turnEl.textContent = "Te toca · " + snap.followerTurn;
         } else {
           const activeName = findActiveName(snap);
           turnEl.textContent = activeName

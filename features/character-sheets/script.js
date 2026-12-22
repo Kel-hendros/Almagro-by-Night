@@ -431,7 +431,9 @@ if (sheetLoaderModule) {
       currentAvatarThumbUrl = sheet?.data?.avatarThumbUrl || sheet?.avatar_url || null;
       currentAvatarUrl = currentAvatarThumbUrl || currentAvatarOriginalUrl;
       currentAvatarPosition = normalizeAvatarPosition(sheet?.data?.avatarPosition);
+      persistenceModule?.watchHealth(id, sheet.data);
       loadCharacterFromJSON(sheet.data);
+      window.ABNEncounterBloodTracker?.sheetLoaded?.();
       updateAll();
 
       // Inicializar revelaciones con la chronicle del personaje
@@ -560,6 +562,9 @@ function getCharacterData() {
 
   // Add saved rolls data
   characterData.savedRolls = getSavedRollsData();
+
+  // Cuánto se mueve por turno, según su Destreza y su daño: lo lee el mapa de encuentros
+  if (window.ABNSheetMovement) characterData.movement = window.ABNSheetMovement.getMovementData();
 
   // Keep avatar crop/position set in Characters view
   characterData.avatarPosition = normalizeAvatarPosition(currentAvatarPosition);
@@ -1252,7 +1257,7 @@ healthBloodModule?.init();
 
 // Encounter blood-per-turn tracker (hooks into health-blood via setConsumeHooks)
 if (window.ABNEncounterBloodTracker?.init) {
-  window.ABNEncounterBloodTracker.init();
+  window.ABNEncounterBloodTracker.init({ waitForSheet: !!sheetLoaderModule });
 }
 
 ////////-------------------------------------------////////

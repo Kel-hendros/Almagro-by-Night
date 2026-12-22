@@ -1,0 +1,329 @@
+// Lectura y edición de un punto de interés (POI) del mapa.
+//
+// En Atlas la nota de un POI es un archivo de Obsidian. Acá la nota es del POI y del
+// encuentro: un texto, que puede nombrar documentos de la crónica entre corchetes dobles
+// (`[[Carta de Zarlanga]]`). Por ahora los enlaces buscan una Revelación con ese título y la abren.
+//
+// Qué se muestra y qué se guarda lo dice el motor (`PinNote`); acá se dibuja como una ventana de Atlas.
+(function initMapScenePinNote(global) {
+  const ns = (global.ABNMapScene = global.ABNMapScene || {});
+
+  const SVG = "http://www.w3.org/2000/svg";
+  const WIKILINK = /\[\[([^|\]]+?)(?:\|([^\]]+?))?\]\]/g;
+
+  /** La pantalla que se muestra: su nota, la crónica donde se buscan los enlaces y lo que se escribió. */
+  let drawn = null;
+  let ids = 0;
+
+  const root = () => document.getElementById("map-scene-pin-note");
+  const controls = () => ns.atlasControls;
+  const element = (...args) => controls().element(...args);
+  const nextId = () => `map-scene-pin-${++ids}`;
+
+  /** El dibujo de un ícono de POI (el de Atlas), o lo que muestra una secuencia. */
+  function iconFace(choice, className) {
+    const face = element("span", `map-scene__pin-face ${className || ""}`.trim());
+    if (choice?.color) face.style.setProperty("--map-scene-pin-tone", choice.color);
+    if (choice?.path) {
+      const svg = document.createElementNS(SVG, "svg");
+      svg.setAttribute("viewBox", "0 0 512 512");
+      svg.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(SVG, "path");
+      path.setAttribute("d", choice.path);
+      svg.append(path);
+      face.append(svg);
+    } else face.textContent = choice?.sample ?? "";
+    return face;
+  }
+
+  const iconOf = (note, id) => note.iconGroups.flatMap((group) => group.icons).find((icon) => icon.id === id);
+
+  function shell(note, title) {
+    const modal = element("div", "atlas-modal atlas-edit-token-modal map-scene__pin-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", title);
+    modal.tabIndex = -1;
+    const header = element("div", "atlas-modal-header");
+    const close = element("button", "btn btn--ghost btn--icon atlas-close-btn");
+    close.type = "button";
+    close.setAttribute("aria-label", "Cerrar");
+    close.append(controls().icon("x"));
+    controls().tooltip(close, () => ({ label: "Cerrar" }));
+    close.addEventListener("click", () => drawn?.note.close());
+    const heading = element("h3", "map-scene__pin-title");
+    heading.append(iconFace(iconOf(note, note.icon)), element("span", "", title));
+    header.append(heading, close);
+    modal.append(header);
+    return modal;
+  }
+
+  function button(className, label, onClick) {
+    const node = element("button", className, label);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
+  }
+
+  /** La nota como se lee: su texto, con cada `[[Título]]` hecho un enlace. */
+  function noteHtml(body) {
+    const targets = [];
+    const marked = String(body || "").replace(WIKILINK, (_match, target, alias) => {
+      const label = String(alias || target || "").trim();
+      if (!label) return "";
+      targets.push({ target: String(target).trim(), label });
+      return `@@PINLINK${targets.length - 1}@@`;
+    });
+    const escape = (text) => (typeof global.escapeHtml === "function" ? global.escapeHtml(text) : String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`));
+    const html = typeof global.renderMarkdown === "function" ? global.renderMarkdown(marked) : escape(marked).replace(/\n/g, "<br>");
+    return html.replace(/@@PINLINK(\d+)@@/g, (_match, index) => {
+      const link = targets[Number(index)];
+      return link ? `<button type="button" class="doc-wikilink map-scene__pin-link" data-pin-link="${escape(link.target)}">${escape(link.label)}</button>` : "";
+    });
+  }
+
+  /** La revelación con ese título en la crónica, buscada con los permisos de siempre: la que quien mira ya puede ver. */
+  async function findRevelation(title, chronicleId) {
+    // Sin comodines: el título se busca tal cual, sin distinguir mayúsculas.
+    const exact = title.replace(/[\\%_]/g, (char) => `\\${char}`);
+    const { data, error } = await global.supabase.from("revelations").select("id").eq("chronicle_id", chronicleId).ilike("title", exact).limit(1);
+    return { id: data?.[0]?.id ?? null, error };
+  }
+
+  /**
+   * Abre el documento de la crónica que nombra un enlace. Por ahora, una Revelación con ese título.
+   * A un jugador, abrirlo desde un POI revelado se la entrega (`open_map_pin_link`).
+   */
+  async function openLink(title) {
+    const alert = (message) => global.ABNShared?.modal?.alert?.(message, { title: "Enlace" });
+    const open = drawn;
+    if (!title || !open?.chronicleId || !global.supabase) return;
+    let found = null;
+    let failed = null;
+    if (open.note.id) {
+      const { data, error } = await global.supabase.rpc("open_map_pin_link", { p_pin_id: open.note.id, p_title: title });
+      found = data ?? null;
+      failed = error;
+    }
+    // Sin esa función (o si falló), se busca entre lo que quien mira ya puede ver.
+    if (!found && (failed || !open.note.id)) ({ id: found, error: failed } = await findRevelation(title, open.chronicleId));
+    if (!found) {
+      if (failed) void alert("No se pudo buscar ese documento.");
+      else void alert(open.note.canEdit ? `No hay una revelación llamada "${title}" en esta crónica.` : "Todavía no tenés acceso a ese documento.");
+      return;
+    }
+    global.ABNShared?.revelationScreen?.showForPlayer?.({ revelationId: found });
+  }
+
+  function buildRead(note) {
+    const modal = shell(note, note.name || "Punto de interés");
+    modal.classList.add("map-scene__pin-modal--read");
+    const body = element("div", "atlas-modal-body map-scene__pin-body");
+    if (note.body.trim()) {
+      const text = element("div", "doc-markdown map-scene__pin-text");
+      text.innerHTML = noteHtml(note.body);
+      text.addEventListener("click", (event) => {
+        const link = event.target.closest?.("[data-pin-link]");
+        if (link) void openLink(link.dataset.pinLink);
+      });
+      body.append(text);
+    } else body.append(element("p", "map-scene__pin-empty", "Este POI no tiene nota."));
+    modal.append(body);
+    const footer = element("div", "atlas-modal-footer");
+    if (note.canEdit) footer.append(button("btn btn--outline btn--sm", "Editar", () => drawn?.note.edit()));
+    footer.append(button("btn btn--default btn--sm", "Cerrar", () => drawn?.note.close()));
+    modal.append(footer);
+    return modal;
+  }
+
+  function field(labelText, control, hintText) {
+    const node = element("div", "atlas-edit-token__field");
+    const label = element("label", "atlas-edit-token__label", labelText);
+    control.id = nextId();
+    label.htmlFor = control.id;
+    node.append(label, control);
+    if (hintText) node.append(element("span", "atlas-edit-token__hint", hintText));
+    return node;
+  }
+
+  function switchRow(labelText, hintText, value, onChange) {
+    const node = element("div", "atlas-edit-token__switch-row");
+    const text = element("div", "atlas-edit-token__field");
+    const label = element("span", "atlas-edit-token__label", labelText);
+    label.id = nextId();
+    text.append(label);
+    if (hintText) text.append(element("span", "atlas-edit-token__hint", hintText));
+    const toggle = controls().toggle({
+      labelledBy: label.id,
+      onChange(next) {
+        toggle.update(next);
+        onChange(next);
+      },
+    });
+    toggle.update(value);
+    node.append(text, toggle.node);
+    return node;
+  }
+
+  function iconPicker(note, values) {
+    const node = element("div", "map-scene__pin-icons");
+    const buttons = [];
+    const mark = () => {
+      for (const { icon, choice } of buttons) {
+        const on = icon.id === values.icon;
+        choice.classList.toggle("map-scene__pin-icon--on", on);
+        choice.setAttribute("aria-pressed", String(on));
+      }
+    };
+    for (const group of note.iconGroups) {
+      const row = element("div", "map-scene__pin-icon-group");
+      row.append(element("span", "atlas-edit-token__hint", group.name));
+      const list = element("div", "map-scene__pin-icon-list");
+      for (const icon of group.icons) {
+        const choice = button("map-scene__pin-icon", "", () => {
+          values.icon = icon.id;
+          mark();
+        });
+        choice.setAttribute("aria-label", icon.name);
+        controls().tooltip(choice, () => ({ label: icon.name }));
+        choice.append(iconFace(icon));
+        buttons.push({ icon, choice });
+        list.append(choice);
+      }
+      row.append(list);
+      node.append(row);
+    }
+    mark();
+    return node;
+  }
+
+  function rangeField(values) {
+    const row = element("div", "atlas-edit-token__switch-row map-scene__pin-range");
+    const text = element("div", "atlas-edit-token__field");
+    const label = element("label", "atlas-edit-token__label", "Distancia máxima");
+    const hint = element("span", "atlas-edit-token__hint", "En metros. Dejá el campo vacío para quitar el límite.");
+    const input = element("input", "atlas-input");
+    input.id = nextId();
+    input.inputMode = "decimal";
+    input.autocomplete = "off";
+    input.placeholder = "Sin límite";
+    input.value = String(values.revealMeters ?? "").replace(".", ",");
+    label.htmlFor = input.id;
+    hint.id = nextId();
+    input.setAttribute("aria-describedby", hint.id);
+    input.addEventListener("input", () => {
+      const raw = input.value.trim().replace(",", ".");
+      const meters = Number(raw);
+      const valid = !raw || (/^(?:[0-9]+[.]?[0-9]*|[.][0-9]+)$/.test(raw) && Number.isFinite(meters) && meters > 0);
+      input.setCustomValidity(valid ? "" : "Ingresá una distancia mayor que cero o dejá el campo vacío.");
+      if (valid) values.revealMeters = raw ? meters : null;
+    });
+    text.append(label, hint);
+    row.append(text, input);
+    row.hidden = !values.shown;
+    return row;
+  }
+
+  function saveEdit() {
+    if (!drawn || drawn.note.mode !== "edit") return;
+    const distance = root().querySelector(".map-scene__pin-range input");
+    if (drawn.values.shown && !distance.reportValidity()) return;
+    drawn.note.save({ ...drawn.values });
+  }
+
+  function buildEdit(note, values) {
+    const modal = shell(note, note.isNew ? "Nuevo punto de interés" : "Editar punto de interés");
+    const body = element("div", "atlas-modal-body atlas-edit-token__body");
+
+    const left = element("div", "atlas-edit-token__column map-scene__settings-column");
+    const name = element("input", "atlas-input");
+    name.type = "text";
+    name.autocomplete = "off";
+    name.maxLength = note.maxName;
+    name.value = values.name;
+    name.placeholder = "Debajo de la cama";
+    name.dataset.autofocus = "true";
+    name.addEventListener("input", () => { values.name = name.value; });
+    const text = element("textarea", "atlas-input map-scene__pin-textarea");
+    text.rows = 9;
+    text.value = values.body;
+    text.placeholder = "Lo que hay acá, lo que se encuentra, lo que pasa…";
+    text.addEventListener("input", () => { values.body = text.value; });
+    left.append(
+      field("Nombre", name),
+      field("Nota", text, "Para enlazar una revelación, escribí su título entre corchetes dobles: [[Carta de Zarlanga]]."),
+    );
+
+    const right = element("div", "atlas-edit-token__column map-scene__settings-column");
+    const icons = element("div", "atlas-edit-token__field");
+    icons.append(element("span", "atlas-edit-token__label", "Ícono"), iconPicker(note, values));
+    const range = rangeField(values);
+    right.append(
+      icons,
+      switchRow("Mostrar nombre", "El nombre aparece debajo del POI en el mapa.", values.showName, (value) => { values.showName = value; }),
+      switchRow("Revelar a los jugadores", "Pueden ver el POI y leer la nota si está a la vista y a su alcance.", values.shown, (value) => {
+        values.shown = value;
+        range.hidden = !value;
+      }),
+      range,
+    );
+    body.append(left, right);
+
+    const footer = element("div", "atlas-modal-footer");
+    if (!note.isNew) footer.append(button("btn btn--destructive btn--sm map-scene__pin-remove", "Eliminar", () => drawn?.note.remove()));
+    footer.append(
+      button("btn btn--outline btn--sm", "Cancelar", () => drawn?.note.close()),
+      button("btn btn--default btn--sm", "Guardar", saveEdit),
+    );
+    modal.append(body, footer);
+    return modal;
+  }
+
+  /** Muestra la pantalla de un POI, o la saca con `null`. Los enlaces se buscan en la crónica `chronicleId`. */
+  function show(note, chronicleId) {
+    const host = root();
+    if (!host) return;
+    if (!note) {
+      drawn = null;
+      host.classList.add("hidden");
+      host.replaceChildren();
+      return;
+    }
+    const values = { name: note.name, icon: note.icon, body: note.body, showName: note.showName, shown: note.shown, revealMeters: note.revealMeters ?? null };
+    drawn = { note, chronicleId, values };
+    const modal = note.mode === "edit" ? buildEdit(note, values) : buildRead(note);
+    host.replaceChildren(modal);
+    host.classList.remove("hidden");
+    controls().drawIcons();
+    (modal.querySelector("[data-autofocus]") ?? modal).focus({ preventScroll: true });
+  }
+
+  /** Escape la cierra; Ctrl o Cmd + Enter guarda. Ninguna tecla llega al mapa. */
+  function onKeyDown(event) {
+    if (!drawn) return;
+    event.stopPropagation();
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && drawn.note.mode === "edit") {
+      event.preventDefault();
+      saveEdit();
+    } else if (event.key === "Escape" && !event.defaultPrevented) {
+      event.preventDefault();
+      drawn.note.close();
+    }
+  }
+
+  /** Un clic en el fondo cierra la nota que se lee. La que se edita no: se perdería lo escrito. */
+  function onClick(event) {
+    if (drawn && drawn.note.mode === "read" && event.target === root()) drawn.note.close();
+  }
+
+  /** Engancha la pantalla que se acaba de cargar. */
+  function init() {
+    drawn = null;
+    const host = root();
+    if (!host) return;
+    host.addEventListener("keydown", onKeyDown);
+    host.addEventListener("click", onClick);
+  }
+
+  ns.pinNote = { init, show, isOpen: () => !!drawn };
+})(window);

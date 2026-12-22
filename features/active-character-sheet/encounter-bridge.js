@@ -50,6 +50,7 @@
       sheetId: state.sheetId,
       round: state.round,
       isMyTurn: isMyTurn(),
+      normalTurnId: state.myInstance?.normalTurnId || null,
       activeInstanceId: state.activeInstanceId,
     };
   }
@@ -95,14 +96,16 @@
         (i) =>
           i.characterSheetId === sheetId &&
           i.isPC &&
-          !i.isExtraAction,
+          !i.isExtraAction && !i.extraActionSourceInstanceId,
       ) || null
     );
   }
 
   function isMyTurn() {
     if (!state.connected || !state.myInstance) return false;
-    return state.activeInstanceId === state.myInstance.id;
+    const active = state.instances.find((i) => i.id === state.activeInstanceId);
+    return active?.id === state.myInstance.id ||
+      (active?.isExtraAction === true && active.extraActionSourceInstanceId === state.myInstance.id);
   }
 
   function applyEncounterData(enc) {
@@ -140,6 +143,16 @@
     postToFrame(buildFramePayload());
   }
 
+  // Resaltar la barra sin conceder un turno de sangre o Celeridad al invocador.
+  function followerTurn() {
+    if (!state.connected || !state.sheetId || !state.activeInstanceId) return null;
+    const active = state.instances.find(i => i.id === state.activeInstanceId);
+    if (!active || active.visible === false) return null;
+    const id = active.extraActionSourceInstanceId || active.id;
+    const owned = global.ABNShared.mapEncounters.controlledFollowers(state.instances, sheet => sheet === state.sheetId);
+    return owned.has(id) ? state.instances.find(i => i.id === id)?.name : null;
+  }
+
   function snapshot() {
     return {
       encounterId: state.encounterId,
@@ -147,6 +160,7 @@
       round: state.round,
       activeInstanceId: state.activeInstanceId,
       myInstance: state.myInstance,
+      followerTurn: followerTurn(),
       isMyTurn: isMyTurn(),
       instances: state.instances,
       connected: state.connected,
@@ -171,7 +185,7 @@
         },
         (payload) => {
           const updated = payload.new;
-          if (!updated) return;
+          if (!updated || state.encounterId !== encounterId) return;
 
           if (updated.status !== "in_game") {
             disconnect();
@@ -205,7 +219,7 @@
     state.channel = null;
   }
 
-  function disconnect() {
+  function disconnect(notifyFrame = true) {
     const wasConnected = state.connected;
     teardownRollBroadcastChannel();
     unsubscribe();
@@ -219,9 +233,7 @@
 
     if (wasConnected) {
       emit("abn-encounter-disconnected", {});
-      postToFrame({ type: "abn-encounter-state", connected: false, round: 0 });
-      // Resume watching for a new encounter in the chronicle
-      if (state.chronicleId) watchChronicle();
+      if (notifyFrame) postToFrame({ type: "abn-encounter-state", connected: false, round: 0 });
     }
   }
 
@@ -245,6 +257,13 @@
 
     // Dice roll result from character sheet — broadcast to encounter and/or chronicle
     if (data.type === "abn-dice-roll-result") {
+      // La tirada pertenece a esta ficha aun con la persiana cerrada. No depender
+      // de que haya una pestaña del narrador escuchando notificaciones.
+      if (data.rollType === "initiative" && state.connected && state.sheetId && !state.myInstance?.followsId &&
+          event.source === document.getElementById("acs-frame")?.contentWindow &&
+          Number.isInteger(data.total) && data.total >= 0) {
+        void recordInitiative(state.encounterId, state.sheetId, data.total);
+      }
       // Broadcast if connected to encounter OR if we have a chronicle ID
       if ((state.connected && state.encounterId) || state.chronicleId) {
         broadcastDiceRoll(data);
@@ -316,6 +335,17 @@
     rollBroadcastChannel = null;
   }
 
+  async function recordInitiative(encounterId, sheetId, total) {
+    try {
+      const { error } = await getSupabase().rpc("change_map_initiative", {
+        p_encounter_id: encounterId, p_action: "sheet", p_target: sheetId, p_value: total,
+      });
+      if (error) throw error;
+    } catch (error) {
+      console.warn("[EncounterBridge] No se pudo registrar la iniciativa", error.message);
+    }
+  }
+
   async function callExtraActionsRPC(encId, sId, count) {
     const supabase = getSupabase();
     if (!supabase) return;
@@ -347,79 +377,44 @@
     if (!state.sheetId) return;
 
     // Resolve chronicle from chronicle_characters (single source of truth)
-    state.chronicleId = await resolveChronicleId(state.sheetId);
-    if (!state.chronicleId) return;
+    const mine = ++generation;
+    const chronicleId = await resolveChronicleId(state.sheetId);
+    if (mine !== generation || !chronicleId) return;
+    state.chronicleId = chronicleId;
 
-    // Call the RPC to get the active encounter
-    const { data: enc, error } = await supabase.rpc(
-      "get_active_encounter_for_chronicle",
-      { p_chronicle_id: state.chronicleId },
-    );
-
-    if (error) {
-      console.warn("[EncounterBridge] RPC error:", error.message);
-      return;
+    let request = 0;
+    async function refresh() {
+      const sequence = ++request;
+      const { data: enc, error } = await supabase.rpc(
+        "get_active_encounter_for_chronicle", { p_chronicle_id: chronicleId },
+      );
+      if (mine !== generation || sequence !== request) return;
+      if (error) {
+        console.warn("[EncounterBridge] RPC error:", error.message);
+        return;
+      }
+      if (state.connected && state.encounterId !== enc?.id) disconnect();
+      if (!enc) return;
+      const opening = !state.connected;
+      applyEncounterData(enc);
+      if (opening) subscribeToEncounter(enc.id);
     }
 
-    if (!enc) {
-      // No active encounter — watch for one to appear via realtime
-      watchChronicle();
-      return;
-    }
-
-    applyEncounterData(enc);
-    subscribeToEncounter(enc.id);
+    // El canal de la mesa avisa también al pasar a Listo o Archivado.
+    // El canal del encuentro sigue recibiendo los turnos mientras está en juego.
+    stopWatching?.();
+    stopWatching = global.ABNShared.mapEncounters.watch(chronicleId, refresh);
+    await refresh();
   }
 
-  // Watch for an encounter becoming active in this chronicle (realtime)
-  let watchChannel = null;
-
-  function watchChronicle() {
-    unwatchChronicle();
-    const supabase = getSupabase();
-    if (!supabase || !state.chronicleId) return;
-
-    watchChannel = supabase
-      .channel("sheet-chronicle-watch-" + state.chronicleId)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "encounters",
-          filter: "chronicle_id=eq." + state.chronicleId,
-        },
-        function (payload) {
-          var updated = payload.new;
-          if (!updated || state.connected) return;
-          if (updated.status === "in_game") {
-            unwatchChronicle();
-            var data = updated.data || {};
-            applyEncounterData({
-              id: updated.id,
-              name: updated.name,
-              round: data.round || 1,
-              activeInstanceId: data.activeInstanceId || null,
-              instances: data.instances || [],
-            });
-            subscribeToEncounter(updated.id);
-          }
-        },
-      )
-      .subscribe();
-  }
-
-  function unwatchChronicle() {
-    if (!watchChannel) return;
-    var supabase = getSupabase();
-    try { watchChannel.unsubscribe?.(); } catch (_e) {}
-    try { supabase?.removeChannel?.(watchChannel); } catch (_e) {}
-    watchChannel = null;
-  }
-
+  let generation = 0;
+  let stopWatching;
   function destroy() {
-    unwatchChronicle();
-    disconnect();
+    generation++;
+    stopWatching?.();
+    stopWatching = null;
+    // Cerrar la hoja no finaliza el encuentro ni borra el gasto guardado.
+    disconnect(false);
     unbindFrameLoad();
     if (state.listeningForFrameMessages) {
       global.removeEventListener("message", handleFrameMessage);

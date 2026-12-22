@@ -16,6 +16,17 @@
             </div>
         </article>
 
+        <article class="tool-card" data-nav-hash="token-studio" role="button" tabindex="0">
+            <div class="tool-card-cover tool-card-cover--cards">
+                <img src="js/tools/token-studio/assets/insignia.png" width="100" height="100" alt="">
+            </div>
+            <div class="tool-card-content">
+                <h3>Taller de fichas</h3>
+                <p>Enmarcá un retrato y descargá un token circular para la mesa.</p>
+                <div class="tool-card-action">Abrir &rarr;</div>
+            </div>
+        </article>
+
         <article class="tool-card" data-nav-hash="card-creator-local" role="button" tabindex="0">
             <div class="tool-card-cover tool-card-cover--cards"><span>🎴</span></div>
             <div class="tool-card-content">
@@ -35,3 +46,11 @@
         </article>
     </div>
 </div>
+
+<script>
+    // Las pestañas abiertas antes de publicar el Taller reciben este menú nuevo
+    // con el router anterior. Registramos solo la ruta que les falta.
+    if (typeof routes !== "undefined" && !routes["token-studio"]) {
+        routes["token-studio"] = "fragments/token-studio.html";
+    }
+</script>

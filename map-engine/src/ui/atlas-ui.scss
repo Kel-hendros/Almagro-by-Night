@@ -1,0 +1,66 @@
+// La apariencia de las piezas de Atlas VTT que la pantalla del mapa dibuja, con sus propias hojas
+// de estilo: las de `src/atlas/` y `styles/`, que genera el importador (`scripts/lift_atlas.py`).
+//
+// Como en `styles/main.scss` de Atlas, todo vale dentro de `.atlas-vtt-plugin`: quien dibuja una
+// pieza de Atlas le pone esa clase a un elemento que la contenga. Lo que Atlas espera de Obsidian
+// (sus colores y medidas) se lo da `_obsidian.scss` con los del tema de la aplicación.
+@use 'sass:meta';
+@use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
+@use './obsidian' as *;
+
+.atlas-vtt-plugin {
+  @include obsidian-theme;
+  @include atlas-css-tokens;
+
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  // Lo que Obsidian le da a todo botón, y Atlas da por hecho: la tipografía de la interfaz, sin borde y en un
+  // renglón. Acá la aplicación les pone lo suyo (su `.btn` tiene borde, interlineado y espaciado propios).
+  button {
+    font-family: inherit;
+    line-height: normal;
+    letter-spacing: normal;
+    white-space: nowrap;
+    border: 0;
+    user-select: none;
+  }
+
+  input {
+    font-family: inherit;
+  }
+
+  @include meta.load-css('../../styles/main-rules');
+  @include meta.load-css('../atlas/packages/components/primitives/slider.css');
+  @include meta.load-css('../atlas/packages/components/primitives/select');
+  @include meta.load-css('../atlas/packages/components/primitives/toggle');
+  @include meta.load-css('../atlas/packages/components/primitives/dropdown-menu');
+  @include meta.load-css('../atlas/packages/components/primitives/segmented-control');
+  @include meta.load-css('../atlas/packages/components/primitives/tooltip');
+  @include meta.load-css('../atlas/packages/components/toolbar/tool-options-bar');
+  @include meta.load-css('../atlas/packages/components/toolbar/scene-lighting-section');
+  @include meta.load-css('../atlas/react/components/context-menu/atlas-context-menu');
+  @include meta.load-css('../atlas/pixi/annotations/text-field');
+  @include meta.load-css('../atlas/pixi/lighting/light-panel');
+  @include meta.load-css('../atlas/pixi/lighting/light-popover');
+  // El fondo y el cuerpo de un diálogo. En Atlas estas dos reglas están en la hoja de los diálogos
+  // de su gestor de recursos (`asset-manager/_modals.scss`), que no se trae: son sus mismos mixins. Van antes que la hoja del diálogo, como allá, que al cuerpo le cambia la disposición.
+  .atlas-modal-overlay {
+    @include atlas-modal-overlay($z-atlas-modal);
+  }
+
+  .atlas-modal-body {
+    @include atlas-modal-body;
+  }
+
+  @include meta.load-css('../atlas/packages/components/primitives/input-modal');
+  @include meta.load-css('../atlas/packages/components/primitives/close-button');
+  @include meta.load-css('../atlas/pixi/token-renderer/edit-token-modal');
+}

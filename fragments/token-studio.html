@@ -1,0 +1,140 @@
+<link rel="stylesheet" href="css/token-studio.css">
+<div class="main-container games token-studio">
+  <div class="chronicles-header">
+    <div class="chronicles-title-wrap">
+      <h1>Taller de fichas</h1>
+      <p class="chronicles-subtitle">Creá un token para la mesa. El retrato se procesa en tu dispositivo.</p>
+    </div>
+    <div class="chronicles-actions">
+      <button type="button" class="btn btn--ghost" data-nav-hash="tools">← Herramientas</button>
+    </div>
+  </div>
+
+  <div class="ts-workbench">
+    <section class="ts-marble" aria-label="Vista previa">
+      <div class="ts-art">
+        <canvas data-ts="preview" width="1024" height="1024" tabindex="0"
+          aria-label="Encuadre del retrato" aria-describedby="ts-hint"></canvas>
+        <button class="ts-pick" data-ts="pick" type="button">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.5" y="5" width="16.5" height="16" rx="2"/><circle cx="8" cy="10" r="1.6"/>
+            <path d="M3 19l5-5 3 3 4-5 4 4M19 1v7m-3.5-3.5h7"/>
+          </svg>
+          <strong>Elegí un retrato</strong>
+          <small>o soltá la imagen acá</small>
+        </button>
+      </div>
+      <small id="ts-hint" data-ts="hint">El mármol solo aparece en la vista previa.</small>
+    </section>
+
+    <section class="ts-panel" aria-label="Ajustes del token">
+      <h2>Marco de personaje</h2>
+      <div class="ts-frames" role="group" aria-label="Elegir marco">
+        <button type="button" class="btn" aria-pressed="true" data-frame="Espectro">
+          <img alt="" src="js/tools/token-studio/assets/mini/Espectro.webp">Espectro
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Vicisitud">
+          <img alt="" src="js/tools/token-studio/assets/mini/Vicisitud.webp">Vicisitud
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Vitral">
+          <img alt="" src="js/tools/token-studio/assets/mini/Vitral.webp">Vitral
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Nocturno">
+          <img alt="" src="js/tools/token-studio/assets/mini/Nocturno.webp">Nocturno
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Filete">
+          <img alt="" src="js/tools/token-studio/assets/mini/Filete.webp">Filete
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Fetiche">
+          <img alt="" src="js/tools/token-studio/assets/mini/Fetiche.webp">Fetiche
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Arcano">
+          <img alt="" src="js/tools/token-studio/assets/mini/Arcano.webp">Arcano
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Brea">
+          <img alt="" src="js/tools/token-studio/assets/mini/Brea.webp">Brea
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Lacre">
+          <img alt="" src="js/tools/token-studio/assets/mini/Lacre.webp">Lacre
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Luna">
+          <img alt="" src="js/tools/token-studio/assets/mini/Luna.webp">Luna
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Sello-de-vitae">
+          <img alt="" src="js/tools/token-studio/assets/mini/Sello-de-vitae.webp">Sello de vitae
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Filigrana">
+          <img alt="" src="js/tools/token-studio/assets/mini/Filigrana.webp">Filigrana
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="La-corte">
+          <img alt="" src="js/tools/token-studio/assets/mini/La-corte.webp">La corte
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Rubi">
+          <img alt="" src="js/tools/token-studio/assets/mini/Rubi.webp">Rubí
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Esmeralda">
+          <img alt="" src="js/tools/token-studio/assets/mini/Esmeralda.webp">Esmeralda
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Zafiro">
+          <img alt="" src="js/tools/token-studio/assets/mini/Zafiro.webp">Zafiro
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Amatista">
+          <img alt="" src="js/tools/token-studio/assets/mini/Amatista.webp">Amatista
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Espino">
+          <img alt="" src="js/tools/token-studio/assets/mini/Espino.webp">Espino
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Arboleda">
+          <img alt="" src="js/tools/token-studio/assets/mini/Arboleda.webp">Arboleda
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Bosque">
+          <img alt="" src="js/tools/token-studio/assets/mini/Bosque.webp">Bosque
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Luciernagas">
+          <img alt="" src="js/tools/token-studio/assets/mini/Luciernagas.webp">Luciérnagas
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Piedra">
+          <img alt="" src="js/tools/token-studio/assets/mini/Piedra.webp">Piedra
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Dovelas">
+          <img alt="" src="js/tools/token-studio/assets/mini/Dovelas.webp">Dovelas
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Verde-Alpes">
+          <img alt="" src="js/tools/token-studio/assets/mini/Verde-Alpes.webp">Verde Alpes
+        </button>
+        <button type="button" class="btn" aria-pressed="false" data-frame="Forja">
+          <img alt="" src="js/tools/token-studio/assets/mini/Forja.webp">Forja
+        </button>
+      </div>
+
+      <input data-ts="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
+      <div class="ts-row">
+        <button type="button" class="btn btn--ghost" data-ts="choose">Elegir retrato</button>
+        <button type="button" class="btn btn--ghost" data-ts="remove" hidden>Quitar retrato</button>
+      </div>
+      <div class="ts-row" data-ts="controls" hidden>
+        <label for="ts-zoom">Escala</label>
+        <input id="ts-zoom" data-ts="zoom" type="range" min="1" max="4" step="0.01" value="1">
+        <button type="button" class="btn btn--ghost" data-ts="reset">Centrar</button>
+      </div>
+      <div class="ts-row ts-sample">
+        <div><strong data-ts="name" aria-live="polite"></strong><small>Vista de mesa a 64 px</small></div>
+        <canvas data-ts="mini" width="128" height="128" aria-label="Vista de mesa"></canvas>
+      </div>
+      <div class="ts-row">
+        <label for="ts-size">PNG transparente</label>
+        <select id="ts-size" data-ts="size" class="btn">
+          <option value="1024">1024 × 1024 px</option>
+          <option value="512">512 × 512 px</option>
+          <option value="256">256 × 256 px</option>
+          <option value="128">128 × 128 px</option>
+          <option value="64">64 × 64 px</option>
+        </select>
+      </div>
+      <button type="button" class="btn btn--primary" data-ts="download" disabled>Descargar marco</button>
+      <div role="status" data-ts="status"></div>
+    </section>
+  </div>
+</div>
+<script src="js/tools/token-studio/index.js"></script>

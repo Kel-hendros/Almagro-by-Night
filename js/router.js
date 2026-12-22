@@ -130,13 +130,13 @@ function setActiveSidebarItem(baseHash) {
     "active-character-sheet": "menu-chars",
     games: "menu-games",
     game: "menu-games",
-    "resource-manager": "menu-resources",
     tools: "menu-tools",
     "portrait-generator": "menu-tools",
+    "token-studio": "menu-tools",
     "card-creator": "menu-tools",
     "card-creator-local": "menu-tools",
-    "active-encounter": "menu-tools",
     "temporal-codex": "menu-tools",
+    "map-scene": "menu-tools",
     dashboard: "menu-dashboard",
   };
 
@@ -272,7 +272,7 @@ function updateSidebarResponsiveState() {
   // Use current hash or global __currentRoute
   const hash = window.location.hash.slice(1);
   const isForcedMode =
-    hash.startsWith("active-encounter") ||
+    hash.startsWith("map-scene") ||
     hash.startsWith("active-character-sheet");
   const storedMode = localStorage.getItem(SIDEBAR_MODE_KEY);
 
@@ -317,10 +317,6 @@ async function updateSidebar() {
     const displayName = session.user.user_metadata?.full_name || session.user.email;
     if (spanName) spanName.textContent = displayName;
 
-    const liResources = document.getElementById("menu-resources");
-    if (liResources) {
-      liResources.classList.remove("hidden");
-    }
     // Check Admin for Tools Menu - NOW OPEN FOR ALL AUTHENTICATED USERS
     const liTools = document.getElementById("menu-tools");
     if (liTools) {
@@ -371,7 +367,6 @@ async function updateSidebar() {
     liLogout?.classList.add("hidden");
     liSettings?.classList.add("hidden");
     liQuickActions?.classList.add("hidden");
-    document.getElementById("menu-resources")?.classList.add("hidden");
     document.getElementById("menu-tools")?.classList.add("hidden");
     document.getElementById("menu-chars")?.classList.add("hidden");
     document.getElementById("menu-chronicles")?.classList.add("hidden");
@@ -400,6 +395,7 @@ const routes = {
   settings: "fragments/settings.html",
   tools: "fragments/tools.html",
   "portrait-generator": "fragments/portrait-generator.html",
+  "token-studio": "fragments/token-studio.html",
   "card-creator": "fragments/card-creator.html",
   "card-creator-local": "fragments/card-creator-local.html",
   "character-sheets": "fragments/character-sheets.html",
@@ -409,9 +405,8 @@ const routes = {
   "revelations-archive": "fragments/revelations-archive.html",
   entity: "fragments/entity.html",
   "oauth-consent": "fragments/oauth-consent.html",
-  "resource-manager": "fragments/resource-manager.html",
-  "active-encounter": "fragments/active-encounter.html",
   "temporal-codex": "fragments/temporal-codex.html",
+  "map-scene": "fragments/map-scene.html",
   dashboard: "fragments/dashboard.html",
 };
 
@@ -480,6 +475,28 @@ async function loadRoute(force = false) {
   // Redirect resolution (compute target hash without causing loops)
   let targetHash = rawHash; // Keep full hash for redirect comparison
 
+  if (session && baseHash === "resource-manager") {
+    const chronicle = localStorage.getItem("currentChronicleId");
+    sessionStorage.setItem("chronicle-tab", "mesa");
+    window.location.replace(chronicle ? "#chronicle?id=" + encodeURIComponent(chronicle) : "#chronicles");
+    return;
+  }
+
+  if (session && baseHash === "active-encounter") {
+    let route;
+    try {
+      route = await window.ABNShared.mapEncounters.resolveRoute(new URLSearchParams(queryString));
+    } catch (error) {
+      if (window.location.hash.slice(1) !== rawHash) return;
+      console.error("Router: no se pudo identificar el mapa del encuentro", error);
+      window.alert("No se pudo abrir el encuentro. Volvé a intentarlo.");
+      return;
+    }
+    if (window.location.hash.slice(1) !== rawHash) return;
+    window.location.replace("#" + (route || "chronicle"));
+    return;
+  }
+
   if (baseHash === "revelations-archive") {
     const params = new URLSearchParams(queryString || "");
     if (!params.get("type")) params.set("type", "revelation");
@@ -501,6 +518,8 @@ async function loadRoute(force = false) {
       baseHash === "game" ||
       baseHash === "chronicles" ||
       baseHash === "chronicle" ||
+      baseHash === "active-encounter" ||
+      baseHash === "map-scene" ||
       baseHash === "active-session" ||
       baseHash === "document-archive" ||
       baseHash === "revelations-archive" ||
@@ -543,14 +562,15 @@ async function loadRoute(force = false) {
     return;
   }
 
-  if (
-    previousBaseHash === "active-encounter" &&
-    (baseHash !== "active-encounter" || force || __currentRoute !== targetHash)
-  ) {
+  if (previousBaseHash === "chronicle") {
+    window.ABNChronicleDetail?.mesa?.destroy?.();
+  }
+
+  if (previousBaseHash === "map-scene") {
     try {
-      await window.ActiveEncounterFeature?.destroy?.();
+      await window.ABNMapScene?.destroy?.();
     } catch (error) {
-      console.warn("Router: active-encounter destroy error", error);
+      console.warn("Router: map-scene destroy error", error);
     }
   }
 
@@ -625,10 +645,6 @@ async function loadRoute(force = false) {
     // Execute scripts in deterministic order to avoid feature bootstrap races.
     await executeFragmentScriptsSequentially(contentEl);
 
-    if (baseHash === "active-encounter") {
-      await window.ActiveEncounterFeature?.boot?.();
-    }
-
     if (window.lucide?.createIcons) lucide.createIcons();
     bindFragmentActions(contentEl);
 
@@ -672,12 +688,6 @@ async function loadRoute(force = false) {
       window.initGame();
     } else {
       console.warn("Router: initGame() is not defined on window");
-    }
-  }
-
-  if (baseHash === "resource-manager") {
-    if (typeof window.initResourceManager === "function") {
-      window.initResourceManager();
     }
   }
 
@@ -737,7 +747,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const sidebar = document.querySelector(".sidebar");
       if (!sidebar) return;
       const hash = window.location.hash.slice(1);
-      if (hash.startsWith("active-encounter")) return;
+      if (hash.startsWith("map-scene")) return;
       const isCollapsed = sidebar.classList.toggle("sidebar-slim-mode");
       localStorage.setItem(
         SIDEBAR_MODE_KEY,

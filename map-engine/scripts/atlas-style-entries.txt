@@ -1,0 +1,32 @@
+# Las hojas de estilo de Atlas que usa la pantalla del mapa. Rutas relativas a la raíz de Atlas.
+# `scripts/lift_atlas.py` trae cada una y todo lo que nombra con @use, @forward o @import.
+
+# El panel de una luz
+src/app/pixi/lighting/light-popover.scss
+src/app/pixi/lighting/light-panel.scss
+
+# Los controles que usa
+src/app/packages/components/primitives/slider.css
+src/app/packages/components/primitives/select.scss
+src/app/packages/components/primitives/toggle.scss
+# (las muestras de color están acá)
+src/app/packages/components/primitives/dropdown-menu.scss
+
+# Las barras de una herramienta, encima de la barra principal
+src/app/packages/components/toolbar/tool-options-bar.scss
+# Lo que hay en los menús de la barra
+src/app/packages/components/primitives/segmented-control.scss
+src/app/packages/components/toolbar/scene-lighting-section.scss
+# El cartel que dice qué hace un botón
+src/app/packages/components/primitives/tooltip.scss
+
+# El menú de clic derecho
+src/app/react/components/context-menu/atlas-context-menu.scss
+
+# El diálogo "Editar token": su marco (la ventana, el encabezado, el pie y los campos de texto) y lo suyo
+src/app/packages/components/primitives/input-modal.scss
+src/app/packages/components/primitives/close-button.scss
+src/app/pixi/token-renderer/edit-token-modal.scss
+
+# El campo donde se escribe un texto sobre el mapa (lápiz, modo Texto)
+src/app/pixi/annotations/text-field.scss

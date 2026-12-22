@@ -1,0 +1,114 @@
+.token-studio { container-type: inline-size; }
+.token-studio [hidden], .token-studio [role="status"]:empty { display: none; }
+
+.ts-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.24fr) minmax(328px, 1fr);
+  align-items: center;
+  gap: clamp(24px, 4cqw, 62px);
+  max-width: 1140px;
+  margin: 0 auto;
+}
+.ts-marble {
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1.04;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-subtle);
+  /* The work surface stays dark in light themes to match the actual artwork. */
+  color: var(--color-cream, ivory);
+  background: radial-gradient(ellipse, #010a095e 22%, #020c0c80 70%, #000b),
+              url('../js/tools/token-studio/assets/verde.jpg') center / cover;
+}
+.ts-marble.is-dragging { outline: 2px dashed currentColor; outline-offset: -9px; }
+.ts-art { position: relative; width: 77%; aspect-ratio: 1; }
+.ts-art canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 6px 7px #000b);
+  cursor: pointer;
+}
+.ts-art canvas.is-loaded { touch-action: none; cursor: grab; }
+.ts-art canvas.is-loaded:active { cursor: grabbing; }
+.ts-pick {
+  position: absolute;
+  inset: 12%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  border-radius: 50%;
+  border: none;
+  background: #04131088;
+  color: inherit;
+  font: 1.15rem var(--app-font-body);
+  cursor: pointer;
+}
+.ts-pick:hover { background: #051410ab; }
+.ts-marble > small {
+  position: absolute;
+  bottom: 3%;
+  width: 96%;
+  text-align: center;
+  font-size: .9rem;
+  text-shadow: 0 1px 3px black;
+}
+.ts-panel { display: grid; gap: 16px; min-width: 0; }
+.ts-panel h2 {
+  font: 1.7rem/1.15 var(--app-font-heading);
+  color: var(--color-text-primary);
+  margin: 0;
+}
+.ts-frames { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ts-frames .btn {
+  flex-direction: column;
+  gap: 4px;
+  font-size: .82rem;
+  height: auto;
+  padding: 7px 2px;
+  background: var(--color-bg-surface);
+  border-color: var(--color-border-subtle);
+  line-height: 1.25;
+}
+.ts-frames img { width: 83%; max-width: 64px; aspect-ratio: 1; object-fit: contain; }
+.ts-frames .btn:hover, .ts-frames .btn[aria-pressed="true"] { border-color: var(--color-accent); }
+.ts-frames .btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-bg-surface));
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.ts-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ts-row input { min-width: 50px; width: 0; flex: 1; accent-color: var(--color-accent); }
+.ts-row [data-ts="choose"], .ts-row [data-ts="remove"] { flex: 1 1 auto; padding-inline: 7px; }
+.ts-sample { padding-block: 10px; border-block: 1px solid var(--color-border-subtle); }
+.ts-sample strong { display: block; font-size: 1.2rem; }
+.ts-sample small, .ts-panel [role="status"] { color: var(--color-text-secondary); }
+.ts-sample canvas { width: 64px; height: 64px; }
+.token-studio :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@container (max-width: 935px) {
+  .ts-frames { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .ts-frames .btn { grid-column: span 2; font-size: .77rem; }
+  .ts-frames .btn:nth-child(-n+4) { grid-column: span 3; }
+  .ts-frames img { max-width: 54px; }
+}
+@container (max-width: 725px) {
+  .ts-workbench { grid-template-columns: minmax(0, 1fr); max-width: 460px; gap: 18px; }
+  .ts-marble { aspect-ratio: 1.16; }
+  .ts-art { width: 70%; }
+  .ts-marble > small { font-size: .77rem; bottom: 2%; }
+  .ts-pick { font-size: .95rem; gap: 4px; }
+  .ts-panel { gap: 12px; }
+  .ts-panel h2 { font-size: 1.4rem; }
+  .ts-frames img { max-width: 52px; }
+  .ts-frames .btn { padding-block: 6px; font-size: .77rem; }
+}
+
+/* Light accent backgrounds need dark lettering on these two palettes. */
+:root:is([data-app-theme="dark"], [data-app-theme="phantomas"]) .ts-panel .btn--primary {
+  color: var(--color-bg-base);
+}
+.ts-panel .btn--primary { font-weight: 700; font-size: 1rem; }

@@ -164,7 +164,7 @@
 
     const { data, error } = await global.supabase
       .from("encounters")
-      .select("id, chronicle_id, name, status, created_at")
+      .select("id, chronicle_id, name, status, created_at, map_scenes!inner(id)")
       .eq("chronicle_id", chronicleId)
       .in("status", [ENCOUNTER_STATUS.READY, ENCOUNTER_STATUS.IN_GAME])
       .order("created_at", { ascending: false });
@@ -194,39 +194,9 @@
       return { data: null, error: new Error("Estado no permitido desde Sesión Activa.") };
     }
 
-    if (nextStatus === ENCOUNTER_STATUS.IN_GAME) {
-      const { count, error: countError } = await global.supabase
-        .from("encounters")
-        .select("id", { count: "exact", head: true })
-        .eq("chronicle_id", chronicleId)
-        .eq("status", ENCOUNTER_STATUS.IN_GAME)
-        .neq("id", encounterId);
-
-      if (countError) {
-        return { data: null, error: countError };
-      }
-      if ((count || 0) > 0) {
-        return {
-          data: null,
-          error: new Error(
-            "Ya hay un encuentro en juego en esta crónica. Sácalo de juego antes de activar otro."
-          ),
-        };
-      }
-    }
-
-    const { data, error } = await global.supabase
-      .from("encounters")
-      .update({ status: nextStatus })
-      .eq("id", encounterId)
-      .eq("chronicle_id", chronicleId)
-      .select("id, chronicle_id, name, status, created_at")
-      .maybeSingle();
-
-    return {
-      data: data || null,
-      error: error || null,
-    };
+    const api = global.ABNShared.mapEncounters;
+    const { error } = await api.setStatus(encounterId, nextStatus);
+    return { error: error ? new Error(api.statusError(error)) : null };
   }
 
   function subscribeSessionEncounters({ chronicleId, onChange }) {

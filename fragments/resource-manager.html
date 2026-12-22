@@ -1,62 +1,47 @@
-<div class="main-container games">
-    <link rel="stylesheet" href="features/resource-manager/resource-manager.css">
+<link rel="stylesheet" href="features/resource-manager/resource-manager.css">
 
-    <div class="chronicles-header">
-        <div class="chronicles-title-wrap">
-            <h1>Gestión de Recursos</h1>
-            <p class="chronicles-subtitle">Gestiona plantillas de PNJs y decorados para encuentros.</p>
-        </div>
-    </div>
-
-    <!-- Tabs -->
-    <div class="app-tabs ct-tabs">
-        <button class="app-tab active" data-tab="templates">Plantillas PNJ</button>
-        <button class="app-tab" data-tab="decor">Decorados</button>
-    </div>
-
-    <!-- VIEW 1: TEMPLATES -->
-    <div id="view-templates" class="app-tab-panel active">
-        <div class="ct-view-header ct-view-header--templates">
-            <p class="ct-view-subtitle">Define tipos de enemigos reutilizables. Tus plantillas se guardan en la base de datos.</p>
-            <div class="ct-templates-toolbar">
-                <input class="app-input ct-search ct-search--templates" type="text" id="search-templates" placeholder="Buscar por nombre o tag...">
-                <div class="ct-template-filters" role="group" aria-label="Filtrar plantillas">
-                    <button type="button" class="ct-filter-btn ct-filter-btn--system" id="filter-templates-system" data-filter="system" aria-pressed="false">Sistema</button>
-                    <button type="button" class="ct-filter-btn" id="filter-templates-user" data-filter="user" aria-pressed="false">Usuario</button>
-                </div>
-                <button class="btn btn--primary" id="btn-create-template">+ Nueva Plantilla</button>
+<!-- VIEW 1: TEMPLATES -->
+<div id="view-templates" class="app-tab-panel active">
+    <div class="ct-view-header ct-view-header--templates">
+        <p class="ct-view-subtitle">Al colocar un arquetipo en un encuentro se copian sus estadísticas.</p>
+        <div class="ct-templates-toolbar">
+            <input class="app-input ct-search ct-search--templates" type="text" id="search-templates" placeholder="Buscar por nombre o tag...">
+            <div class="ct-template-filters" role="group" aria-label="Filtrar arquetipos">
+                <button type="button" class="ct-filter-btn ct-filter-btn--system" id="filter-templates-system" data-filter="system" aria-pressed="false">Sistema</button>
+                <button type="button" class="ct-filter-btn" id="filter-templates-user" data-filter="user" aria-pressed="false">Usuario</button>
             </div>
-        </div>
-        <div id="template-tags-filters" class="ct-tag-filter-row hidden" aria-label="Filtrar por tags"></div>
-        <div id="templates-list" class="ct-grid">
-            <p>Cargando plantillas...</p>
+            <button class="btn btn--primary" id="btn-create-template">+ Nuevo arquetipo</button>
         </div>
     </div>
+    <div id="template-tags-filters" class="ct-tag-filter-row hidden" aria-label="Filtrar por tags"></div>
+    <div id="templates-list" class="ct-grid">
+        <p>Cargando arquetipos...</p>
+    </div>
+</div>
 
-    <!-- VIEW 2: DECORADOS -->
-    <div id="view-decor" class="app-tab-panel">
-        <div class="ct-view-header">
-            <p class="ct-view-subtitle">Assets visuales reutilizables para decorar tus mapas de encuentro.</p>
-            <button class="btn btn--primary" id="btn-upload-decor">+ Subir Decorado</button>
-            <input type="file" id="decor-upload-input" accept="image/*" class="hidden">
-        </div>
-        <input class="app-input ct-search" type="text" id="search-decor" placeholder="Buscar por nombre o tag...">
-        <div id="decor-list" class="ct-grid ct-grid--decor">
-            <p>Cargando decorados...</p>
-        </div>
+<!-- VIEW 2: DECORADOS -->
+<div id="view-decor" class="app-tab-panel">
+    <div class="ct-view-header">
+        <p class="ct-view-subtitle">Prepará imágenes para colocar en el mapa. Podés recortar los márgenes transparentes.</p>
+        <button class="btn btn--primary" id="btn-upload-decor">+ Subir decorado</button>
+        <input type="file" id="decor-upload-input" accept="image/*" class="hidden">
+    </div>
+    <input class="app-input ct-search" type="text" id="search-decor" placeholder="Buscar por nombre o tag...">
+    <div id="decor-list" class="ct-grid ct-grid--decor">
+        <p>Cargando decorados...</p>
     </div>
 </div>
 
 <!-- MODAL: CREATE/EDIT TEMPLATE -->
 <div id="modal-template" class="ct-modal-overlay hidden">
     <div class="ct-modal">
-        <h3 id="modal-template-title">Nueva Plantilla</h3>
+        <h3 id="modal-template-title">Nuevo arquetipo</h3>
         <form id="form-template">
             <input type="hidden" id="tpl-id">
 
             <div class="ct-template-topline">
                 <label class="app-label ct-template-topline-label" for="tpl-name">Nombre:</label>
-                <input class="app-input" type="text" id="tpl-name" placeholder="Ingresa nombre de la plantilla...">
+                <input class="app-input" type="text" id="tpl-name" placeholder="Ingresa nombre de la arquetipo...">
                 <div id="tpl-type-container" class="ct-template-type-inline"></div>
             </div>
 
@@ -82,26 +67,47 @@
     </div>
 </div>
 
-<!-- MODAL: EDIT DECORADO -->
-<div id="modal-decor" class="ct-modal-overlay hidden">
-    <div class="ct-modal ct-modal--narrow">
-        <h3>Editar Decorado</h3>
-        <form id="form-decor">
-            <input type="hidden" id="decor-edit-id">
-            <div class="ct-form-group">
-                <label class="app-label">Nombre</label>
-                <input class="app-input" type="text" id="decor-edit-name" placeholder="Nombre del decorado">
+<dialog id="modal-decor" class="app-modal" aria-labelledby="decor-title">
+    <form id="form-decor">
+        <header class="app-modal-header">
+            <h2 class="app-modal-title" id="decor-title">Editar decorado</h2>
+            <button type="button" class="btn-modal-close" aria-label="Cerrar"><i data-lucide="x"></i></button>
+        </header>
+        <div class="ct-decor-fields">
+            <div>
+                <label class="app-label" for="decor-edit-name">Nombre</label>
+                <input class="app-input" type="text" id="decor-edit-name" required pattern=".*\S.*">
             </div>
-            <div class="ct-form-group">
-                <label class="app-label">Tags</label>
+            <div>
+                <span class="app-label">Tags</span>
                 <div id="decor-edit-tags-container" class="ct-tags-wrap"></div>
             </div>
-            <div class="ct-actions">
-                <button type="button" class="btn btn--ghost" id="btn-cancel-decor">Cancelar</button>
-                <button type="submit" class="btn btn--primary">Guardar</button>
+        </div>
+        <div class="ct-decor-scale">
+            <div>
+                <label class="app-label" for="decor-edit-length">Lado mayor (m)</label>
+                <input class="app-input" id="decor-edit-length" type="text" inputmode="decimal"
+                    maxlength="12" placeholder="Ej. 2,5" aria-describedby="decor-length-hint">
             </div>
-        </form>
-    </div>
-</div>
-
-<script src="features/resource-manager/resource-manager.js"></script>
+            <p class="ct-decor-measure" id="decor-length-hint">Se mide el lado más largo de la silueta. Si lo dejás vacío, la imagen ocupa una casilla de ancho.</p>
+        </div>
+        <div class="ct-crop-tools">
+            <button type="button" class="btn btn--secondary btn--sm" data-crop="trim" disabled>Quitar márgenes</button>
+            <button type="button" class="btn btn--ghost btn--sm" data-crop="reset" disabled>Restablecer</button>
+            <output class="ct-crop-size" aria-live="off"></output>
+        </div>
+        <div class="ct-crop-stage">
+            <div class="ct-crop-image" hidden>
+                <img alt="" draggable="false">
+                <div class="ct-crop-box"></div>
+            </div>
+        </div>
+        <p class="ct-crop-hint" role="status"></p>
+        <p class="ct-crop-note" hidden>El recorte se guardará como otro decorado. El original y los encuentros ya armados se conservan.</p>
+        <p class="ct-decor-error" role="alert"></p>
+        <div class="app-modal-actions">
+            <button type="button" class="btn btn--ghost" id="btn-cancel-decor">Cancelar</button>
+            <button type="submit" class="btn btn--primary">Guardar</button>
+        </div>
+    </form>
+</dialog>

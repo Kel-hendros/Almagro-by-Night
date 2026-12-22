@@ -1,0 +1,134 @@
+# Entradas de Atlas VTT que usa el motor de mapa (rutas relativas a src/app de Atlas).
+# lift_atlas.py copia cada una con todo lo que importa.
+grid/GridSystem.ts
+pixi/RenderScheduler.ts
+pixi/SmoothWheelZoom.ts
+pixi/SmoothDecelerate.ts
+pixi/fitMapRect.ts
+pixi/viewCamera.ts
+# Luces, sombras y visión
+pixi/lighting/engine/LightingEngine.ts
+lighting/sealWalls.ts
+lighting/lightingConstants.ts
+vision/sight.ts
+pixi/utils/animationFrames.ts
+pixi/utils/shownView.ts
+# Edición de paredes y puertas
+tools/WallTool.ts
+pixi/lighting/wallEdits.ts
+pixi/lighting/wallEnds.ts
+
+# Tokens: retrato en disco, vidrio y anillo
+pixi/token-renderer/SpriteFactory.ts
+
+# Alineación de la grilla sobre la imagen: marcas, búsqueda automática y su animación
+pixi/GridAlignmentController.ts
+pixi/gridAlignment/GridScanLayer.ts
+pixi/spectralEngine/SpectralEngineClient.ts
+pixi/spectralEngine/detectionWorker.ts
+pixi/spectralEngine/windowedDetection.ts
+gameSystems/lightPresets/generic.ts
+lighting/wallCarving.ts
+lighting/wallSpaces.ts
+lighting/rooms.ts
+lighting/roomDoor.ts
+lighting/brushOutline.ts
+pixi/areas/areaGeometry.ts
+pixi/utils/strokePreview.ts
+pixi/utils/fillWithHoles.ts
+pixi/fog/FogCursorPreview.ts
+stores/history.ts
+
+# Niebla manual: operaciones, cobertura y su dibujo en un canvas
+pixi/fog/FogCanvasCompositor.ts
+pixi/fog/fogBounds.ts
+pixi/utils/RectCanvasSource.ts
+pixi/fog/fogMarkLines.ts
+pixi/fog/fogOutlines.ts
+pixi/fog/FogRevealWash.ts
+fog/fogAreas.ts
+fog/fogToolChoices.ts
+fog/gmFogOpacity.ts
+fog/fogCells.ts
+fog/fogRooms.ts
+fog/fogRoomCover.ts
+fog/fogConstrain.ts
+
+# Zonas exploradas: la memoria de lo que vieron los tokens y su edición a mano
+pixi/lighting/ExploredMemory.ts
+pixi/lighting/ExploredOverlay.ts
+vision/lightReaches.ts
+vision/exploredShapes.ts
+
+# Regla y formas de medir: la entrada, la medición en curso y su dibujo
+pixi/measure/MeasureLayer.ts
+pixi/measure/LiveMeasuring.ts
+pixi/measure/MeasureInput.ts
+pixi/measure/MeasuredScene.ts
+pixi/measurePartsVisibility.ts
+pixi/measure/measurements.ts
+
+# Directores de Atlas traídos enteros (leen el estado por atlas-shims/storeFactory.ts)
+pixi/lighting/ExploredBrush.ts
+pixi/lighting/WallEditor.ts
+pixi/lighting/RoomEditor.ts
+pixi/lighting/LightInteraction.ts
+pixi/lighting/LightMarkers.ts
+pixi/lighting/LightRangeRings.ts
+pixi/lighting/DoorIcons.ts
+pixi/lighting/followLightingTool.ts
+lighting/lightPresetChoice.ts
+pixi/fog/FogOfWarRenderer.ts
+pixi/utils/clickRelease.ts
+pixi/lighting/lightingMenus.ts
+pixi/lighting/lightPopoverPlacement.ts
+lighting/lightPresetNames.ts
+
+# Los textos de Atlas en castellano (los avisos y menús de sus piezas)
+i18n/locales/es/index.ts
+
+# Clima de la escena: nieve, lluvia, brasas, arena, nubes, niebla
+pixi/weather/viewWeather.ts
+lighting/sceneWeather.ts
+
+# Selección de la herramienta Mover: recuadro, lazo, seleccionar más y todo
+pixi/SelectionManager.ts
+pixi/input/MouseDrag.ts
+pixi/lighting/LightZoneEditor.ts
+pixi/token-renderer/HiddenTokenIcon.ts
+pixi/token-renderer/tokenSizeOptions.ts
+pixi/token-renderer/nameplateStyle.ts
+
+# Tokens: copiar, pegar y duplicar (dónde caen las copias), el cartel de la altura y la marca de hacia dónde miran
+clipboard/mapClipboard.ts
+clipboard/mapObjectPlacement.ts
+pixi/token-renderer/HeightChip.ts
+pixi/tokenPlacement/facingMark.ts
+pixi/tokenPlacement/placementLayout.ts
+
+# Auras: el aviso de que la escena ya no guarda más mediciones
+pixi/measure/measureNotices.ts
+
+# Movimiento: la regla que mide el arrastre de un token y las velocidades entre las que elige
+pixi/token-renderer/DragRuler.ts
+pixi/token-renderer/DragRulerView.ts
+creatures/statblockSpeeds.ts
+
+# Lápiz: los dibujos y textos del mapa, la herramienta que los hace y la selección que los cambia
+pixi/annotations/AnnotationsRenderer.ts
+stores/annotationsSlice.ts
+
+# Puntero láser: el propio, el que cuenta a los demás lo que hace, y el de los demás
+pixi/LaserPointerRenderer.ts
+online/marks/PointerTap.ts
+online/marks/RemoteLasers.ts
+
+# La herramienta de medir entera: lo que se mide, lo que se conserva y sus manijas, la consulta de alcance y los anillos de Alcances
+pixi/measure/MeasureRenderer.ts
+
+# Chinchetas: su dibujo, su nombre, arrastrarlas y su menú
+pixi/PinRenderer.ts
+
+# Colisiones al arrastrar los PJ y ajustar su posición a la grilla
+online/movement/movementWalls.ts
+online/movement/wallCollision.ts

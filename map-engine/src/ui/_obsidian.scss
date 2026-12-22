@@ -1,0 +1,44 @@
+// Lo que las hojas de estilo de Atlas esperan de Obsidian: sus colores, sus tipografías y sus
+// medidas, con los nombres de Obsidian. Acá no hay Obsidian: se los da el tema de la aplicación
+// (`css/theme-tokens.css`), así las piezas de Atlas cambian con el tema como todo lo demás.
+@mixin obsidian-theme {
+  // Fondos
+  --background-primary: var(--theme-bg-surface);
+  --background-secondary: var(--theme-bg-elevated);
+  --background-secondary-alt: var(--theme-bg-primary);
+  --background-modifier-border: var(--theme-border-primary);
+  --background-modifier-border-hover: var(--theme-text-tertiary);
+  --background-modifier-border-focus: var(--theme-text-secondary);
+  --background-modifier-form-field: var(--theme-bg-primary);
+  --background-modifier-hover: color-mix(in oklch, var(--theme-text-primary) 8%, transparent);
+  --background-modifier-active-hover: color-mix(in oklch, var(--theme-text-primary) 14%, transparent);
+  --background-modifier-error: var(--theme-danger);
+  // El extremo del contraste: blanco en un tema oscuro, negro en uno claro.
+  --mono-100: var(--theme-text-primary);
+
+  // Textos
+  --text-normal: var(--theme-text-primary);
+  --text-muted: var(--theme-text-secondary);
+  --text-faint: var(--theme-text-tertiary);
+  --text-accent: var(--theme-accent);
+  --text-error: var(--theme-danger);
+  --text-on-accent: var(--theme-text-on-accent);
+  --interactive-accent: var(--theme-accent);
+
+  // Menús
+  --menu-background: var(--theme-bg-surface);
+  --menu-border-color: var(--theme-border-primary);
+  --menu-border-width: 1px;
+  --menu-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  --shadow-s: 0 1px 2px rgb(0 0 0 / 25%), 0 3px 8px rgb(0 0 0 / 20%);
+  --shadow-l: 0 2px 6px rgb(0 0 0 / 30%), 0 12px 32px rgb(0 0 0 / 35%);
+
+  // Tipografía y medidas: las de Obsidian.
+  // La de la interfaz de Obsidian es la del sistema: con ella están medidos los renglones de Atlas.
+  --font-interface: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-ui-small: 13px;
+  --font-ui-smaller: 12px;
+  --font-medium: 500;
+  --font-semibold: 600;
+  --input-height: 30px;
+}

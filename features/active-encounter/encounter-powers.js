@@ -4,6 +4,7 @@
     3: ["auspex"],
     5: ["celeridad", "celerity"],
     9: ["dominacion", "dominación", "dominate"],
+    10: ["extinción", "quietus"],
     11: ["fortaleza", "fortitude"],
     24: ["necromancia", "necromancy"],
     27: ["obtenebracion", "obtenebración", "obtenebration"],
@@ -54,7 +55,7 @@
         defaultCount: 2,
         minCount: 1,
         maxCount: 12,
-        imageUrl: "images/svgs/tentaculo.svg",
+        imageUrl: "images/map-powers/brazo-del-abismo.webp",
       },
     },
     {
@@ -185,15 +186,14 @@
     );
     if (!instance) return [];
 
+    const sheet = instance.isPC && instance.characterSheetId
+      ? (state.characterSheets || []).find((item) => item.id === instance.characterSheetId) : null;
+    return disciplinesOf(instance, sheet?.data);
+  }
+
+  function disciplinesOf(instance, characterData) {
     const collected = [];
-    if (instance.isPC && instance.characterSheetId) {
-      const sheet = (state.characterSheets || []).find(
-        (item) => item.id === instance.characterSheetId,
-      );
-      if (sheet?.data) {
-        collected.push(...collectDisciplinesFromCharacterSheet(sheet.data));
-      }
-    }
+    if (characterData) collected.push(...collectDisciplinesFromCharacterSheet(characterData));
     collected.push(...collectDisciplinesFromInstanceStats(instance));
 
     const byKey = new Map();
@@ -228,6 +228,10 @@
 
   function resolveAvailablePowers({ tokenId, state }) {
     const availableDisciplines = collectAvailableDisciplines({ tokenId, state });
+    return powersOf(availableDisciplines);
+  }
+
+  function powersOf(availableDisciplines) {
     if (!availableDisciplines.length) return [];
     return MAP_POWERS.filter((power) =>
       hasDisciplinePowerRequirement(power, availableDisciplines),
@@ -240,6 +244,8 @@
 
   global.AEEncounterPowers = {
     MAP_POWERS,
+    disciplinesOf,
+    powersOf,
     getPowerById,
     resolveAvailablePowers,
   };

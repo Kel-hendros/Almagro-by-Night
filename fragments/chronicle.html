@@ -41,7 +41,7 @@
             <button class="app-tab" data-tab="diario">Diario</button>
             <button class="app-tab hidden" data-tab="mundo" id="cd-tab-mundo">Mundo</button>
             <button class="app-tab" data-tab="territorio">Mapa</button>
-            <button class="app-tab" data-tab="mesa">Mesa Virtual</button>
+            <button class="app-tab hidden" data-tab="mesa">Encuentros</button>
         </div>
     </div>
 
@@ -281,6 +281,12 @@
             </div>
         </div>
         <div class="cd-tab-panel" data-panel="mesa">
+            <div id="cd-mesa-sections" class="app-tabs hidden" role="group" aria-label="Encuentros">
+                <button type="button" class="app-tab active" data-section="list" aria-pressed="true">Listado</button>
+                <button type="button" class="app-tab" data-section="templates" aria-pressed="false">Arquetipos</button>
+                <button type="button" class="app-tab" data-section="decor" aria-pressed="false">Decorados</button>
+            </div>
+            <div id="cd-mesa-resources" class="hidden"></div>
             <div class="cd-mesa-head">
                 <span class="cd-section-label">ENCUENTROS</span>
                 <div id="cd-mesa-filters" class="cd-mesa-filters hidden">
@@ -658,6 +664,8 @@
 <script src="features/chronicle-detail/summary.js"></script>
 <script src="features/chronicle-detail/recaps.js"></script>
 <script src="features/chronicle-detail/notes.js"></script>
+<script src="features/resource-manager/decor-crop.js"></script>
+<script src="features/resource-manager/resource-manager.js"></script>
 <script src="features/chronicle-detail/mesa.js"></script>
 <script src="features/chronicle-detail/territory.js"></script>
 <script src="features/chronicle-detail/controller.js?v=20261213t"></script>
