@@ -63,12 +63,15 @@
     }
   }
 
-  function showContextMenu(screenX, screenY, coords) {
-    const { contextMenuEl } = getEls();
+  // `poi`: la ficha sobre la que se hizo clic derecho, si el usuario puede mover su punto.
+  function showContextMenu(screenX, screenY, coords, poi) {
+    const { contextMenuEl, ctxMoveBtn } = getEls();
     const mapAreaEl = document.querySelector(".cd-territory-map-area");
     if (!contextMenuEl || !mapAreaEl) return;
 
     state.contextMenuCoords = coords;
+    state.contextMenuPoi = poi || null;
+    ctxMoveBtn?.classList.toggle("hidden", !poi);
     const areaRect = mapAreaEl.getBoundingClientRect();
 
     // Position relative to map area container
@@ -77,7 +80,7 @@
 
     // Ensure menu stays within bounds
     const menuWidth = 180;
-    const menuHeight = 40;
+    const menuHeight = poi ? 80 : 40;
     if (x + menuWidth > areaRect.width) x = areaRect.width - menuWidth - 8;
     if (y + menuHeight > areaRect.height) y = areaRect.height - menuHeight - 8;
 
@@ -91,6 +94,7 @@
     const { contextMenuEl } = getEls();
     if (contextMenuEl) contextMenuEl.classList.add("hidden");
     state.contextMenuCoords = null;
+    state.contextMenuPoi = null;
   }
 
 
@@ -853,7 +857,12 @@
     state.map.on("contextmenu", (event) => {
       event.preventDefault();
       const coords = { lat: event.lngLat.lat, lng: event.lngLat.lng };
-      showContextMenu(event.originalEvent.clientX, event.originalEvent.clientY, coords);
+      let poi = null;
+      if (state.world && !state.placingPoi && !state.drawingZone) {
+        const hit = state.map.queryRenderedFeatures(event.point, { layers: [POI_LAYER_IDS.points] })[0];
+        poi = state.pois.find((item) => item.id === hit?.properties?.id && item.can_place) || null;
+      }
+      showContextMenu(event.originalEvent.clientX, event.originalEvent.clientY, coords, poi);
     });
 
     // Drawing cursor when in drawing mode
@@ -1050,6 +1059,7 @@
       cancelEditBtn,
       contextMenuEl,
       ctxGmapsBtn,
+      ctxMoveBtn,
       configOverlay,
       configCloseBtn,
       configCancelBtn,
@@ -1080,6 +1090,16 @@
         searchInput?.focus?.();
       });
       searchClearBtn.dataset.bound = "1";
+    }
+
+    // Menú contextual: mover el punto de una ficha eligiendo otro lugar del mapa.
+    if (ctxMoveBtn && !ctxMoveBtn.dataset.bound) {
+      ctxMoveBtn.addEventListener("click", () => {
+        const poi = state.contextMenuPoi;
+        hideContextMenu();
+        if (poi) startPlacing({ id: poi.id, title: poi.title });
+      });
+      ctxMoveBtn.dataset.bound = "1";
     }
 
     // Context menu: open in Google Maps
