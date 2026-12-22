@@ -728,7 +728,14 @@
       }
       shared.worldOrganization.renderWhere(body, doc, navigate, {
         move,
-        load: () => (doc.is_archived ? Promise.resolve(null) : service.mapMark(id)),
+        // Un punto propio que todavía no tiene nombre de lugar (los marcados antes de que
+        // se guardara) lo consigue la primera vez que lo abre quien puede ubicarlo.
+        load: async () => {
+          if (doc.is_archived) return null;
+          const mark = await service.mapMark(id);
+          if (mark?.lat == null || mark.inside || mark.place || !mark.can_place) return mark;
+          return await service.namePlace(id, mark.lat, mark.lng) ? service.mapMark(id) : mark;
+        },
         clear: () => run(async () => {
           await service.setMapMark(id, null, null);
           await refresh({ draft: getDraft() });

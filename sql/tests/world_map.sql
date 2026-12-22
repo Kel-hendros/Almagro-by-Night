@@ -5,7 +5,7 @@ do $test$
 declare
   a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); x uuid:=gen_random_uuid();
   pa uuid:=gen_random_uuid(); pb uuid:=gen_random_uuid(); pc uuid:=gen_random_uuid(); px uuid:=gen_random_uuid();
-  cr uuid:=gen_random_uuid();
+  cr uuid:=gen_random_uuid(); zo uuid:=gen_random_uuid();
   house uuid; box uuid; coin uuid; stars uuid; memo uuid; hidden uuid; m jsonb;
 begin
   insert into auth.users(id) values(a),(b),(c),(x);
@@ -48,6 +48,30 @@ begin
   assert jsonb_array_length(public.world_map(cr))=2,'Un lugar movido a un texto siguió en el mapa';
   perform public.world_set_map_mark(house,-34.6,-58.4);
 
+  -- El nombre del lugar se guarda para las coordenadas con que se averiguó.
+  perform public.world_set_map_place(house,-34.6,-58.4,'{"parts":[{"type":"country","text":"Argentina"}]}');
+  assert public.world_map_mark(house)#>>'{place,parts,0,text}'='Argentina','No guardó el nombre del lugar';
+  assert public.world_map_mark(coin)#>>'{place,parts,0,text}'='Argentina','La moneda no leyó el lugar de su contenedor';
+  perform public.world_set_map_place(house,-34.7,-58.4,'{"parts":[]}');
+  assert public.world_map_mark(house)#>>'{place,parts,0,text}'='Argentina','Pisó el nombre con el de otras coordenadas';
+  begin perform public.world_set_map_place(house,-34.6,-58.4,'[]'); assert false,'Aceptó un lugar que no es un objeto';
+    exception when raise_exception then null; end;
+  perform public.world_set_map_mark(house,-34.6,-58.4);
+  assert public.world_map_mark(house)->'place' <> 'null'::jsonb,'Marcar en el mismo punto borró el nombre';
+  perform public.world_set_map_mark(house,-34.601,-58.4);
+  assert public.world_map_mark(house)->'place' = 'null'::jsonb,'Mover el punto conservó el nombre del lugar anterior';
+  perform public.world_set_map_mark(house,-34.6,-58.4);
+  -- La Zona que contiene el punto: la de adentro si hay dos, y solo las que quien mira puede ver.
+  assert public.world_map_mark(house)->>'zone' is null,'Encontró una zona donde no hay';
+  insert into public.chronicle_territory_zones(id,chronicle_id,created_by_player_id,nombre,visibility,polygon)
+    values(zo,cr,pa,'Almagro','public',
+      '[{"lat":-34.7,"lng":-58.5},{"lat":-34.7,"lng":-58.3},{"lat":-34.5,"lng":-58.3},{"lat":-34.5,"lng":-58.5}]');
+  assert public.world_map_mark(house)->>'zone'='Almagro','No encontró la zona del punto';
+  insert into public.chronicle_territory_zones(chronicle_id,created_by_player_id,parent_id,nombre,visibility,polygon)
+    values(cr,pa,zo,'Dominio secreto','private',
+      '[{"lat":-34.65,"lng":-58.45},{"lat":-34.65,"lng":-58.35},{"lat":-34.55,"lng":-58.35},{"lat":-34.58,"lng":-58.45}]');
+  assert public.world_map_mark(house)->>'zone'='Dominio secreto','No ganó la zona de adentro';
+
   -- Cada uno ve en el mapa solo lo que puede leer.
   perform public.world_set_participant(box,pb,'reader');
   perform public.world_set_participant(stars,pb,'editor');
@@ -63,6 +87,13 @@ begin
     exception when raise_exception then null; end;
   perform public.world_set_map_mark(stars,-34.55,-58.55);
   assert (select count(*) from public.world_map_marks)=1,'La tabla mostró puntos de fichas que no lee';
+  perform public.world_set_map_mark(stars,-34.6,-58.4);
+  assert public.world_map_mark(stars)->>'zone'='Almagro','Una jugadora leyó una zona privada, o no leyó la pública';
+  perform public.world_set_map_mark(stars,-34.4,-58.4);
+  assert public.world_map_mark(stars)->>'zone' is null,'Un punto fuera de toda zona quedó en una';
+  perform public.world_set_map_mark(stars,-34.55,-58.55);
+  begin perform public.world_set_map_place(box,-34.6,-58.4,'{}'); assert false,'Un lector nombró el lugar de una ficha';
+    exception when raise_exception then null; end;
   -- Una nota privada con coordenadas: solo la ve quien la escribió.
   memo:=public.world_create(cr,'note','Acá vi algo raro');
   perform public.world_set_map_mark(memo,-34.62,-58.42);

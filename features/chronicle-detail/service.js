@@ -245,6 +245,8 @@
     const { error } = await supabase.rpc("world_set_map_mark", {
       p_id: documentId, p_lat: lat ?? null, p_lng: lng ?? null,
     });
+    // El nombre del lugar se averigua aparte: el Mapa no lo espera para redibujar.
+    if (!error && lat != null && lng != null) void global.ABNShared?.worldService?.namePlace?.(documentId, lat, lng);
     return { error: error || null };
   }
 

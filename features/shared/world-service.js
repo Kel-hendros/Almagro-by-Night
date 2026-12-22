@@ -25,6 +25,20 @@
     return data;
   }
 
+  // Averigua cómo se llama el lugar de un punto recién marcado y lo guarda con él. Si el
+  // servicio de mapas no responde, el punto queda sin nombre y la ficha muestra coordenadas.
+  async function namePlace(id, lat, lng) {
+    try {
+      const place = await global.ABNSharedMap?.reversePlace?.(lat, lng);
+      if (!place) return false;
+      await rpc("world_set_map_place", { p_id: id, p_lat: lat, p_lng: lng, p_place: place });
+      return true;
+    } catch (error) {
+      console.warn("No se pudo guardar el nombre del lugar", error);
+      return false;
+    }
+  }
+
   async function list(chronicleId) {
     const { data, error } = await global.supabase.rpc("world_catalog", { p_chronicle_id: chronicleId });
     if (error) return { error, data: [] };
@@ -116,7 +130,11 @@
       p_id: id, p_sheet: sheet, p_category: category, p_add: add,
     }),
     mapMark: id => rpc("world_map_mark", { p_id: id }),
-    setMapMark: (id, lat, lng) => rpc("world_set_map_mark", { p_id: id, p_lat: lat, p_lng: lng }),
+    setMapMark: async (id, lat, lng) => {
+      await rpc("world_set_map_mark", { p_id: id, p_lat: lat, p_lng: lng });
+      if (lat != null && lng != null) await namePlace(id, lat, lng);
+    },
+    namePlace,
     move: (id, destination, shareWith = null) => rpc("world_move", {
       p_id: id, p_container: destination?.kind === "pc" ? null : destination?.id ?? null,
       p_sheet: destination?.kind === "pc" ? destination.id : null, p_share_with: shareWith,

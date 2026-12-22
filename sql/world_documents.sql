@@ -888,6 +888,9 @@ create table if not exists public.world_map_marks (
   updated_at timestamptz not null default now()
 );
 create index if not exists world_map_marks_chronicle on public.world_map_marks(chronicle_id);
+-- Nombre del lugar donde cae el punto (dirección, barrio, ciudad, país…), tal como lo
+-- devolvió el servicio de mapas al marcarlo. Se guarda de más; la ficha elige qué mostrar.
+alter table public.world_map_marks add column if not exists place jsonb;
 alter table public.world_map_marks enable row level security;
 drop policy if exists world_map_marks_read on public.world_map_marks;
 create policy world_map_marks_read on public.world_map_marks for select to authenticated
@@ -923,7 +926,60 @@ begin
   delete from public.world_locations where document_id = p_id;
   insert into public.world_map_marks(document_id, chronicle_id, lat, lng)
     values (p_id, d.chronicle_id, p_lat, p_lng)
-    on conflict (document_id) do update set lat = excluded.lat, lng = excluded.lng, updated_at = now();
+    on conflict (document_id) do update set lat = excluded.lat, lng = excluded.lng, updated_at = now(),
+      -- El nombre guardado era el del lugar anterior.
+      place = case when public.world_map_marks.lat = excluded.lat and public.world_map_marks.lng = excluded.lng
+        then public.world_map_marks.place end;
+end;
+$$;
+
+-- Guarda el nombre del lugar de un punto. Lleva las coordenadas para las que se averiguó:
+-- si el punto ya se movió, no pisa nada.
+create or replace function public.world_set_map_place(p_id uuid, p_lat double precision,
+  p_lng double precision, p_place jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if coalesce(public.world_access(p_id), '') not in ('author', 'editor') then
+    raise exception 'Documento no disponible';
+  end if;
+  if p_place is not null and (jsonb_typeof(p_place) <> 'object' or length(p_place::text) > 8000) then
+    raise exception 'Lugar no válido';
+  end if;
+  update public.world_map_marks set place = p_place
+    where document_id = p_id and lat = p_lat and lng = p_lng;
+end;
+$$;
+
+-- La Zona del Mapa de la crónica que contiene un punto, entre las que quien mira puede ver
+-- (las públicas, o todas si narra). Si hay una dentro de otra, gana la de adentro.
+create or replace function public.world_map_zone(p_chronicle_id uuid, p_lat double precision, p_lng double precision)
+returns text language plpgsql stable security definer set search_path = '' as $$
+declare
+  found text;
+begin
+  if p_lat is null or p_lng is null or to_regclass('public.chronicle_territory_zones') is null then
+    return null;
+  end if;
+  select z.nombre into found
+  from public.chronicle_territory_zones z
+  where z.chronicle_id = p_chronicle_id
+    and jsonb_typeof(z.polygon) = 'array' and jsonb_array_length(z.polygon) >= 3
+    and (z.visibility = 'public' or exists(
+      select 1 from public.chronicle_participants cp join public.players pl on pl.id = cp.player_id
+      where cp.chronicle_id = z.chronicle_id and cp.role = 'narrator' and pl.user_id = (select auth.uid())))
+    -- Un punto está adentro si una semirrecta desde él cruza el borde una cantidad impar de veces.
+    and (
+      select count(*) filter (where (a.lat > p_lat) <> (b.lat > p_lat)
+        and p_lng < (b.lng - a.lng) * (p_lat - a.lat) / (b.lat - a.lat) + a.lng) % 2 = 1
+      from (select (pt->>'lat')::double precision as lat, (pt->>'lng')::double precision as lng, i
+        from jsonb_array_elements(z.polygon) with ordinality as t(pt, i)) a
+      join (select (pt->>'lat')::double precision as lat, (pt->>'lng')::double precision as lng, i
+        from jsonb_array_elements(z.polygon) with ordinality as t(pt, i)) b
+        on b.i = a.i % jsonb_array_length(z.polygon) + 1
+    )
+  order by (z.parent_id is not null) desc, z.updated_at desc
+  limit 1;
+  return found;
 end;
 $$;
 
@@ -962,18 +1018,24 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   from public.world_map_rows(p_chronicle_id) r;
 $$;
 
--- El bloque «En el mapa» de una ficha. `inside_title` nombra el contenedor que presta el punto.
+-- El punto de una ficha para su bloque «Ubicación». `inside_title` nombra el contenedor que
+-- presta el punto; `place` es el nombre guardado de ese lugar y `zone`, la Zona donde cae.
 create or replace function public.world_map_mark(p_id uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
-  select to_jsonb(r) || jsonb_build_object('inside_title',
-    (select c.title from public.world_documents c where c.id = r.inside))
+  select to_jsonb(r) || jsonb_build_object(
+    'inside_title', (select c.title from public.world_documents c where c.id = r.inside),
+    'place', (select m.place from public.world_map_marks m where m.document_id = coalesce(r.inside, r.id)),
+    'zone', public.world_map_zone(d.chronicle_id, r.lat, r.lng))
   from public.world_documents d, public.world_map_rows(d.chronicle_id, d.id) r
   where d.id = p_id;
 $$;
 revoke all on function public.world_set_map_mark(uuid, double precision, double precision),
+  public.world_set_map_place(uuid, double precision, double precision, jsonb),
+  public.world_map_zone(uuid, double precision, double precision),
   public.world_map_rows(uuid, uuid), public.world_map(uuid), public.world_map_mark(uuid)
   from public, anon, authenticated;
 grant execute on function public.world_set_map_mark(uuid, double precision, double precision),
+  public.world_set_map_place(uuid, double precision, double precision, jsonb),
   public.world_map(uuid), public.world_map_mark(uuid) to authenticated;
 
 -- Los puntos que ya había en el Mapa (chronicle_territory_pois) pasan a ser Lugares con

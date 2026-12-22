@@ -262,15 +262,23 @@
         own && canPlace && { id: "clear", icon: "map-pin-off", label: "Quitar del mapa" },
       ].filter(Boolean);
       const rows = [];
+      // El lugar real («Almagro, Buenos Aires, Argentina») y la Zona de la crónica donde cae.
+      const named = placed ? global.ABNSharedMap?.placeLabel?.(mark.place) || "" : "";
+      const zone = placed && mark.zone ? `<p class="wd-where-note">Zona ${esc(mark.zone)}</p>` : "";
+      const coords = small => `<button type="button" class="wd-coords${small ? " wd-coords--small" : ""}" data-copy
+        title="Copiar coordenadas" aria-label="Copiar coordenadas ${showCoords(mark)}">
+        ${small ? "" : '<i data-lucide="map-pin"></i>'}<span>${showCoords(mark)}</span></button>`;
+      const inherits = organized && location && !own;
       if (organized && location) {
         rows.push(`<div class="wd-where-row">
           ${location.hidden ? '<span class="wd-muted">Ubicación desconocida</span>' : link(location)}
           ${placed && !own ? mapButton : ""}</div>`);
+        if (inherits && placed) rows.push(`${named ? `<p class="wd-where-note">${esc(named)}</p>` : ""}${zone}`);
       }
       if (own || (placed && !rows.length)) {
         rows.push(`<div class="wd-where-row">
-          <button type="button" class="wd-coords" data-copy title="Copiar coordenadas" aria-label="Copiar coordenadas ${showCoords(mark)}">
-            <i data-lucide="map-pin"></i><span>${showCoords(mark)}</span></button>${mapButton}</div>`);
+          ${named ? `<span><i data-lucide="map-pin"></i>${esc(named)}</span>` : coords(false)}${mapButton}</div>
+          ${zone}${named ? coords(true) : ""}`);
       }
       if (!rows.length) rows.push(`<span class="wd-muted">${organized ? "Sin ubicar" : "Sin marcar en el mapa"}</span>`);
       const where = organized || placed || canPlace;
