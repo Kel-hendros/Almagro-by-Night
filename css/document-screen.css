@@ -1310,6 +1310,7 @@ select.doc-form-input {
     padding: 11px 0;
     gap: 9px;
   }
+  .wd-map .wd-place-row > :not(.wd-label) { grid-column: 2; }
   .wd-label h3 { font-size: .75rem; }
   .wd-label button { position: absolute; right: -4px; width: 30px; justify-content: center; }
   .wd-label .btn span { display: none; }
