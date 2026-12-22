@@ -25,12 +25,40 @@
       return state.pois.find((poi) => poi.id === state.selectedPoiId) || null;
     }
 
+    // Con Mundo: etiqueta junto al punto elegido, con el nombre y el ícono que abre la ficha.
+    function syncWorldLabel(poi) {
+      state.worldLabel?.remove();
+      state.worldLabel = null;
+      const maplibre = globalRef.maplibregl;
+      if (!state.world || !poi || !maplibre?.Popup) return;
+      const node = document.createElement("div");
+      node.className = "cd-territory-doc-label";
+      node.innerHTML = `
+        <span class="cd-territory-list-item-dot" data-kind="${poi.kind}"></span>
+        <span class="cd-territory-doc-label-name"></span>
+        <button type="button" class="btn-icon cd-territory-doc-label-btn" data-open title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></button>
+        <button type="button" class="btn-icon cd-territory-doc-label-btn" data-dismiss title="Quitar selección" aria-label="Quitar selección"><i data-lucide="x"></i></button>`;
+      node.querySelector(".cd-territory-doc-label-name").textContent = poi.title || "";
+      node.querySelector("[data-open]").addEventListener("click", () => selectPoiForEditing(poi.id, { open: true }));
+      node.querySelector("[data-dismiss]").addEventListener("click", () => {
+        state.selectedPoiId = null;
+        syncSelectedPoiHighlight();
+        updatePoiListSelection();
+      });
+      state.worldLabel = new maplibre.Popup({
+        closeButton: false, closeOnClick: false, anchor: "bottom", offset: 20,
+        className: "cd-territory-doc-popup", maxWidth: "280px",
+      }).setLngLat([Number(poi.lng), Number(poi.lat)]).setDOMContent(node).addTo(state.map);
+      refreshLucideIcons();
+    }
+
     function syncSelectedPoiHighlight() {
       if (!state.map || !state.mapLoaded) return;
       const source = state.map.getSource(POI_SELECTED_SOURCE_ID);
       if (!source) return;
       const poi = selectedPoi();
       const hasCoords = Number.isFinite(poi?.lat) && Number.isFinite(poi?.lng);
+      syncWorldLabel(hasCoords ? poi : null);
       source.setData({
         type: "FeatureCollection",
         features: hasCoords
@@ -528,6 +556,8 @@
     }
 
     function clearPoiLayers() {
+      state.worldLabel?.remove();
+      state.worldLabel = null;
       if (!state.map) return;
       Object.values(POI_LAYER_IDS).forEach((layerId) => {
         if (state.map.getLayer(layerId)) {
