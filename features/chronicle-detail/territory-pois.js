@@ -131,7 +131,7 @@
       }
     }
 
-    function selectPoiForEditing(poiId) {
+    function selectPoiForEditing(poiId, options = {}) {
       const poi = state.pois.find((item) => item.id === poiId);
       const {
         poiTitleInput,
@@ -143,6 +143,26 @@
 
       if (!poi) {
         resetPoiEditor();
+        return;
+      }
+
+      // Con Mundo el punto es una ficha: se resalta y se abre la ficha, sin tarjeta propia.
+      if (state.world) {
+        host.hideZoneCard?.();
+        state.selectedZoneId = null;
+        host.syncSelectedZoneHighlight?.();
+        host.updateZoneListSelection?.();
+        state.selectedPoiId = poi.id;
+        hidePoiCard();
+        syncSelectedPoiHighlight();
+        updatePoiListSelection();
+        if (options.open !== false) {
+          globalRef.ABNShared?.worldScreen?.open?.({
+            id: poi.id,
+            chronicleId: state.chronicleId,
+            onClosed: () => { void host.reload?.(); },
+          });
+        }
         return;
       }
 
@@ -251,7 +271,8 @@
           if (listGroupedEl) {
             listGroupedEl.classList.remove("hidden");
             const groups = {};
-            host.POI_KIND_ORDER.forEach((kind) => {
+            const kindOrder = state.world ? host.WORLD_KIND_ORDER : host.POI_KIND_ORDER;
+            kindOrder.forEach((kind) => {
               groups[kind] = [];
             });
             pois.forEach((poi) => {
@@ -263,7 +284,7 @@
             Object.values(groups).forEach((list) => {
               list.sort((a, b) => collator.compare(a.title || "", b.title || ""));
             });
-            listGroupedEl.innerHTML = host.POI_KIND_ORDER
+            listGroupedEl.innerHTML = kindOrder
               .filter((kind) => groups[kind].length > 0)
               .map((kind) => renderPoiListSection(kind, groups[kind]))
               .join("");
@@ -424,6 +445,12 @@
             "threat", cssVar("--color-danger", "#c41e3a"),
             "ally", cssVar("--color-accent", "#c41e3a"),
             "hq", cssVar("--color-warning", "#d4a900"),
+            "place", cssVar("--color-success", "#2d8a4e"),
+            "npc", cssVar("--color-accent", "#c41e3a"),
+            "group", cssVar("--color-warning", "#d4a900"),
+            "object", cssVar("--color-info", "#4a90c4"),
+            "knowledge", cssVar("--color-danger", "#c41e3a"),
+            "note", cssVar("--color-text-secondary", "#9a9a9a"),
             cssVar("--color-info", "#4a90c4"),
           ],
           "circle-stroke-width": 2,

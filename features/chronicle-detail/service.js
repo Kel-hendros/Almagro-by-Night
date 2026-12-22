@@ -219,14 +219,43 @@
     );
   }
 
-  async function fetchChronicleTerritory(chronicleId) {
+  // Con Mundo, los puntos del Mapa son las fichas con coordenadas que quien mira puede
+  // leer (`world_map`). Se devuelven con la forma de los puntos anteriores.
+  async function fetchWorldMapPois(chronicleId) {
+    const { data, error } = await supabase.rpc("world_map", { p_chronicle_id: chronicleId });
+    return {
+      error,
+      data: (data || []).map((row) => ({
+        id: row.id,
+        chronicle_id: chronicleId,
+        title: row.title,
+        description: "",
+        kind: row.kind,
+        subtype_id: row.subtype_id,
+        lat: row.lat,
+        lng: row.lng,
+        inside: row.inside,
+        can_place: row.can_place,
+        world: true,
+      })),
+    };
+  }
+
+  async function setWorldMapMark({ documentId, lat, lng }) {
+    const { error } = await supabase.rpc("world_set_map_mark", {
+      p_id: documentId, p_lat: lat ?? null, p_lng: lng ?? null,
+    });
+    return { error: error || null };
+  }
+
+  async function fetchChronicleTerritory(chronicleId, { world = false } = {}) {
     const [configResult, poisResult, zonesResult] = await Promise.all([
       supabase
         .from("chronicle_territories")
         .select("chronicle_id, center_label, center_lat, center_lng, zoom, updated_at")
         .eq("chronicle_id", chronicleId)
         .maybeSingle(),
-      supabase
+      world ? fetchWorldMapPois(chronicleId) : supabase
         .from("chronicle_territory_pois")
         .select(
           "id, chronicle_id, created_by_player_id, title, description, kind, visibility, lat, lng, linked_document_type, linked_document_id, created_at, updated_at"
@@ -503,6 +532,18 @@
         {
           event: "*",
           schema: "public",
+          table: "world_map_marks",
+          filter: `chronicle_id=eq.${chronicleId}`,
+        },
+        () => {
+          if (typeof onChange === "function") onChange();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
           table: "chronicle_territory_zones",
           filter: `chronicle_id=eq.${chronicleId}`,
         },
@@ -679,6 +720,7 @@
     createChronicleTerritoryPoi,
     updateChronicleTerritoryPoi,
     deleteChronicleTerritoryPoi,
+    setWorldMapMark,
     createChronicleTerritoryZone,
     updateChronicleTerritoryZone,
     deleteChronicleTerritoryZone,

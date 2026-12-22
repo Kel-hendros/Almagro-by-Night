@@ -392,6 +392,10 @@ begin
     delete from public.world_locations where document_id=p_id;
     return;
   end if;
+  -- Una ficha tiene coordenadas propias o está en otro lado, no las dos cosas.
+  if to_regclass('public.world_map_marks') is not null then
+    delete from public.world_map_marks where document_id=p_id;
+  end if;
   insert into public.world_locations(document_id,chronicle_id,container_id,character_sheet_id,location_text)
     values(p_id,cr,p_container,p_sheet,label)
     on conflict (document_id) do update set container_id=excluded.container_id,
@@ -849,8 +853,10 @@ declare
   actor uuid := public.ent_my_player_id();
 begin
   select * into d from public.world_documents where id = new.document_id;
+  -- `world.silent` lo enciende el pase de los puntos del Mapa a fichas, más abajo.
   if d.id is null or d.revelation_id is not null or d.kind = 'note'
-    or new.player_id is not distinct from actor then
+    or new.player_id is not distinct from actor
+    or current_setting('world.silent', true) = 'on' then
     return null;
   end if;
   insert into public.chronicle_notifications(
@@ -870,6 +876,144 @@ $$;
 revoke all on function public.world_notify_shared() from public, anon, authenticated;
 create or replace trigger world_participant_notify after insert on public.world_participants
   for each row execute function public.world_notify_shared();
+
+-- Mapa de la crónica: cualquier ficha puede tener coordenadas, y el Mapa dibuja las que
+-- quien mira puede leer. Una ficha sin coordenadas que está dentro de otra aparece en el
+-- punto de su contenedor. Más adelante esta tabla puede sumar un área (un polígono).
+create table if not exists public.world_map_marks (
+  document_id uuid primary key references public.world_documents on delete cascade,
+  chronicle_id uuid not null references public.chronicles on delete cascade,
+  lat double precision not null check (lat between -90 and 90),
+  lng double precision not null check (lng between -180 and 180),
+  updated_at timestamptz not null default now()
+);
+create index if not exists world_map_marks_chronicle on public.world_map_marks(chronicle_id);
+alter table public.world_map_marks enable row level security;
+drop policy if exists world_map_marks_read on public.world_map_marks;
+create policy world_map_marks_read on public.world_map_marks for select to authenticated
+  using (public.world_access(document_id) is not null);
+revoke all on public.world_map_marks from public, anon, authenticated;
+grant select on public.world_map_marks to authenticated;
+do $$ begin
+  if exists(select 1 from pg_publication where pubname = 'supabase_realtime') and not exists(
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'world_map_marks') then
+    alter publication supabase_realtime add table public.world_map_marks;
+  end if;
+end $$;
+
+-- Pone, mueve o quita (lat y lng nulos) el punto de una ficha. Lo hace el autor o un
+-- editor. Poner coordenadas propias saca a la ficha de donde estuviera (world_locations).
+create or replace function public.world_set_map_mark(p_id uuid, p_lat double precision, p_lng double precision)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  d public.world_documents;
+begin
+  select * into d from public.world_documents where id = p_id for update;
+  if d.id is null or d.is_archived or coalesce(public.world_access(p_id), '') not in ('author', 'editor') then
+    raise exception 'Documento no disponible';
+  end if;
+  if p_lat is null and p_lng is null then
+    delete from public.world_map_marks where document_id = p_id;
+    return;
+  end if;
+  if p_lat is null or p_lng is null or p_lat not between -90 and 90 or p_lng not between -180 and 180 then
+    raise exception 'Coordenadas no válidas';
+  end if;
+  delete from public.world_locations where document_id = p_id;
+  insert into public.world_map_marks(document_id, chronicle_id, lat, lng)
+    values (p_id, d.chronicle_id, p_lat, p_lng)
+    on conflict (document_id) do update set lat = excluded.lat, lng = excluded.lng, updated_at = now();
+end;
+$$;
+
+-- Dónde está cada ficha visible: su punto propio o, subiendo por los contenedores que
+-- quien mira también puede leer, el del primero que tenga uno (`inside`).
+create or replace function public.world_map_rows(p_chronicle_id uuid, p_id uuid default null)
+returns table(id uuid, kind text, subtype_id text, title text, lat double precision,
+  lng double precision, inside uuid, can_place boolean)
+language sql stable security definer set search_path = '' as $$
+  with recursive visible as materialized (
+    select d.id, d.kind, d.subtype_id, d.title, public.world_access(d.id) as access
+    from public.world_documents d
+    where d.chronicle_id = p_chronicle_id and not d.is_archived and public.world_access(d.id) is not null
+  ), chain(id, at, depth) as (
+    select v.id, v.id, 0 from visible v where p_id is null or v.id = p_id
+    union all
+    select c.id, l.container_id, c.depth + 1
+    from chain c join public.world_locations l on l.document_id = c.at
+    join visible up on up.id = l.container_id
+    where c.depth < 20 and not exists(select 1 from public.world_map_marks m where m.document_id = c.at)
+  ), placed as (
+    select distinct on (c.id) c.id, c.at, c.depth, m.lat, m.lng
+    from chain c join public.world_map_marks m on m.document_id = c.at
+    order by c.id, c.depth
+  )
+  select v.id, v.kind, v.subtype_id, v.title, p.lat, p.lng,
+    case when p.depth > 0 then p.at end, v.access in ('author', 'editor')
+  from visible v left join placed p on p.id = v.id
+  where (p_id is null and p.id is not null) or v.id = p_id;
+$$;
+
+-- El Mapa de la crónica: todas las fichas visibles que tienen dónde dibujarse.
+create or replace function public.world_map(p_chronicle_id uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(to_jsonb(r) order by lower(r.title), r.id), '[]'::jsonb)
+  from public.world_map_rows(p_chronicle_id) r;
+$$;
+
+-- El bloque «En el mapa» de una ficha. `inside_title` nombra el contenedor que presta el punto.
+create or replace function public.world_map_mark(p_id uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select to_jsonb(r) || jsonb_build_object('inside_title',
+    (select c.title from public.world_documents c where c.id = r.inside))
+  from public.world_documents d, public.world_map_rows(d.chronicle_id, d.id) r
+  where d.id = p_id;
+$$;
+revoke all on function public.world_set_map_mark(uuid, double precision, double precision),
+  public.world_map_rows(uuid, uuid), public.world_map(uuid), public.world_map_mark(uuid)
+  from public, anon, authenticated;
+grant execute on function public.world_set_map_mark(uuid, double precision, double precision),
+  public.world_map(uuid), public.world_map_mark(uuid) to authenticated;
+
+-- Los puntos que ya había en el Mapa (chronicle_territory_pois) pasan a ser Lugares con
+-- sus coordenadas. No se borra nada: cada punto queda enlazado a su ficha por
+-- linked_document_id, y por eso esto corre una sola vez por punto.
+-- Refugio, Sede e Interés pasan como subtipo. Amenaza y Aliado quedan anotados al final
+-- del texto. Un punto público se comparte con quienes hoy están en la crónica; uno privado,
+-- con los narradores, que ya lo veían. El pase no manda avisos.
+do $$
+declare
+  p record;
+  doc uuid;
+begin
+  if to_regclass('public.chronicle_territory_pois') is null then return; end if;
+  perform set_config('world.silent', 'on', true);
+  for p in select * from public.chronicle_territory_pois where linked_document_id is null order by created_at loop
+    insert into public.world_documents(chronicle_id, author_id, kind, title, body_markdown, subtype_id, created_at, updated_at)
+    values (p.chronicle_id, p.created_by_player_id, 'place', left(btrim(p.title), 160),
+      btrim(p.description || case p.kind
+        when 'threat' then E'\n\n_Tipo anterior en el mapa: Amenaza._'
+        when 'ally' then E'\n\n_Tipo anterior en el mapa: Aliado._' else '' end),
+      case when p.kind in ('haven', 'hq', 'interest') then p.kind end, p.created_at, p.updated_at)
+    returning id into doc;
+    if p.lat is not null and p.lng is not null then
+      insert into public.world_map_marks(document_id, chronicle_id, lat, lng)
+        values (doc, p.chronicle_id, p.lat, p.lng);
+    end if;
+    insert into public.world_participants(document_id, player_id, permission)
+      select doc, m.player_id, 'reader' from (
+        select cp.player_id, cp.role from public.chronicle_participants cp where cp.chronicle_id = p.chronicle_id
+        union select c.creator_id, 'narrator' from public.chronicles c where c.id = p.chronicle_id
+      ) m
+      where m.player_id is distinct from p.created_by_player_id
+        and (p.visibility = 'public' or m.role = 'narrator')
+      on conflict do nothing;
+    update public.chronicle_territory_pois
+      set linked_document_type = 'world', linked_document_id = doc where id = p.id;
+  end loop;
+  perform set_config('world.silent', 'off', true);
+end $$;
 
 revoke all on function public.world_member(uuid,uuid), public.world_source_changed() from public,anon,authenticated;
 do $$

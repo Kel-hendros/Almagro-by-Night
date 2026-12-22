@@ -239,5 +239,29 @@
     const anchor = host.querySelector("[data-move]");
     anchor.onclick = () => chooseLocation(popup, anchor, doc, move);
   }
-  shared.worldOrganization = { render };
+  // «En el mapa»: el punto propio de la ficha, el que hereda de donde está, o el botón
+  // para ubicarla. El Mapa de la crónica es la otra forma de ver las fichas.
+  function renderMap(host, doc, { load, clear, goToMap }) {
+    if (!host || doc.is_archived) return;
+    load().then(mark => {
+      if (!host.isConnected || !mark || (mark.lat == null && !mark.can_place)) return;
+      const placed = mark.lat != null;
+      const own = placed && !mark.inside;
+      host.hidden = false;
+      host.innerHTML = `<div class="wd-place-row">
+        <div class="wd-label"><h3>En el mapa</h3>
+          ${mark.can_place ? `<button type="button" class="btn btn--ghost" data-map-place>
+            <i data-lucide="map-pin"></i><span>${own ? "Mover punto" : "Ubicar"}</span></button>` : ""}
+        </div>
+        ${placed ? `<a href="#chronicle?id=${esc(doc.chronicle_id)}" data-map-show><i data-lucide="map"></i>Ver en el mapa</a>` : '<span class="wd-muted">Sin ubicar</span>'}
+        ${mark.inside ? `<span class="wd-muted">Aparece donde está ${esc(mark.inside_title || "su ubicación")}.</span>` : ""}
+        ${own && mark.can_place ? '<button type="button" class="btn btn--ghost wd-map-clear" data-map-clear>Quitar del mapa</button>' : ""}
+      </div>`;
+      global.lucide?.createIcons({ nodes: [host] });
+      host.querySelector("[data-map-show]")?.addEventListener("click", event => { event.preventDefault(); goToMap("show"); });
+      host.querySelector("[data-map-place]")?.addEventListener("click", () => goToMap("place"));
+      host.querySelector("[data-map-clear]")?.addEventListener("click", clear);
+    }).catch(() => {});
+  }
+  shared.worldOrganization = { render, renderMap };
 })(window);

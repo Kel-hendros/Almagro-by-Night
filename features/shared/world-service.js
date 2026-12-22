@@ -115,6 +115,8 @@
     favorite: (id, sheet, category, add) => rpc("world_set_favorite", {
       p_id: id, p_sheet: sheet, p_category: category, p_add: add,
     }),
+    mapMark: id => rpc("world_map_mark", { p_id: id }),
+    setMapMark: (id, lat, lng) => rpc("world_set_map_mark", { p_id: id, p_lat: lat, p_lng: lng }),
     move: (id, destination, shareWith = null) => rpc("world_move", {
       p_id: id, p_container: destination?.kind === "pc" ? null : destination?.id ?? null,
       p_sheet: destination?.kind === "pc" ? destination.id : null, p_share_with: shareWith,

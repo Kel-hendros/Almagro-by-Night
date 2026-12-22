@@ -18,6 +18,17 @@
 
   const POI_KIND_ORDER = ["haven", "threat", "ally", "hq", "interest"];
 
+  // Con Mundo, el Mapa dibuja fichas: el tipo del punto es el tipo de la ficha.
+  const WORLD_KIND_META = {
+    place: { label: "Lugares", icon: "map-pin", colorVar: "--color-success" },
+    npc: { label: "PNJs", icon: "user", colorVar: "--color-accent" },
+    group: { label: "Grupos", icon: "users", colorVar: "--color-warning" },
+    object: { label: "Objetos", icon: "package", colorVar: "--color-info" },
+    knowledge: { label: "Conocimientos", icon: "scroll-text", colorVar: "--color-danger" },
+    note: { label: "Notas", icon: "file-text", colorVar: "--color-text-secondary" },
+  };
+  const WORLD_KIND_ORDER = ["place", "npc", "group", "object", "knowledge", "note"];
+
   const POI_SOURCE_ID = "cd-territory-pois";
   const POI_SELECTED_SOURCE_ID = "cd-territory-poi-selected";
   const POI_LAYER_IDS = {
@@ -72,6 +83,9 @@
       selectedPoiId: null,
       draftCoords: null,
       placingPoi: false,
+      // Con Mundo: los puntos son fichas. `pendingMark` es la ficha que espera un clic en el mapa.
+      world: false,
+      pendingMark: null,
       poiCardVisible: false,
       poiMode: "view",
       poiLayersReady: false,
@@ -186,7 +200,7 @@
   }
 
   function kindMeta(kind) {
-    return POI_KIND_META[kind] || POI_KIND_META.interest;
+    return POI_KIND_META[kind] || WORLD_KIND_META[kind] || POI_KIND_META.interest;
   }
 
   function zoneTipoMeta(tipo) {
@@ -272,6 +286,7 @@
     DEFAULT_VIEW,
     POI_KIND_META,
     POI_KIND_ORDER,
+    WORLD_KIND_ORDER,
     POI_SOURCE_ID,
     POI_SELECTED_SOURCE_ID,
     POI_LAYER_IDS,

@@ -199,6 +199,13 @@
 .cd-territory-list-section-dot[data-kind="threat"] { background: var(--color-danger); }
 .cd-territory-list-section-dot[data-kind="ally"] { background: var(--color-accent); }
 .cd-territory-list-section-dot[data-kind="hq"] { background: var(--color-warning); }
+/* Con Mundo, los puntos son fichas: un color por tipo de ficha. */
+.cd-territory-list-section-dot[data-kind="place"] { background: var(--color-success); }
+.cd-territory-list-section-dot[data-kind="npc"] { background: var(--color-accent); }
+.cd-territory-list-section-dot[data-kind="group"] { background: var(--color-warning); }
+.cd-territory-list-section-dot[data-kind="object"] { background: var(--color-info); }
+.cd-territory-list-section-dot[data-kind="knowledge"] { background: var(--color-danger); }
+.cd-territory-list-section-dot[data-kind="note"] { background: var(--color-text-secondary); }
 
 .cd-territory-list-section-name {
     flex: 1;
@@ -273,6 +280,12 @@
 .cd-territory-list-item-dot[data-kind="threat"] { color: var(--color-danger); }
 .cd-territory-list-item-dot[data-kind="ally"] { color: var(--color-accent); }
 .cd-territory-list-item-dot[data-kind="hq"] { color: var(--color-warning); }
+.cd-territory-list-item-dot[data-kind="place"] { color: var(--color-success); }
+.cd-territory-list-item-dot[data-kind="npc"] { color: var(--color-accent); }
+.cd-territory-list-item-dot[data-kind="group"] { color: var(--color-warning); }
+.cd-territory-list-item-dot[data-kind="object"] { color: var(--color-info); }
+.cd-territory-list-item-dot[data-kind="knowledge"] { color: var(--color-danger); }
+.cd-territory-list-item-dot[data-kind="note"] { color: var(--color-text-secondary); }
 
 .cd-territory-list-item-name {
     flex: 1;

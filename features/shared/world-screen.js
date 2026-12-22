@@ -531,6 +531,7 @@
         </div>
         <aside class="wd-details" aria-label="Detalles del documento">
           <section class="wd-location" aria-label="Ubicación" hidden></section>
+          <section class="wd-map" aria-label="En el mapa" hidden></section>
           <section class="wd-people" aria-label="Participantes"></section>
           ${doc.organization ? `<section class="wd-saved" aria-label="En mi hoja">
             <div class="wd-label"><h3>En mi hoja</h3></div>
@@ -557,6 +558,28 @@
         };
         shared.worldOrganization.render(body, doc, sheetId, navigate, move, changeFavorite);
       }
+      shared.worldOrganization.renderMap(body.querySelector(".wd-map"), doc, {
+        load: () => service.mapMark(id),
+        clear: () => run(async () => {
+          await service.setMapMark(id, null, null);
+          await refresh({ draft: getDraft() });
+        }),
+        // El Mapa vive en la crónica: la ficha se cierra y deja el pedido para esa pantalla.
+        goToMap: mode => {
+          sessionStorage.setItem("abn-world-map-intent", JSON.stringify({
+            chronicleId: doc.chronicle_id, id, title: doc.title, mode,
+          }));
+          api.close();
+          const tab = document.querySelector('#chronicle-tabs .app-tab[data-tab="territorio"]');
+          const here = new URLSearchParams(global.location.hash.split("?")[1] || "").get("id") === doc.chronicle_id;
+          if (tab && here && global.location.hash.startsWith("#chronicle?")) {
+            tab.click();
+            global.ABNChronicleDetail?.territory?.consumeMapIntent?.();
+          } else {
+            global.location.hash = "chronicle?id=" + encodeURIComponent(doc.chronicle_id);
+          }
+        },
+      });
       const mentioned = shared.worldLinks.renderText(article, doc.body_markdown, doc.link_options || [], navigate);
       const changeLink = (other, link) => run(async () => {
         await service.link(id, other, link);

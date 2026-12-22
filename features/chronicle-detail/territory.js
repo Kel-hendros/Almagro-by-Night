@@ -376,6 +376,7 @@
     POI_SELECTED_SOURCE_ID,
     POI_LAYER_IDS,
     POI_KIND_ORDER,
+    WORLD_KIND_ORDER: support.WORLD_KIND_ORDER,
     ZONE_SOURCE_ID,
     ZONE_LAYER_IDS,
     DRAFT_ZONE_SOURCE_ID,
@@ -465,8 +466,64 @@
     zonesApi.syncSelectedZoneHighlight?.();
   }
 
-  function selectPoiForEditing(poiId) {
-    poisApi.selectPoiForEditing?.(poiId);
+  function selectPoiForEditing(poiId, options) {
+    poisApi.selectPoiForEditing?.(poiId, options);
+  }
+
+  // ── Mundo: ubicar una ficha con un clic en el mapa ──
+  const MAP_INTENT_KEY = "abn-world-map-intent";
+
+  function startPlacing(pending) {
+    state.pendingMark = pending || null;
+    state.placingPoi = true;
+    setStatus(pending
+      ? `Hacé clic en el mapa para ubicar «${pending.title || "la ficha"}». Esc para cancelar.`
+      : "Hacé clic en el mapa para ubicar una ficha nueva. Esc para cancelar.");
+  }
+
+  function cancelPlacing() {
+    state.pendingMark = null;
+    state.placingPoi = false;
+    setStatus("");
+  }
+
+  async function placeWorldMark(coords) {
+    const pending = state.pendingMark;
+    cancelPlacing();
+    const save = async (documentId) => {
+      const { error } = await service()?.setWorldMapMark?.({ documentId, ...coords }) || {};
+      if (error) {
+        void global.ABNShared?.modal?.alert?.("No se pudo ubicar la ficha en el mapa.", { title: "Mapa" });
+        return;
+      }
+      state.selectedPoiId = documentId;
+      await reload();
+    };
+    if (pending) return save(pending.id);
+    global.ABNShared?.worldScreen?.open?.({
+      chronicleId: state.chronicleId,
+      initialKind: "place",
+      canCreateKnowledge: state.isNarrator,
+      onSaved: ({ id }) => { void save(id); },
+    });
+  }
+
+  // Lo que pidió una ficha antes de traer al usuario al Mapa: ver su punto o ubicarla.
+  function consumeMapIntent() {
+    if (!state.world || !state.mapLoaded) return;
+    let intent = null;
+    try { intent = JSON.parse(sessionStorage.getItem(MAP_INTENT_KEY) || "null"); } catch (_e) {}
+    if (!intent || intent.chronicleId !== state.chronicleId) return;
+    sessionStorage.removeItem(MAP_INTENT_KEY);
+    if (intent.mode === "place") {
+      startPlacing({ id: intent.id, title: intent.title });
+      return;
+    }
+    const poi = state.pois.find((item) => item.id === intent.id);
+    if (!poi) return;
+    setActiveAccordion("pois");
+    state.map.easeTo({ center: [poi.lng, poi.lat], zoom: Math.max(state.map.getZoom(), 14), duration: 500 });
+    selectPoiForEditing(poi.id, { open: false });
   }
 
   function renderHeader() {
@@ -555,7 +612,8 @@
       return;
     }
     if (state.selectedPoiId) {
-      selectPoiForEditing(state.selectedPoiId);
+      // Con Mundo, redibujar no vuelve a abrir la ficha.
+      selectPoiForEditing(state.selectedPoiId, { open: false });
       return;
     }
     if (state.poiCardVisible) {
@@ -754,6 +812,10 @@
       if (state.placingPoi) {
         const poiFeatures = state.map.queryRenderedFeatures(event.point, { layers: [POI_LAYER_IDS.points, POI_LAYER_IDS.clusters] });
         if (poiFeatures.length > 0) return;
+        if (state.world) {
+          void placeWorldMark({ lat: Number(event.lngLat.lat), lng: Number(event.lngLat.lng) });
+          return;
+        }
         applyDraftCoords({ lat: Number(event.lngLat.lat), lng: Number(event.lngLat.lng) });
         const { pickOnMapBtn } = getEls();
         if (pickOnMapBtn) {
@@ -818,6 +880,7 @@
       ensurePoiLayers();
       attachMapEvents();
       setStatus("");
+      consumeMapIntent();
       queueViewportLayoutSync();
       if (state.activeTab === "territorio") {
         setTimeout(() => {
@@ -838,7 +901,7 @@
   }
 
   async function reload() {
-    const result = await service()?.fetchChronicleTerritory?.(state.chronicleId);
+    const result = await service()?.fetchChronicleTerritory?.(state.chronicleId, { world: state.world });
     if (result?.error) {
       console.error("chronicle-detail.territory.reload:", result.error);
       setStatus("No se pudo cargar el territorio de la crónica.");
@@ -1247,6 +1310,7 @@
         if (e.key === "Escape" && (state.drawingZone || state.zoneCardVisible)) {
           cancelZoneDrawing();
         }
+        if (e.key === "Escape" && state.world && state.placingPoi) cancelPlacing();
       });
       state.zoneEscBound = true;
     }
@@ -1317,6 +1381,11 @@
       addPoiBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         setActiveAccordion("pois");
+        if (state.world) {
+          if (state.placingPoi) cancelPlacing();
+          else startPlacing(null);
+          return;
+        }
         state.draftCoords = state.map
           ? {
               lat: Number(state.map.getCenter().lat),
@@ -1353,9 +1422,20 @@
     state.currentPlayerId = config.currentPlayerId;
     state.currentPlayerName = String(config.currentPlayerName || "");
     state.isNarrator = Boolean(config.isNarrator);
+    state.world = Boolean(config.worldEnabled);
     state.activeTab = document.querySelector("#chronicle-tabs .app-tab.active")?.dataset.tab || null;
 
     bindUi();
+    if (state.world) {
+      // El acordeón deja de ser solo de lugares: lista cualquier ficha con coordenadas.
+      const poisTitle = document.querySelector("#cd-territory-pois-section .cd-territory-accordion-title");
+      if (poisTitle) poisTitle.textContent = "Fichas";
+      document.getElementById("cd-territory-add-poi")?.setAttribute("title", "Ubicar una ficha nueva");
+      document.getElementById("cd-territory-toggle-pois")?.setAttribute("title", "Mostrar/ocultar fichas");
+      document.getElementById("cd-territory-search")?.setAttribute("placeholder", "Buscar en el mapa…");
+      const empty = document.querySelector("#cd-territory-list-empty span");
+      if (empty) empty.textContent = "Todavía no hay fichas ubicadas en el mapa";
+    }
     bindRouteGuard();
     setBannerCollapsed(false);
     bindViewportSync();
@@ -1379,5 +1459,7 @@
     init,
     handleTabActivated,
     destroy,
+    consumeMapIntent,
+    MAP_INTENT_KEY,
   };
 })(window);

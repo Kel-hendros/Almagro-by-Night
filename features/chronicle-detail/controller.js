@@ -490,6 +490,7 @@
         currentPlayerId: currentPlayer.id,
         currentPlayerName: currentPlayer.name || "",
         isNarrator,
+        worldEnabled,
     };
     let territoryInitialized = false;
     async function ensureTerritoryLoaded() {
@@ -661,6 +662,13 @@
     if (activeTab === "territorio") {
         void ensureTerritoryLoaded();
     }
+    // Una ficha de Mundo pidió ver o ubicar su punto: se abre el Mapa, que atiende el pedido.
+    try {
+        const intent = JSON.parse(sessionStorage.getItem("abn-world-map-intent") || "null");
+        if (worldEnabled && intent?.chronicleId === chronicleId && activeTab !== "territorio") {
+            document.querySelector('#chronicle-tabs .app-tab[data-tab="territorio"]')?.click();
+        }
+    } catch (_e) {}
 
     // Refresh lucide icons
     if (window.lucide) lucide.createIcons();
