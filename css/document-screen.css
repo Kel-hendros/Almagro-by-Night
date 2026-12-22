@@ -1027,7 +1027,7 @@ select.doc-form-input {
     overflow-y: auto;
   }
 }
-.wd-location, .wd-map { display: contents; }
+.wd-location { display: contents; }
 .wd-place-row, .wd-people, .wd-saved {
   padding: 10px 0 12px;
   border-top: 1px solid var(--wd-line);
@@ -1036,19 +1036,13 @@ select.doc-form-input {
   grid-template-columns: minmax(0, 1fr);
 }
 .wd-details > :first-child:not([hidden]):not(.wd-location), .wd-details > .wd-location:first-child > .wd-place-row:first-child,
-.wd-details > .wd-location[hidden]:first-child + .wd-map > .wd-place-row,
-.wd-details > .wd-location[hidden]:first-child + .wd-map[hidden] + .wd-people { border-top: none; padding-top: 0; }
-.wd-place-row .wd-map-clear {
-  justify-self: start;
-  height: auto;
-  min-height: 28px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  color: var(--wd-muted);
-  font: 500 .82rem/1.3 var(--wd-ui);
-}
-.wd-place-row .wd-map-clear:hover { color: var(--wd-ink); text-decoration: underline; }
+.wd-details > .wd-location[hidden]:first-child + .wd-people { border-top: none; padding-top: 0; }
+.wd-where { display: grid; gap: 2px; min-width: 0; }
+.wd-where-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.wd-where-row > :first-child { min-width: 0; }
+.wd-menu { display: grid; gap: 2px; }
+.wd-menu .btn { justify-content: flex-start; gap: 10px; height: auto; min-height: 38px; text-align: left; font: 500 .88rem/1.3 var(--wd-ui); }
+.wd-menu .btn svg { width: 16px; height: 16px; flex: none; }
 .wd-label { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
 .wd-label h3, .wd-label .btn {
   color: var(--wd-muted);
@@ -1088,7 +1082,7 @@ button.wd-face { cursor: pointer; }
 .wd-face:focus-visible { outline: 2px solid var(--wd-accent); outline-offset: 2px; }
 .wd-faces-caption { margin: 4px 0 0; min-height: 1.3em; color: var(--wd-muted); font: 500 .76rem/1.3 var(--wd-ui); }
 .wd-faces-caption--named { color: var(--wd-ink); }
-.wd-place-row a, .wd-place-row > span, .wd-saved button {
+.wd-place-row a, .wd-place-row > span, .wd-where-row > span, .wd-saved button {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1103,7 +1097,7 @@ button.wd-face { cursor: pointer; }
 }
 .wd-saved button { padding: 0; border: 0; background: none; cursor: pointer; }
 .wd-inside { display: grid; gap: 2px; }
-.wd-place-row > .wd-muted { color: var(--wd-muted); font-weight: 400; font-size: .93rem; }
+.wd-place-row .wd-muted { color: var(--wd-muted); font-weight: 400; font-size: .93rem; }
 .wd-place-row a:hover, .wd-saved button:hover span { text-decoration: underline; }
 .wd-saved button svg:last-child { margin-left: auto; width: 15px; }
 .wd-saved button.wd-starred svg:first-child, .wd-categories .lucide-star { fill: currentColor; }
@@ -1328,11 +1322,10 @@ button.wd-face { cursor: pointer; }
     padding: 11px 0;
     gap: 9px;
   }
-  .wd-map .wd-place-row > :not(.wd-label) { grid-column: 2; }
   .wd-label h3 { font-size: .68rem; letter-spacing: .04em; }
   .wd-label button { position: absolute; right: -4px; width: 30px; justify-content: center; }
   .wd-label .btn span { display: none; }
-  .wd-place-row:has([data-move]), .wd-people:has([data-add]) { padding-right: 30px; }
+  .wd-place-row:has([data-change]), .wd-people:has([data-add]) { padding-right: 30px; }
   .wd-people > :not(.wd-label) { grid-column: 2; }
   .wd-cover { max-width: 220px; margin: 14px auto; }
   .wd-details svg { width: 16px; height: 16px; }

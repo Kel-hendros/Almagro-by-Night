@@ -700,7 +700,6 @@
         <aside class="wd-details" aria-label="Detalles del documento">
           ${doc.src ? `<img class="wd-cover" src="${esc(doc.src)}" alt="${esc(doc.title)}">` : ""}
           <section class="wd-location" aria-label="Ubicación" hidden></section>
-          <section class="wd-map" aria-label="En el mapa" hidden></section>
           <section class="wd-people" aria-label="Participantes"></section>
           ${doc.organization ? `<section class="wd-saved" aria-label="En mi hoja">
             <div class="wd-label"><h3>En mi hoja</h3></div>
@@ -715,20 +714,21 @@
       const discussion = body.querySelector(".wd-comments");
       const article = body.querySelector(".doc-markdown");
       const related = body.querySelector(".wd-related");
+      const move = (destination, shareWith) => run(async () => {
+        await service.move(id, destination, shareWith);
+        await refresh({ draft: getDraft() });
+      });
       if (doc.organization) {
-        const move = (destination, shareWith) => run(async () => {
-          await service.move(id, destination, shareWith);
-          await refresh({ draft: getDraft() });
-        });
         const changeFavorite = async (sheet, category, add) => {
           const target = id;
           await service.favorite(target, sheet, category, add);
           if (!closed && id === target) sheetId = sheet;
         };
-        shared.worldOrganization.render(body, doc, sheetId, navigate, move, changeFavorite);
+        shared.worldOrganization.render(body, doc, sheetId, changeFavorite);
       }
-      shared.worldOrganization.renderMap(body.querySelector(".wd-map"), doc, {
-        load: () => service.mapMark(id),
+      shared.worldOrganization.renderWhere(body, doc, navigate, {
+        move,
+        load: () => (doc.is_archived ? Promise.resolve(null) : service.mapMark(id)),
         clear: () => run(async () => {
           await service.setMapMark(id, null, null);
           await refresh({ draft: getDraft() });

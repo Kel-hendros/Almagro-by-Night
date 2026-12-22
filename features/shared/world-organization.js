@@ -208,60 +208,94 @@
     update();
   }
 
-  function render(body, doc, sheetId, navigate, move, changeFavorite) {
-    const { location, contents } = doc.organization;
-    const popup = document.createElement("dialog");
+  // Un mismo menú flotante sirve a «Guardar como» y a «Cambiar ubicación».
+  function picker(body) {
+    let popup = body.querySelector(".wd-organize-picker");
+    if (popup) return popup;
+    popup = document.createElement("dialog");
     popup.className = "app-popover wd-picker wd-link-picker wd-organize-picker";
     body.querySelector(".wd-content").append(popup);
+    return popup;
+  }
+
+  function render(body, doc, sheetId, changeFavorite) {
+    picker(body);
     bindFavorites(body, doc, sheetId, changeFavorite);
-    if (!physical(doc)) return;
+  }
+
+  // «Ubicación» responde dónde está la ficha: dentro de qué otra, y en qué punto del Mapa
+  // de la crónica (propio, o el de la ficha que la contiene). Un solo menú, «Cambiar»,
+  // reúne mover, marcar y quitar. «Aquí» lista aparte lo que la ficha tiene adentro.
+  function renderWhere(body, doc, navigate, { move, load, clear, goToMap }) {
     const host = body.querySelector(".wd-location");
+    const organized = Boolean(doc.organization) && physical(doc);
+    const { location, contents = [] } = doc.organization || {};
+    const popup = picker(body);
     const link = item => {
       if (item.kind === "text") return `<span>${esc(item.title)}</span>`;
       const label = `<i data-lucide="${type(item).icon}"></i>${esc(item.title)}`;
       return item.kind === "pc" ? `<span>${label}</span>` :
         `<a href="#entity?id=${item.id}" data-place="${item.id}">${label}</a>`;
     };
-    host.hidden = false;
-    host.innerHTML = `<div class="wd-place-row">
+    const mapButton = '<button type="button" class="btn-icon btn-icon--plain" data-map-show title="Ver en el mapa" aria-label="Ver en el mapa"><i data-lucide="map"></i></button>';
+
+    function draw(mark) {
+      if (!host.isConnected) return;
+      const placed = mark?.lat != null;
+      const own = placed && !mark.inside;
+      const canPlace = Boolean(mark?.can_place) && !doc.is_archived;
+      const options = [
+        organized && { id: "move", icon: "move-right", label: location ? "Mover a otra ficha" : "Poner dentro de otra ficha" },
+        canPlace && { id: "place", icon: "map-pin", label: own ? "Mover el punto del mapa" : "Marcar en el mapa" },
+        own && canPlace && { id: "clear", icon: "map-pin-off", label: "Quitar del mapa" },
+      ].filter(Boolean);
+      const rows = [];
+      if (organized && location) {
+        rows.push(`<div class="wd-where-row">
+          ${location.hidden ? '<span class="wd-muted">Ubicación desconocida</span>' : link(location)}
+          ${placed && !own ? mapButton : ""}</div>`);
+      }
+      if (own || (placed && !rows.length)) {
+        rows.push(`<div class="wd-where-row"><span><i data-lucide="map-pin"></i>Marcada en el mapa</span>${mapButton}</div>`);
+      }
+      if (!rows.length) rows.push(`<span class="wd-muted">${organized ? "Sin ubicar" : "Sin marcar en el mapa"}</span>`);
+      const where = organized || placed || canPlace;
+      host.hidden = !where && !contents.length;
+      host.innerHTML = `${where ? `<div class="wd-place-row">
         <div class="wd-label"><h3>Ubicación</h3>
-          <button type="button" class="btn btn--ghost" data-move aria-haspopup="dialog" aria-label="Mover" title="Mover">
-            <i data-lucide="move-right"></i><span>Mover</span>
-          </button>
+          ${options.length ? `<button type="button" class="btn btn--ghost" data-change aria-haspopup="dialog"
+            aria-label="Cambiar ubicación" title="Cambiar ubicación"><i data-lucide="pencil"></i><span>Cambiar</span></button>` : ""}
         </div>
-        ${!location || location.hidden ? `<span class="wd-muted">${location ? "Ubicación desconocida" : "Sin asignar"}</span>` : link(location)}
-      </div>
-      ${contents.length ? `<div class="wd-place-row">
+        <div class="wd-where">${rows.join("")}</div>
+      </div>` : ""}
+      ${organized && contents.length ? `<div class="wd-place-row">
         <div class="wd-label"><h3 title="Documentos cuya ubicación es este documento">Aquí</h3></div>
         <div class="wd-inside">${contents.map(link).join("")}</div>
       </div>` : ""}`;
-    host.querySelectorAll("[data-place]").forEach(a => { a.onclick = event => navigate(event, a.dataset.place); });
-    const anchor = host.querySelector("[data-move]");
-    anchor.onclick = () => chooseLocation(popup, anchor, doc, move);
+      icons(host);
+      host.querySelectorAll("[data-place]").forEach(a => { a.onclick = event => navigate(event, a.dataset.place); });
+      host.querySelectorAll("[data-map-show]").forEach(button => { button.onclick = () => goToMap("show"); });
+      const anchor = host.querySelector("[data-change]");
+      if (!anchor) return;
+      anchor.onclick = () => {
+        showPicker(popup, anchor, "Cambiar ubicación", `<div class="wd-menu">${options.map(option => `
+          <button type="button" class="btn btn--ghost" data-option="${option.id}">
+            <i data-lucide="${option.icon}"></i><span>${option.label}</span></button>`).join("")}</div>`);
+        popup.querySelectorAll("[data-option]").forEach(button => {
+          button.onclick = () => {
+            const chosen = button.dataset.option;
+            if (chosen === "move") return chooseLocation(popup, anchor, doc, move);
+            popup.close();
+            if (chosen === "place") goToMap("place");
+            else clear();
+          };
+        });
+      };
+    }
+
+    // Primero lo que ya se sabe; el punto del mapa llega aparte.
+    draw(null);
+    load().then(draw).catch(() => {});
   }
-  // «En el mapa»: el punto propio de la ficha, el que hereda de donde está, o el botón
-  // para ubicarla. El Mapa de la crónica es la otra forma de ver las fichas.
-  function renderMap(host, doc, { load, clear, goToMap }) {
-    if (!host || doc.is_archived) return;
-    load().then(mark => {
-      if (!host.isConnected || !mark || (mark.lat == null && !mark.can_place)) return;
-      const placed = mark.lat != null;
-      const own = placed && !mark.inside;
-      host.hidden = false;
-      host.innerHTML = `<div class="wd-place-row">
-        <div class="wd-label"><h3>En el mapa</h3>
-          ${mark.can_place ? `<button type="button" class="btn btn--ghost" data-map-place>
-            <i data-lucide="map-pin"></i><span>${own ? "Mover punto" : "Ubicar"}</span></button>` : ""}
-        </div>
-        ${placed ? `<a href="#chronicle?id=${esc(doc.chronicle_id)}" data-map-show><i data-lucide="map"></i>Ver en el mapa</a>` : '<span class="wd-muted">Sin ubicar</span>'}
-        ${mark.inside ? `<span class="wd-muted">Aparece donde está ${esc(mark.inside_title || "su ubicación")}.</span>` : ""}
-        ${own && mark.can_place ? '<button type="button" class="btn btn--ghost wd-map-clear" data-map-clear>Quitar del mapa</button>' : ""}
-      </div>`;
-      global.lucide?.createIcons({ nodes: [host] });
-      host.querySelector("[data-map-show]")?.addEventListener("click", event => { event.preventDefault(); goToMap("show"); });
-      host.querySelector("[data-map-place]")?.addEventListener("click", () => goToMap("place"));
-      host.querySelector("[data-map-clear]")?.addEventListener("click", clear);
-    }).catch(() => {});
-  }
-  shared.worldOrganization = { render, renderMap };
+  shared.worldOrganization = { render, renderWhere };
 })(window);
