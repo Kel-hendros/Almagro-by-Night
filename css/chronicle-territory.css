@@ -269,6 +269,19 @@
     .cd-territory-list-item-open { opacity: 1; }
 }
 
+/* Con Mundo: ícono del tipo de ficha, del color de su tipo. */
+.cd-territory-kind-icon {
+    flex-shrink: 0;
+    display: inline-flex;
+    color: var(--color-text-secondary);
+}
+.cd-territory-kind-icon svg { width: 15px; height: 15px; }
+.cd-territory-kind-icon[data-kind="place"] { color: var(--color-success); }
+.cd-territory-kind-icon[data-kind="npc"] { color: var(--color-accent); }
+.cd-territory-kind-icon[data-kind="group"] { color: var(--color-warning); }
+.cd-territory-kind-icon[data-kind="object"] { color: var(--color-info); }
+.cd-territory-kind-icon[data-kind="knowledge"] { color: var(--color-danger); }
+
 /* Etiqueta junto al punto elegido: nombre de la ficha e ícono para abrirla. */
 .cd-territory-doc-popup .maplibregl-popup-content {
     padding: 0;

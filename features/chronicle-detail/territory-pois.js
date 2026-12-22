@@ -28,6 +28,14 @@
     // Con Mundo: etiqueta junto al punto elegido, con el nombre y el ícono que abre la ficha.
     // Con Mundo: etiqueta junto al punto elegido. Un punto es de la ficha que tiene las
     // coordenadas; las que están dentro de ella no tienen punto propio y se listan acá.
+    // Con Mundo, la ficha se marca con el ícono de su subtipo (o el de su tipo si no tiene),
+    // del color de su tipo. Los encabezados de grupo llevan el ícono del tipo.
+    function kindMark(kind, dotClass, poi) {
+      if (!state.world) return `<span class="${dotClass}" data-kind="${kind}"></span>`;
+      const icon = (poi && globalRef.ABNShared?.worldScreen?.documentIcon?.(poi)) || kindMeta(kind).icon;
+      return `<span class="cd-territory-kind-icon" data-kind="${kind}"><i data-lucide="${icon}"></i></span>`;
+    }
+
     function syncWorldLabel(poi) {
       state.worldLabel?.remove();
       state.worldLabel = null;
@@ -42,7 +50,7 @@
       node.className = "cd-territory-doc-label";
       const row = (item, extra) => `
         <div class="cd-territory-doc-label-row${item.id === poi.id ? " selected" : ""}">
-          <span class="cd-territory-list-item-dot" data-kind="${item.kind}"></span>
+          ${kindMark(item.kind, "cd-territory-list-item-dot", item)}
           <span class="cd-territory-doc-label-name">${globalRef.escapeHtml?.(item.title || "") ?? ""}</span>
           <button type="button" class="btn-icon cd-territory-doc-label-btn" data-open="${item.id}" title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></button>
           ${extra || ""}
@@ -243,7 +251,7 @@
       const insideTitle = poi.inside ? state.pois.find((item) => item.id === poi.inside)?.title : "";
       return `
         <button class="cd-territory-list-item${isSelected ? " selected" : ""}" data-poi-id="${poi.id}">
-          <span class="cd-territory-list-item-dot${hasLocation ? "" : " no-location"}" data-kind="${poi.kind}"></span>
+          ${kindMark(poi.kind, `cd-territory-list-item-dot${hasLocation ? "" : " no-location"}`, poi)}
           <span class="cd-territory-list-item-name">${globalRef.escapeHtml?.(poi.title) || poi.title}</span>
           <span class="cd-territory-list-item-type">${insideTitle ? `en ${globalRef.escapeHtml?.(insideTitle) || insideTitle}` : meta.label}</span>
           ${poi.world ? `<span class="cd-territory-list-item-open" role="button" tabindex="0" data-open-doc title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></span>` : ""}
@@ -258,7 +266,7 @@
         <div class="cd-territory-list-section${isCollapsed ? " collapsed" : ""}" data-kind="${kind}">
           <div class="cd-territory-list-section-header">
             <span class="cd-territory-list-section-arrow"><i data-lucide="chevron-down"></i></span>
-            <span class="cd-territory-list-section-dot" data-kind="${kind}"></span>
+            ${kindMark(kind, "cd-territory-list-section-dot")}
             <span class="cd-territory-list-section-name">${meta.label}</span>
             <span class="cd-territory-list-section-count">${pois.length}</span>
           </div>
