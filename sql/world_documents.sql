@@ -785,6 +785,57 @@ $$;
 revoke all on function public.open_map_pin_link(uuid, text) from public, anon;
 grant execute on function public.open_map_pin_link(uuid, text) to authenticated;
 
+-- El enlace que se elige de la lista guarda el ID: `[[doc:UUID|Título]]`. Renombrar la
+-- ficha no lo rompe y dos fichas con el mismo título no se confunden.
+-- El narrador abre lo que ya puede leer. A un jugador, abrirla desde una chincheta
+-- revelada cuya nota nombra ese ID lo suma como lector. La ficha tiene que ser de la
+-- misma crónica, no ser una nota, y tener a un narrador o al creador de la crónica
+-- como autor o participante: es quien pudo elegirla al escribir la nota.
+create or replace function public.open_map_pin_doc(p_pin_id uuid, p_doc_id uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := public.ent_my_player_id();
+  v_scene uuid; v_chronicle uuid; v_shown boolean; v_body text; v_role text;
+  d public.world_documents;
+begin
+  if actor is null or p_doc_id is null then return null; end if;
+  select p.scene_id, p.shown_to_players, lower(p.body), s.chronicle_id
+    into v_scene, v_shown, v_body, v_chronicle
+    from public.map_pins p join public.map_scenes s on s.id = p.scene_id
+    where p.id = p_pin_id;
+  if v_scene is null then return null; end if;
+  v_role := public.map_scene_role(v_scene);
+  if v_role is null then return null; end if;
+
+  select w.* into d from public.world_documents w
+    where w.id = p_doc_id and w.chronicle_id = v_chronicle and w.kind <> 'note';
+  if d.id is null then return null; end if;
+  if public.world_access(d.id) is not null then return d.id; end if;
+  if v_role = 'narrator' or d.is_archived or not coalesce(v_shown, false)
+    or strpos(v_body, '[[doc:' || p_doc_id::text || '|') = 0 then
+    return null;
+  end if;
+  if not exists(
+    select 1 from (
+      select cp.player_id from public.chronicle_participants cp
+        where cp.chronicle_id = v_chronicle and cp.role = 'narrator'
+      union select c.creator_id from public.chronicles c where c.id = v_chronicle
+    ) n where n.player_id = d.author_id
+      or exists(select 1 from public.world_participants wp
+        where wp.document_id = d.id and wp.player_id = n.player_id)
+  ) then return null; end if;
+  if d.revelation_id is not null then
+    insert into public.revelation_players(revelation_id, player_id) values (d.id, actor)
+      on conflict do nothing;
+  end if;
+  insert into public.world_participants(document_id, player_id, permission)
+    values (d.id, actor, 'reader') on conflict (document_id, player_id) do nothing;
+  return d.id;
+end;
+$$;
+revoke all on function public.open_map_pin_doc(uuid, uuid) from public, anon;
+grant execute on function public.open_map_pin_doc(uuid, uuid) to authenticated;
+
 revoke all on function public.world_member(uuid,uuid), public.world_source_changed() from public,anon,authenticated;
 do $$
 declare f regprocedure;

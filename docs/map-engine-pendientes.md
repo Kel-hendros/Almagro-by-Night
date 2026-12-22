@@ -115,13 +115,19 @@ revelaciones anteriores son conocimientos y siguen abriendo. Las notas del Diari
 el enlace desde un POI revelado lo suma como lector, solo si la ficha es de un narrador o del creador de la crónica.
 Verificar con `sql/tests/map_pin_world_link.sql` en una base local.
 
+Con Mundo, al escribir `[[` en la nota se elige la ficha de una lista (el autocompletado de Mundo,
+`features/shared/world-mentions.js`) y se guarda su ID: `[[doc:UUID|Título]]`. Renombrar la ficha no rompe el enlace y dos
+fichas con el mismo título no se confunden. La lista ofrece las fichas que quien escribe puede leer, sin las notas del
+Diario. El enlace por ID lo abre `open_map_pin_doc`. Los enlaces escritos a mano siguen buscando por título.
+Al abrir una ficha la nota del POI se cierra, porque la ficha se dibuja en una capa por debajo.
+
 | Falta | Cómo quedó listo |
 |---|---|
 | **Sin probar: un enlace que sí encuentra su revelación.** La crónica de prueba no tiene revelaciones. | `openLink` en `pin-note.js` busca en `revelations` por título (sin distinguir mayúsculas) y abre con `ABNShared.revelationScreen.showForPlayer`. Probado solo el aviso de que no existe. |
 | **Sin probar: que abrir el enlace le entregue la revelación a un jugador de verdad.** Decisión de Gabriel (2026-12-08): abrir el enlace desde un POI revelado le entrega esa revelación al jugador. `sql/map_pins_open_link.sql` está aplicada (2026-12-08); solo se comprobó que responde sin error a un POI que no existe. | La función `open_map_pin_link` la entrega solo si el POI está revelado y su nota nombra ese título; `openLink` en `pin-note.js` ya la llama, y sin ella busca entre lo que quien mira ya puede ver. Entregarla dispara el aviso de siempre de "nueva revelación". |
 | **Enlazar recuentos, y los objetos y contactos anteriores de la hoja.** | Con Mundo el enlace ya abre cualquier ficha de Mundo (`open_map_pin_link` en `sql/world_documents.sql`, `openLink` en `pin-note.js`). Quedan fuera los recuentos y las tablas anteriores `character_objects` y `character_contacts`, que no son fichas de Mundo. |
-| **Sin probar en el mapa: hacer clic en el enlace de un POI como jugador con Mundo instalado.** | La función y sus permisos están probados en la base local con `sql/tests/map_pin_world_link.sql`. La ficha abre con `ABNShared.revelationScreen.showForPlayer`, que con Mundo deriva en `worldScreen.open`. |
-| **Enlazar con autocompletado, guardando el id y no el título** (pedido de Gabriel, 2026-12-08): al escribir `[[` se elige el documento de una lista, y por los cables viaja solo su id, para no enlazar por nombre algo no revelado. | Hoy el enlace es el título escrito a mano: `openLink` en `pin-note.js` y `open_map_pin_link` buscan por título, y la función comprueba que la nota lo nombre. Con ids, la nota guardaría algo como `[[rev:<id>|Carta de Zarlanga]]` y la función recibiría el id; un título repetido o cambiado dejaría de ser un problema. |
+| **Sin probar en el mapa: elegir una ficha de la lista y abrirla como jugador.** | Como narrador está probado en local: la lista, el guardado con ID, el título vigente después de renombrar y la apertura. Los permisos del jugador están probados en `sql/tests/map_pin_world_link.sql`. |
+| **Volver a la nota del POI al cerrar la ficha.** | Hoy la nota se cierra al abrir la ficha (`openLink` en `pin-note.js`). La capa de diálogos del mapa (`.map-scene__dialog-layer`, 2000) queda por encima de la ficha (`.ds-overlay`, 1100). |
 | **Compartir y retirar objetos de los POI** (decisión del 8 de diciembre de 2026, `decision-6`). | Pendiente elegir con qué otros PJ compartir una revelación y retirar objetos para que desaparezcan para los demás. También queda pendiente validar en la base el alcance al abrir enlaces. |
 | **Escaleras.** | Unen pisos, que el mapa nuevo no tiene: se sacaron del menú. |
 | **Mover un POI no se deshace.** | Los POI no están en el historial de la escena (`UNDO_DEPTHS`). En Atlas, sí. |

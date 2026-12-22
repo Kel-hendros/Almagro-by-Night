@@ -109,7 +109,8 @@
     return { start: match.index, end: input.selectionStart + (suffix?.[0].length || 0), text: match[1] };
   }
 
-  function attach(input, doc, chronicleId) {
+  // `load` reemplaza la lista de documentos que se ofrecen (por ejemplo, sin notas).
+  function attach(input, doc, chronicleId, load) {
     let options = doc?.link_options;
     const refs = bindings(input, options || []);
     const menu = document.createElement("div");
@@ -119,7 +120,7 @@
     menu.setAttribute("aria-label", "Mencionar documento");
     menu.id = "wd-mention-list-" + (++menuId);
     menu.hidden = true;
-    input.form.append(menu);
+    (input.form || input.parentNode).append(menu);
     input.setAttribute("aria-autocomplete", "list");
     input.setAttribute("aria-controls", menu.id);
     let matches = [], selected = 0, loading = false, tracking;
@@ -158,7 +159,7 @@
       if (!query || document.activeElement !== input || input.hidden || !input.isConnected) return close();
       if (!options && !loading && !failed) {
         loading = true;
-        shared.worldService.mentionOptions(chronicleId).then(rows => {
+        (load ? load() : shared.worldService.mentionOptions(chronicleId)).then(rows => {
           options = rows;
           loading = false;
           if (!menu.hidden) update();

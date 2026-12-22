@@ -2,8 +2,9 @@
 //
 // En Atlas la nota de un POI es un archivo de Obsidian. Acá la nota es del POI y del
 // encuentro: un texto, que puede nombrar documentos de la crónica entre corchetes dobles
-// (`[[Carta de Zarlanga]]`). Los enlaces buscan por título una ficha de Mundo (PNJ, lugar, objeto,
-// grupo o conocimiento) y la abren. Sin Mundo instalado, buscan una Revelación.
+// (`[[Carta de Zarlanga]]`). Con Mundo instalado, al escribir `[[` se elige una ficha (PNJ, lugar,
+// objeto, grupo o conocimiento) y el enlace guarda su ID: `[[doc:UUID|Título]]`. Los enlaces
+// escritos a mano buscan por título. Sin Mundo instalado, buscan una Revelación.
 //
 // Qué se muestra y qué se guarda lo dice el motor (`PinNote`); acá se dibuja como una ventana de Atlas.
 (function initMapScenePinNote(global) {
@@ -11,6 +12,10 @@
 
   const SVG = "http://www.w3.org/2000/svg";
   const WIKILINK = /\[\[([^|\]]+?)(?:\|([^\]]+?))?\]\]/g;
+  const DOC_LINK = /^doc:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i;
+
+  /** Si la crónica usa Mundo: se averigua al cargar la pantalla. */
+  let worldOn = false;
 
   /** La pantalla que se muestra: su nota, la crónica donde se buscan los enlaces y lo que se escribió. */
   let drawn = null;
@@ -100,28 +105,62 @@
     return { id: data?.[0]?.id ?? null, error };
   }
 
+  /** Las fichas de Mundo que se pueden enlazar desde un POI: las que quien escribe puede leer, sin las notas del Diario. */
+  async function linkOptions(chronicleId) {
+    const { data, error } = await global.supabase.from("world_documents").select("id,kind,title")
+      .eq("chronicle_id", chronicleId).neq("kind", "note").eq("is_archived", false).order("title").order("id");
+    if (error) throw error;
+    return data;
+  }
+
+  /** Pone en cada enlace por ID el título que la ficha tiene hoy, si quien mira ya la puede leer. */
+  async function refreshTitles(host) {
+    const links = [...host.querySelectorAll("[data-pin-link]")].filter((link) => DOC_LINK.test(link.dataset.pinLink));
+    if (!links.length || !global.supabase) return;
+    const ids = [...new Set(links.map((link) => DOC_LINK.exec(link.dataset.pinLink)[1].toLowerCase()))];
+    const { data } = await global.supabase.from("world_documents").select("id,title").in("id", ids);
+    const titles = new Map((data || []).map((row) => [row.id, row.title]));
+    for (const link of links) {
+      const title = titles.get(DOC_LINK.exec(link.dataset.pinLink)[1].toLowerCase());
+      if (title && host.isConnected) link.textContent = title;
+    }
+  }
+
   /**
-   * Abre la ficha de la crónica que nombra un enlace: la busca por título `open_map_pin_link`.
+   * Abre la ficha de la crónica que nombra un enlace: por su ID (`open_map_pin_doc`) si se eligió
+   * de la lista, o por título (`open_map_pin_link`) si se escribió a mano.
    * A un jugador, abrirla desde un POI revelado lo suma como lector.
    */
-  async function openLink(title) {
+  async function openLink(target) {
     const alert = (message) => global.ABNShared?.modal?.alert?.(message, { title: "Enlace" });
     const open = drawn;
-    if (!title || !open?.chronicleId || !global.supabase) return;
+    if (!target || !open?.chronicleId || !global.supabase) return;
+    const docId = DOC_LINK.exec(target)?.[1] ?? null;
     let found = null;
     let failed = null;
     if (open.note.id) {
-      const { data, error } = await global.supabase.rpc("open_map_pin_link", { p_pin_id: open.note.id, p_title: title });
+      const { data, error } = docId
+        ? await global.supabase.rpc("open_map_pin_doc", { p_pin_id: open.note.id, p_doc_id: docId })
+        : await global.supabase.rpc("open_map_pin_link", { p_pin_id: open.note.id, p_title: target });
       found = data ?? null;
       failed = error;
     }
     // Sin esa función (o si falló), se busca entre lo que quien mira ya puede ver.
-    if (!found && (failed || !open.note.id)) ({ id: found, error: failed } = await findVisible(title, open.chronicleId));
+    if (!found && (failed || !open.note.id)) {
+      if (docId) {
+        const { data, error } = await global.supabase.from("world_documents").select("id").eq("id", docId).neq("kind", "note").limit(1);
+        found = data?.[0]?.id ?? null;
+        failed = error;
+      } else ({ id: found, error: failed } = await findVisible(target, open.chronicleId));
+    }
     if (!found) {
       if (failed) void alert("No se pudo buscar ese documento.");
-      else void alert(open.note.canEdit ? `No encontré un documento llamado "${title}" que puedas abrir en esta crónica.` : "Todavía no tenés acceso a ese documento.");
+      else if (!open.note.canEdit) void alert("Todavía no tenés acceso a ese documento.");
+      else void alert(docId ? "Ese documento ya no existe o no lo podés abrir." : `No encontré un documento llamado "${target}" que puedas abrir en esta crónica.`);
       return;
     }
+    // La ficha abre en una capa por debajo de la nota del POI: la nota se cierra para dejarla ver.
+    if (drawn === open) open.note.close();
     global.ABNShared?.revelationScreen?.showForPlayer?.({ revelationId: found });
   }
 
@@ -137,6 +176,7 @@
         if (link) void openLink(link.dataset.pinLink);
       });
       body.append(text);
+      void refreshTitles(text);
     } else body.append(element("p", "map-scene__pin-empty", "Este POI no tiene nota."));
     modal.append(body);
     const footer = element("div", "atlas-modal-footer");
@@ -238,7 +278,8 @@
     if (!drawn || drawn.note.mode !== "edit") return;
     const distance = root().querySelector(".map-scene__pin-range input");
     if (drawn.values.shown && !distance.reportValidity()) return;
-    drawn.note.save({ ...drawn.values });
+    // El campo muestra [[Título]]; lo que se guarda lleva el ID de cada ficha elegida.
+    drawn.note.save({ ...drawn.values, body: drawn.mentions ? drawn.mentions.markdown() : drawn.values.body });
   }
 
   function buildEdit(note, values) {
@@ -261,8 +302,15 @@
     text.addEventListener("input", () => { values.body = text.value; });
     left.append(
       field("Nombre", name),
-      field("Nota", text, "Para enlazar un documento de Mundo, escribí su título entre corchetes dobles: [[Carta de Zarlanga]]."),
+      field("Nota", text, worldOn
+        ? "Para enlazar una ficha de Mundo, escribí [[ y elegila de la lista."
+        : "Para enlazar una revelación, escribí su título entre corchetes dobles: [[Carta de Zarlanga]]."),
     );
+    // El mismo autocompletado de Mundo. Se engancha con el campo ya dentro de su fila.
+    const chronicleId = drawn?.chronicleId;
+    if (worldOn && chronicleId && global.ABNShared?.worldMentions) {
+      drawn.mentions = global.ABNShared.worldMentions.attach(text, null, chronicleId, () => linkOptions(chronicleId));
+    }
 
     const right = element("div", "atlas-edit-token__column map-scene__settings-column");
     const icons = element("div", "atlas-edit-token__field");
@@ -329,6 +377,7 @@
   /** Engancha la pantalla que se acaba de cargar. */
   function init() {
     drawn = null;
+    global.ABNShared?.worldService?.available?.().then((on) => { worldOn = !!on; }).catch(() => {});
     const host = root();
     if (!host) return;
     host.addEventListener("keydown", onKeyDown);
