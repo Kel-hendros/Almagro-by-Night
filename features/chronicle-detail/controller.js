@@ -436,10 +436,11 @@
     // for one before firing the next. fetchDashboardData already returns every
     // participant with their role, so we derive isNarrator from it instead of
     // making a separate getParticipation round-trip.
-    const [currentPlayer, chronicleResult, dashboardData] = await Promise.all([
+    const [currentPlayer, chronicleResult, dashboardData, worldEnabled] = await Promise.all([
         service().getCurrentPlayerByUserId(session.user.id),
         service().getChronicleById(chronicleId),
         service().fetchDashboardData(chronicleId),
+        global.ABNShared.worldService.available(),
     ]);
     const { data: chronicle, error: cErr } = chronicleResult || {};
 
@@ -498,11 +499,24 @@
         ns.territory?.handleTabActivated?.("territorio");
     }
 
-    // ── Mundo (entidades de la crónica). Entrega 1: solo el narrador lo ve.
+    // Antes de instalar la migración se conserva el catálogo anterior del narrador.
     const mundoTab = document.getElementById("cd-tab-mundo");
     if (mundoTab) {
-        if (isNarrator && window.ABNEntities?.catalog) mundoTab.classList.remove("hidden");
+        if ((isNarrator || worldEnabled) && window.ABNEntities?.catalog) mundoTab.classList.remove("hidden");
         else mundoTab.remove();
+    }
+    if (worldEnabled) {
+      document.querySelector('[data-dtab="revelaciones"]')?.remove();
+      document.querySelector('[data-dcol="revelaciones"]')?.remove();
+      const create = document.getElementById("ent-new");
+      if (create) {
+        create.classList.toggle("hidden", !isNarrator && !myParticipation);
+        create.textContent = "+ Nuevo documento";
+      }
+      const label = document.querySelector(".cd-diario-label--notas");
+      if (label) label.textContent = "NOTAS";
+      const tab = document.querySelector('[data-dtab="notas"]');
+      if (tab) tab.textContent = "Notas";
     }
 
     // ── Tab switching ──
@@ -515,7 +529,7 @@
         applyChronicleTab(target, { persist: true });
         if (scrollContainer) scrollContainer.scrollTop = scrollPos;
         if (target === "mundo") {
-            void window.ABNEntities?.catalog?.activate({ chronicleId });
+            void window.ABNEntities?.catalog?.activate({ chronicleId, worldEnabled, isNarrator });
         }
         if (target === "territorio") {
             void ensureTerritoryLoaded();
@@ -637,7 +651,7 @@
     ]);
 
     // ── Revelaciones tab (kicks off its own background fetch) ──
-    initRevelaciones(chronicleId, currentPlayer.id, isNarrator);
+    if (!worldEnabled) initRevelaciones(chronicleId, currentPlayer.id, isNarrator);
 
     // If the chronicle opened straight onto the territory tab, load it now.
     const activeTab = document.querySelector("#chronicle-tabs .app-tab.active")?.dataset.tab;

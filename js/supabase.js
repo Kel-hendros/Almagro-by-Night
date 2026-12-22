@@ -21,6 +21,16 @@ if (ABN_LOCAL_SUPABASE) console.warn("[ABN] Usando la base local:", SUPABASE_URL
 window.ABN_SUPABASE_URL = SUPABASE_URL;
 window.supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// Las pestañas de prueba siguen a la cuenta activa, incluso al cambiar de sesión.
+if (ABN_LOCAL_SUPABASE && document.title.startsWith("[Local] ")) {
+  const appTitle = document.title.slice("[Local] ".length);
+  window.supabase.auth.onAuthStateChange((_event, session) => {
+    const name = String(session?.user?.user_metadata?.full_name || "").trim();
+    const label = name === "Narrador Mundo" ? "Narrador" : name;
+    document.title = `[${label && !label.includes("@") ? label : "Local"}] ${appTitle}`;
+  });
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -168,12 +178,13 @@ function renderSizedMarkdownImages(rawText) {
     );
 }
 
-function applyInlineImageWidths(html) {
+function formatMarkdownHtml(html) {
   const source = String(html || "");
   if (!source || typeof document === "undefined") return source;
 
   const template = document.createElement("template");
   template.innerHTML = source;
+  window.ABNShared?.formatMarkdownBlocks?.(template.content);
   template.content.querySelectorAll("img.doc-inline-image[width]").forEach((image) => {
     const normalizedWidth = normalizeMarkdownImageWidth(image.getAttribute("width"));
     if (!normalizedWidth) return;
@@ -213,11 +224,11 @@ window.renderMarkdown = function renderMarkdown(raw, opts) {
   const text = renderWikilinks(renderSizedMarkdownImages(renderBbCodeImages(raw || "")));
   if (typeof marked !== "undefined" && typeof DOMPurify !== "undefined") {
     const html = DOMPurify.sanitize(marked.parse(text, { breaks: true, ...opts }));
-    return applyInlineImageWidths(html);
+    return formatMarkdownHtml(html);
   }
   if (typeof marked !== "undefined") {
     // marked available but no DOMPurify — escape the result as fallback
-    return applyInlineImageWidths(escapeHtml(marked.parse(text, { breaks: true, ...opts })));
+    return escapeHtml(marked.parse(text, { breaks: true, ...opts }));
   }
   return escapeHtml(text).replace(/\n/g, "<br>");
 };

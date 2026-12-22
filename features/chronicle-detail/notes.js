@@ -25,6 +25,7 @@
 
   async function init(config) {
     const { chronicleId, currentPlayerId } = config;
+    const worldEnabled = await global.ABNShared.worldService.available();
 
     let allNotes = [];
     let filteredNotes = [];
@@ -37,9 +38,33 @@
     const openArchiveBtn = document.getElementById("cd-open-notes-archive");
 
     if (!notasList || !notasMoreBtn || !addNoteBtn) return;
+    let scope = "all";
+    if (worldEnabled) {
+      const filters = document.createElement("div");
+      filters.className = "ent-kind-filters";
+      filters.setAttribute("aria-label", "Filtrar notas");
+      for (const [key, label] of [["all", "Todas"], ["mine", "Mis notas"], ["others", "Compartidas conmigo"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ent-filter" + (scope === key ? " active" : "");
+        button.textContent = label;
+        button.setAttribute("aria-pressed", String(scope === key));
+        button.onclick = () => {
+          scope = key;
+          for (const item of filters.children) {
+            item.classList.toggle("active", item === button);
+            item.setAttribute("aria-pressed", String(item === button));
+          }
+          renderNotesList();
+        };
+        filters.append(button);
+      }
+      notasList.before(filters);
+    }
 
     function renderNotesList() {
-      filteredNotes = allNotes;
+      filteredNotes = allNotes.filter(note => scope === "all" ||
+        (scope === "mine") === (note.player_id === currentPlayerId));
       if (!filteredNotes.length) {
         notasList.innerHTML = '<span class="cd-card-muted">No hay notas todavía.</span>';
         notasMoreBtn.classList.add("hidden");
@@ -176,6 +201,10 @@
     });
 
     addNoteBtn.addEventListener("click", () => {
+      if (worldEnabled) {
+        global.ABNShared.worldScreen.open({ chronicleId, onSaved: refreshNotes });
+        return;
+      }
       openNoteForm(null);
     });
 

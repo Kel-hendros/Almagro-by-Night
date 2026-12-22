@@ -58,6 +58,9 @@
 
     const openArchiveBtn = document.getElementById("as-open-revelations");
     if (openArchiveBtn) {
+      global.ABNShared.worldService.available().then(enabled => {
+        if (enabled) openArchiveBtn.querySelector("span").textContent = "Conocimientos";
+      });
       state.openArchiveBtnHandler = () => {
         window.location.hash = `document-archive?id=${encodeURIComponent(state.chronicleId)}&type=revelation`;
       };

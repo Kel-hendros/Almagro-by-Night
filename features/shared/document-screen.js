@@ -99,9 +99,16 @@
     return Boolean(overlay?.classList.contains("active"));
   }
 
-  function setTitle(session, value) {
+  function setTitle(session, value, icon) {
     if (!session || !titleEl) return;
     titleEl.textContent = String(value || "").trim();
+    if (icon) {
+      const marker = document.createElement("i");
+      marker.dataset.lucide = icon;
+      marker.setAttribute("aria-hidden", "true");
+      titleEl.prepend(marker);
+      global.lucide?.createIcons({ nodes: [titleEl] });
+    }
   }
 
   function setSubtitle(session, value) {
@@ -329,7 +336,7 @@
 
     const api = {
       close: () => close("api"),
-      setTitle: (value) => setTitle(session, value),
+      setTitle: (value, icon) => setTitle(session, value, icon),
       setSubtitle: (value) => setSubtitle(session, value),
       setTags: (tags) => setTags(session, tags),
       setActions: (actions) => setActions(session, actions),

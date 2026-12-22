@@ -1,0 +1,804 @@
+// Ficha común para Mundo y notas. Una sesión por apertura del visor compartido.
+(function initWorldScreen(global) {
+  const shared = global.ABNShared;
+  const service = shared.worldService;
+  const esc = global.escapeHtml;
+  const labels = { reader: "Lector", editor: "Editor" };
+  const kinds = [
+    { key: "npc", label: "PNJ", plural: "PNJs", icon: "user" },
+    { key: "place", label: "Lugar", plural: "Lugares", icon: "map-pin" },
+    { key: "object", label: "Objeto", plural: "Objetos", icon: "package" },
+    { key: "group", label: "Grupo", plural: "Grupos", icon: "users" },
+    { key: "knowledge", label: "Conocimiento", plural: "Conocimientos", icon: "scroll-text" },
+    { key: "note", label: "Nota", plural: "Notas", icon: "file-text" },
+  ];
+  const kind = key => kinds.find(item => item.key === key);
+  // Mismas claves que world_documents_subtype_check. Las etiquetas pueden cambiar.
+  const other = { label: "Otro", icon: "shapes" };
+  const subtypes = {
+    npc: {
+      vampire: { label: "Vampiro", icon: "droplet" },
+      ghoul: { label: "Ghoul", icon: "link" },
+      mortal: { label: "Mortal", icon: "heart-pulse" },
+      werewolf: { label: "Hombre lobo", icon: "moon" },
+      other,
+    },
+    place: {
+      haven: { label: "Refugio", icon: "home" },
+      hq: { label: "Sede", icon: "building-2" },
+      elysium: { label: "Elysium", icon: "landmark" },
+      business: { label: "Comercio", icon: "store" },
+      residence: { label: "Residencia", icon: "bed-double" },
+      interest: { label: "Punto de interés", icon: "compass" },
+      other,
+    },
+    object: {
+      weapon: { label: "Arma", icon: "swords" },
+      vehicle: { label: "Vehículo", icon: "car" },
+      artifact: { label: "Artefacto", icon: "sparkles" },
+      document: { label: "Documento", icon: "file" },
+      relic: { label: "Reliquia", icon: "gem" },
+      container: { label: "Contenedor", icon: "archive" },
+      other,
+    },
+    group: {
+      clan: { label: "Clan", icon: "shield" },
+      sect: { label: "Secta", icon: "flag" },
+      coterie: { label: "Cuadrilla", icon: "users-2" },
+      organization: { label: "Organización", icon: "network" },
+      other,
+    },
+    knowledge: {
+      rumor: { label: "Rumor", icon: "ear" },
+      secret: { label: "Secreto", icon: "lock" },
+      legend: { label: "Leyenda", icon: "book-open" },
+      event: { label: "Acontecimiento", icon: "calendar-days" },
+      other,
+    },
+    note: {
+      hypothesis: { label: "Hipótesis", icon: "lightbulb" },
+      reminder: { label: "Recordatorio", icon: "bell" },
+      research: { label: "Investigación", icon: "search" },
+      other,
+    },
+  };
+  const subtypeOf = doc => subtypes[doc.kind]?.[doc.subtype_id];
+  const documentIcon = doc => subtypeOf(doc)?.icon || kind(doc.kind)?.icon || "file";
+  function kindLabel(doc) {
+    return [kind(doc.kind)?.label, subtypeOf(doc)?.label].filter(Boolean).join(" · ");
+  }
+
+  const titleHints = {
+    npc: "Nombre del personaje", place: "Nombre del lugar", object: "Nombre del objeto",
+    group: "Nombre del grupo", knowledge: "Título del conocimiento", note: "Título de la nota",
+  };
+
+  function bindClassification(form, type, current) {
+    const { title, subtype } = form.elements;
+    const options = form.querySelector(".wd-subtypes");
+    function show(key, selected = "") {
+      title.placeholder = titleHints[key];
+      subtype.value = selected || "";
+      options.innerHTML = Object.entries(subtypes[key]).map(([id, item]) =>
+        `<button class="btn btn--ghost" type="button" data-value="${id}" aria-pressed="${id === selected}">
+          <i data-lucide="${item.icon}" aria-hidden="true"></i>${item.label}</button>`).join("");
+      icons(options);
+    }
+    form.querySelector(".wd-kinds")?.addEventListener("change", () => show(form.elements.kind.value));
+    options.onclick = event => {
+      const choice = event.target.closest("button");
+      if (!choice) return;
+      subtype.value = subtype.value === choice.dataset.value ? "" : choice.dataset.value;
+      for (const button of options.children) button.setAttribute("aria-pressed", button.dataset.value === subtype.value);
+    };
+    show(type.key, current);
+  }
+
+  const formats = [
+    { icon: "heading-2", label: "Subtítulo", prefix: "## " },
+    { icon: "bold", label: "Negrita", wrap: "**" },
+    { icon: "italic", label: "Cursiva", wrap: "*" },
+    { icon: "list", label: "Lista", prefix: "- " },
+    { icon: "quote", label: "Cita", prefix: "> " },
+    { icon: "link", label: "Mencionar documento", wrap: "[[", end: "]]" },
+  ];
+
+  function applyFormat(input, { prefix, wrap, end = wrap }) {
+    const { selectionStart: start, selectionEnd: finish, value } = input;
+    input.focus();
+    // Una inserción por vez para que el autocompletado mantenga los ID de las
+    // menciones dentro del texto seleccionado.
+    function insert(at, text) {
+      input.setRangeText(text, at, at, "end");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (prefix) {
+      const first = value.slice(0, start).lastIndexOf("\n") + 1;
+      const lines = value.slice(first, finish).replace(/\n$/, "").split("\n");
+      let at = first;
+      for (const line of lines) {
+        insert(at, prefix);
+        at += prefix.length + line.length + 1;
+      }
+      input.setSelectionRange(start + prefix.length, finish + prefix.length * lines.length);
+    } else {
+      insert(finish, end);
+      insert(start, wrap);
+      input.setSelectionRange(start + wrap.length, finish + wrap.length);
+    }
+  }
+
+  function bindEditor(form, mentions) {
+    const { content } = form.elements;
+    const tools = form.querySelector(".wd-tools");
+    const preview = form.querySelector("article");
+    const toggle = form.querySelector("[data-preview]");
+    tools.innerHTML = formats.map(({ icon, label }, i) =>
+      `<button type="button" class="btn-icon btn-icon--plain btn-icon--md" data-format="${i}"
+        title="${label}" aria-label="${label}"><i data-lucide="${icon}"></i></button>`).join("");
+    tools.onclick = event => {
+      const button = event.target.closest("button");
+      if (button) applyFormat(content, formats[button.dataset.format]);
+    };
+    toggle.onclick = () => {
+      const viewing = preview.hidden;
+      preview.hidden = !viewing;
+      content.hidden = tools.hidden = viewing;
+      toggle.innerHTML = viewing ? '<i data-lucide="pencil"></i>Editar' : '<i data-lucide="eye"></i>Vista previa';
+      icons(toggle);
+      if (viewing) shared.worldLinks.renderText(preview, mentions.markdown(), mentions.options());
+      else content.focus();
+    };
+  }
+
+  const icons = node => global.lucide?.createIcons({ nodes: [node] });
+  const isAuthor = doc => doc.permission === "author";
+  const chip = (person, options) => global.ABNCharacterChip.buildChipMarkup({
+    name: person?.name || "Participante anterior", avatar_url: person?.avatar,
+  }, options);
+
+  function showPicker(popup, anchor, title, content, back) {
+    // El diálogo nativo mantiene el foco y recibe Escape antes que la ficha.
+    popup.onkeydown = event => {
+      if (event.key === "Escape") event.stopPropagation();
+    };
+    popup.onclick = event => {
+      if (event.target !== popup) return;
+      const r = popup.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) popup.close();
+    };
+    function position() {
+      const rect = anchor.getBoundingClientRect();
+      const gap = 8;
+      const below = rect.bottom + gap;
+      const above = rect.top - gap - popup.offsetHeight;
+      const top = below + popup.offsetHeight > innerHeight - gap && above >= gap ? above : below;
+      const left = innerWidth < 440 ? (innerWidth - popup.offsetWidth) / 2 : rect.left;
+      popup.style.setProperty("--popover-left", Math.max(gap, Math.min(left, innerWidth - popup.offsetWidth - gap)) + "px");
+      popup.style.setProperty("--popover-top", Math.max(gap, Math.min(top, innerHeight - popup.offsetHeight - gap)) + "px");
+    }
+
+    popup.innerHTML = `<header>
+      ${back ? '<button type="button" data-back class="btn-icon btn-icon--plain" aria-label="Volver a personajes"><i data-lucide="arrow-left"></i></button>' : ""}
+      <strong>${title}</strong>
+      <button type="button" class="btn-modal-close" data-close aria-label="Cerrar"><i data-lucide="x"></i></button>
+    </header>${content}`;
+    popup.querySelector("[data-close]").onclick = () => popup.close();
+    popup.querySelector("[data-back]")?.addEventListener("click", back);
+    icons(popup);
+    if (!popup.open) popup.showModal();
+    popup.scrollTop = 0;
+    position();
+    popup.querySelector("[data-candidate], [data-permission]:not(:disabled), input[type=search]")?.focus({ preventScroll: true });
+    return position;
+  }
+  function participants(host, doc, change) {
+    const author = isAuthor(doc);
+    const members = doc.people.filter(p => labels[p.permission]);
+    const candidates = doc.people.filter(p => !p.permission);
+    const canAdd = candidates.length && !doc.is_archived && (author || doc.kind !== "note");
+    const manage = author && !doc.is_archived;
+    const creator = doc.people.find(p => p.id === doc.author_id);
+    host.innerHTML = `
+      <div class="wd-label"><h3>Participantes</h3>
+        ${canAdd ? `<button class="btn-icon btn-icon--plain btn-icon--md" type="button"
+          data-add aria-haspopup="dialog" aria-label="Agregar participante" title="Agregar participante"><i data-lucide="plus"></i></button>` : ""}
+      </div>
+      <div class="wd-chips">
+        ${chip(creator, { readonly: true, statusLabel: "Autor" })}
+        ${members.map(p => chip(p, {
+          readonly: !manage,
+          statusLabel: labels[p.permission],
+          dataAttrs: { "data-person": p.id, "aria-label": p.name + ", " + labels[p.permission],
+            ...(manage ? { "aria-haspopup": "dialog" } : {}) },
+        })).join("")}
+      </div>
+      <dialog class="app-popover wd-picker" aria-label="Participantes"></dialog>`;
+    if (!canAdd && !manage) return;
+    const popup = host.querySelector(".wd-picker");
+    let anchor;
+
+    const display = (title, content, back) => showPicker(popup, anchor, title, content, back && choosePerson);
+
+    function choosePerson() {
+      display(author ? "Agregar participante" : "Agregar lector", `
+        <div class="wd-candidates">
+          ${candidates.map(p => chip(p, { dataAttrs: {
+            "data-candidate": p.id, "aria-label": p.name,
+          }, statusLabel: candidates.some(other => other.id !== p.id && other.name === p.name) ? p.player_name : null })).join("")}
+        </div>
+        ${candidates.length > 1 ? `<button class="btn btn--ghost wd-everyone" type="button" data-candidate="all">
+          <i data-lucide="users"></i>Todos los restantes (${candidates.length})</button>` : ""}
+        <small class="wd-muted">También podrán leer los comentarios anteriores.</small>`);
+      popup.querySelectorAll("[data-candidate]").forEach(button => {
+        button.onclick = () => {
+          const person = button.dataset.candidate === "all"
+            ? { id: null, name: `Todos los restantes (${candidates.length})` }
+            : candidates.find(p => p.id === button.dataset.candidate);
+          if (!person) return;
+          if (author) choosePermission(person);
+          else {
+            popup.close();
+            change(person.id, "reader");
+          }
+        };
+      });
+    }
+
+    function choosePermission(person) {
+      const current = person.permission;
+      const name = person.id ? chip(person, { readonly: true }) : esc(person.name);
+      display(name, `
+        <div class="wd-permissions">
+          ${Object.entries(labels).map(([value, label]) => `
+            <button type="button" class="btn btn--ghost" data-permission="${value}" ${current === value ? 'disabled aria-current="true"' : ""}>
+              <i data-lucide="${value === "editor" ? "pencil" : "eye"}"></i>
+              <span>${label}<small>${value === "editor" ? "Puede editar y comentar" : "Puede leer y comentar"}</small></span>
+              ${current === value ? '<i data-lucide="check"></i>' : ""}
+            </button>`).join("")}
+        </div>
+        ${current ? '<button class="btn btn--ghost" type="button" data-remove><i data-lucide="user-minus"></i>Quitar acceso</button>' : ""}`, !current);
+      popup.querySelectorAll("[data-permission]").forEach(button => {
+        button.onclick = () => {
+          popup.close();
+          change(person.id, button.dataset.permission);
+        };
+      });
+      const remove = popup.querySelector("[data-remove]");
+      if (remove) remove.onclick = async () => {
+        popup.close();
+        if (await shared.modal.confirm(`¿Quitarle a ${person.name} el acceso a este documento y sus comentarios?`, { confirmLabel: "Quitar" })) {
+          change(person.id, "remove");
+        }
+      };
+    }
+
+    host.querySelector("[data-add]")?.addEventListener("click", event => {
+      anchor = event.currentTarget;
+      choosePerson();
+    });
+    host.querySelectorAll("button[data-person]").forEach(button => {
+      button.onclick = () => {
+        anchor = button;
+        choosePermission(members.find(p => p.id === button.dataset.person));
+      };
+    });
+  }
+
+  function portrait(person) {
+    const initial = Array.from(person.name || "?")[0].toUpperCase();
+    return `<span class="wd-avatar" aria-hidden="true">${esc(initial)}${person.avatar
+      ? `<img src="${esc(person.avatar)}" alt="">` : ""}</span>`;
+  }
+
+  function comments(host, doc, submit, draft, navigate) {
+    const people = new Map(doc.people.map(p => [p.id, p]));
+    const characters = new Map((doc.comment_characters || []).map(c => [c.id, c]));
+    const mine = [...characters.values()].filter(c => c.mine);
+    const key = `wd-comment-character:${doc.chronicle_id}:${doc.me}`;
+    const preferred = draft?.characterId || sessionStorage.getItem(key);
+    let author = mine.find(c => c.id === preferred) || mine[0] ||
+      { id: null, name: people.get(doc.me)?.player_name || "Jugador" };
+    const date = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeStyle: "short" });
+    host.innerHTML = `<div class="wd-thread-heading">
+        <h3 class="wd-heading">Comentarios <span class="wd-muted">${doc.comments.length}</span></h3>
+        <button type="button" class="btn btn--ghost" data-compose aria-expanded="false" aria-controls="wd-reply">
+          <i data-lucide="message-square"></i><span>Comentar</span>
+        </button>
+      </div>
+      <form class="wd-compose" id="wd-reply" hidden>
+        <div class="wd-signature"></div>
+        <textarea class="doc-form-input" name="body" placeholder="Escribí un comentario… Usá [[ para mencionar." aria-label="Comentario" required maxlength="4000" rows="2">${esc(draft?.text || "")}</textarea>
+        <button class="btn btn--primary" type="submit">Publicar</button>
+      </form>
+      <dialog class="app-popover wd-picker wd-character-picker" aria-label="Comentar como"></dialog>
+      <div class="wd-thread"></div>`;
+    const composer = host.querySelector("#wd-reply");
+    const signature = composer.querySelector(".wd-signature");
+    const popup = host.querySelector("dialog");
+    const toggle = host.querySelector("[data-compose]");
+    // También si la imagen dejó de estar disponible queda visible la inicial.
+    host.addEventListener("error", event => {
+      if (event.target.matches(".wd-avatar img")) event.target.remove();
+    }, true);
+
+    function showAuthor() {
+      const identity = portrait(author) + `<strong>${esc(author.name)}</strong>`;
+      signature.innerHTML = mine.length > 1
+        ? `<button type="button" aria-haspopup="dialog" aria-label="Comentar como ${esc(author.name)}" title="Cambiar personaje">
+            ${identity}<i data-lucide="chevron-down"></i></button>`
+        : identity;
+      const button = signature.querySelector("button");
+      if (!button) return;
+      icons(signature);
+      button.onclick = () => {
+        showPicker(popup, button, "Comentar como", `<div class="wd-characters">${mine.map(c =>
+          `<button type="button" class="btn btn--ghost" data-character="${c.id}" aria-pressed="${c.id === author.id}">
+            ${portrait(c)}<span>${esc(c.name)}</span>${c.id === author.id ? '<i data-lucide="check"></i>' : ""}
+          </button>`).join("")}</div>`);
+        popup.querySelectorAll("[data-character]").forEach(option => {
+          option.onclick = () => {
+            author = characters.get(option.dataset.character);
+            sessionStorage.setItem(key, author.id);
+            popup.close();
+            showAuthor();
+            composer.elements.body.focus();
+          };
+        });
+        popup.querySelector('[aria-pressed="true"]')?.focus();
+      };
+    }
+
+    function expand(open) {
+      composer.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.querySelector("span").textContent = open ? "Ocultar" : composer.elements.body.value.trim() ? "Continuar" : "Comentar";
+    }
+    toggle.onclick = () => {
+      expand(composer.hidden);
+      if (!composer.hidden) composer.elements.body.focus();
+    };
+    showAuthor();
+    expand(Boolean(draft?.open));
+
+    function bindComposer(form, commentId = null) {
+      const field = form.elements.body;
+      const refs = shared.worldMentions.attach(field, doc, doc.chronicle_id);
+      form.onsubmit = event => {
+        event.preventDefault();
+        const value = refs.markdown().trim();
+        if (value) submit(commentId, value, commentId ? null : author.id);
+      };
+      return refs.markdown;
+    }
+    const draftText = bindComposer(composer);
+    for (const comment of doc.comments) {
+      const article = document.createElement("article");
+      article.className = "wd-comment";
+      const person = characters.get(comment.character_sheet_id) ||
+        (comment.signature_name ? { name: comment.signature_name } : people.get(comment.player_id)) ||
+        { name: "Participante anterior" };
+      function render() {
+        article.innerHTML = `<header>
+          ${portrait(person)}
+          <strong>${esc(person.name)}</strong>
+          <time datetime="${esc(comment.created_at)}">${esc(date.format(new Date(comment.created_at)))}${comment.edited_at ? " · Editado" : ""}</time>
+          ${comment.player_id === doc.me ? `<div class="wd-buttons">
+            <button type="button" class="btn-icon btn-icon--plain btn-icon--md" data-edit title="Editar comentario" aria-label="Editar comentario"><i data-lucide="pencil"></i></button>
+            <button type="button" class="btn-icon btn-icon--plain btn-icon--md" data-delete title="Eliminar comentario" aria-label="Eliminar comentario"><i data-lucide="trash-2"></i></button>
+          </div>` : ""}
+        </header><p></p>`;
+        shared.worldLinks.renderText(article.querySelector("p"), comment.body, doc.link_options || [], navigate, { plain: true });
+        if (comment.player_id !== doc.me) return;
+        article.querySelector("[data-delete]").onclick = async () => {
+          if (await shared.modal.confirm("¿Eliminar tu comentario?", { confirmLabel: "Eliminar" })) submit(comment.id, null);
+        };
+        article.querySelector("[data-edit]").onclick = () => {
+          article.querySelector(".wd-buttons").remove();
+          article.querySelector("p").outerHTML = `<form class="wd-compose">
+            <textarea name="body" class="doc-form-input" aria-label="Editar comentario" rows="3" maxlength="4000" required>${esc(comment.body)}</textarea>
+            <div class="wd-buttons"><button type="button" class="btn btn--ghost">Cancelar</button>
+            <button type="submit" class="btn btn--primary">Guardar</button></div></form>`;
+          article.querySelector("button").onclick = () => { render(); icons(article); };
+          bindComposer(article.querySelector("form"), comment.id);
+          article.querySelector("textarea").focus();
+        };
+      }
+      render();
+      host.querySelector(".wd-thread").append(article);
+    }
+    return () => ({ text: draftText(), open: !composer.hidden, characterId: author.id });
+  }
+
+  function open({ id, chronicleId, initialKind = "note", canCreateKnowledge = false, sheetId, onSaved, onClosed } = {}) {
+    let doc, busy = false, closed = false, changed = false;
+    const history = [];
+    let getDraft = () => null;
+    let mentions;
+    let localImage;
+    const api = shared.documentScreen.open({
+      docType: "world", title: id ? "Cargando…" : "Nuevo documento",
+      onClosed() {
+        closed = true;
+        sizeObserver.disconnect();
+        shared.imageLightbox.close();
+        mentions?.close();
+        releasePreview();
+        const original = history[0]?.id || id;
+        if (changed) onSaved?.({ noteId: original, id: original });
+        onClosed?.(doc);
+      },
+    });
+    const body = api.getBody();
+    // El alto útil varía con el título y las etiquetas. Mantener el scroll del
+    // documento en ds-body para conservar la posición al seguir enlaces.
+    const sizeObserver = new ResizeObserver(([entry]) => {
+      body.querySelector(".wd-content")?.style.setProperty("--wd-available", entry.contentRect.height + "px");
+    });
+    function releasePreview() {
+      if (localImage) URL.revokeObjectURL(localImage);
+      localImage = null;
+    }
+    async function run(work) {
+      if (closed || busy) return;
+      busy = true;
+      body.setAttribute("aria-busy", "true");
+      try {
+        await work();
+      } catch (error) {
+        if (!closed) await shared.modal.alert(error.message || "No se pudo completar la acción.", { title: "Documento" });
+      } finally {
+        busy = false;
+        if (!closed) body.removeAttribute("aria-busy");
+      }
+    }
+    async function refresh({ draft = null, posted = false, target = id, back = false } = {}) {
+      const next = await service.get(target);
+      if (closed) return;
+      if (!next) {
+        if (target !== id) {
+          if (back) history.pop();
+          throw new Error("El documento ya no existe o no tenés acceso.");
+        }
+        api.setTitle("Documento no disponible");
+        api.setSubtitle("");
+        api.setTags([]);
+        api.setActions([]);
+        api.setFooterActions([]);
+        body.textContent = "El documento ya no existe o no tenés acceso.";
+        return;
+      }
+      next.src = await service.imageUrl(next.image_url);
+      if (closed) return;
+      let scroll = 0;
+      if (back) {
+        const last = history.pop();
+        draft = last.draft;
+        scroll = last.scroll;
+      } else if (id !== target) {
+        history.push({ id, title: doc.title, scroll: body.scrollTop, draft: getDraft() });
+      }
+      const moving = id !== target || back;
+      id = target;
+      doc = next;
+      read(draft);
+      if (moving) body.scrollTop = scroll;
+      if (posted) body.querySelector(".wd-thread .wd-comment")?.scrollIntoView({ block: "nearest" });
+    }
+    function navigate(event, target) {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      run(() => refresh({ target, back: history.at(-1)?.id === target }));
+    }
+    function read(draft = null) {
+      mentions?.close();
+      mentions = null;
+      releasePreview();
+      const owner = isAuthor(doc);
+      const actions = [];
+      const previous = history.at(-1);
+      if (previous) actions.push({
+        id: "back", icon: "arrow-left", label: "Volver", ariaLabel: "Volver", title: "Volver a " + previous.title,
+        onClick: () => run(() => refresh({ target: previous.id, back: true })),
+      });
+      if (owner || doc.permission === "editor") actions.push({
+        id: "edit", label: "Editar", ariaLabel: "Editar", icon: "pencil", variant: "ghost", onClick: () => { if (!busy) edit(); },
+      });
+      if (owner) actions.push({
+        id: "more", kind: "icon", icon: "more-horizontal", title: "Más acciones", ariaLabel: "Más acciones",
+        className: "btn-icon--plain btn-icon--md",
+        onClick: () => { if (!busy) manageDocument(); },
+      });
+      api.setTitle(doc.title);
+      api.setSubtitle(kindLabel(doc) + (doc.is_archived ? " · Archivado" : ""));
+      const subtitle = body.closest(".ds-shell").querySelector(".ds-subtitle");
+      const marker = document.createElement("i");
+      marker.dataset.lucide = documentIcon(doc);
+      marker.setAttribute("aria-hidden", "true");
+      subtitle.prepend(marker);
+      icons(subtitle);
+      api.setTags(doc.tags);
+      api.setActions(actions);
+      api.setFooterActions([]);
+      body.innerHTML = `<div class="wd-content${doc.title.length > 20 ? " wd-long-title" : ""}">
+        <div class="wd-reading">
+          <div class="wd-story">
+            ${doc.src ? `<img class="wd-cover" src="${esc(doc.src)}" alt="${esc(doc.title)}">` : ""}
+            <article class="doc-markdown"></article>
+          </div>
+          <section class="wd-related" aria-label="Relacionados"></section>
+          <section class="wd-comments" aria-label="Comentarios"></section>
+        </div>
+        <aside class="wd-details" aria-label="Detalles del documento">
+          <section class="wd-location" aria-label="Ubicación" hidden></section>
+          <section class="wd-people" aria-label="Participantes"></section>
+          ${doc.organization ? `<section class="wd-saved" aria-label="En mi hoja">
+            <div class="wd-label"><h3>En mi hoja</h3></div>
+            <button type="button" data-action-id="favorite" aria-label="Guardar como" aria-haspopup="dialog"></button>
+          </section>` : ""}
+        </aside>
+        ${owner ? '<dialog class="app-popover wd-picker wd-manage" aria-label="Más acciones"></dialog>' : ""}
+      </div>`;
+      sizeObserver.disconnect();
+      sizeObserver.observe(body);
+      shared.imageLightbox.bind(body.querySelector(".wd-cover"));
+      const discussion = body.querySelector(".wd-comments");
+      const article = body.querySelector(".doc-markdown");
+      const related = body.querySelector(".wd-related");
+      if (doc.organization) {
+        const move = (destination, shareWith) => run(async () => {
+          await service.move(id, destination, shareWith);
+          await refresh({ draft: getDraft() });
+        });
+        const changeFavorite = async (sheet, category, add) => {
+          const target = id;
+          await service.favorite(target, sheet, category, add);
+          if (!closed && id === target) sheetId = sheet;
+        };
+        shared.worldOrganization.render(body, doc, sheetId, navigate, move, changeFavorite);
+      }
+      const mentioned = shared.worldLinks.renderText(article, doc.body_markdown, doc.link_options || [], navigate);
+      const changeLink = (other, link) => run(async () => {
+        await service.link(id, other, link);
+        if (closed) return;
+        const next = await service.get(id);
+        if (closed) return;
+        if (next?.permission !== doc.permission || next.updated_at !== doc.updated_at) {
+          return refresh({ draft: getDraft() });
+        }
+        doc.link_options = next.link_options;
+        const mentions = shared.worldLinks.renderText(article, doc.body_markdown, doc.link_options, navigate);
+        shared.worldLinks.render(related, doc, mentions, navigate, changeLink);
+      });
+      shared.worldLinks.render(related, doc, mentioned, navigate, changeLink);
+      const people = body.querySelector(".wd-people");
+      const changePermission = (player, permission) => run(async () => {
+        await service.participant(id, player, permission);
+        changed = true;
+        if (closed) return;
+        const next = await service.get(id);
+        if (closed) return;
+        if (next?.permission !== doc.permission || next.is_archived !== doc.is_archived) {
+          return refresh({ draft: getDraft() });
+        }
+        // Conservar el scroll, la portada y cualquier comentario que se esté editando.
+        doc.people = next.people;
+        participants(people, doc, changePermission);
+        icons(people);
+        const member = Array.from(people.querySelectorAll("button[data-person]")).find(b => b.dataset.person === player);
+        (member || people.querySelector("[data-add]"))?.focus({ preventScroll: true });
+      });
+      participants(people, doc, changePermission);
+      getDraft = comments(discussion, doc, (commentId, text, characterId) => run(async () => {
+        await service.comment(id, text, commentId, characterId);
+        await refresh({ draft: commentId ? getDraft() : null, posted: !commentId });
+      }), draft, navigate);
+      icons(body);
+    }
+
+    function manageDocument() {
+      const menu = body.querySelector(".wd-manage");
+      const anchor = body.closest(".ds-shell").querySelector('[data-action-id="more"]');
+      showPicker(menu, anchor, "Más acciones", `
+        <button type="button" class="btn btn--ghost" data-action-id="archive">
+          <i data-lucide="${doc.is_archived ? "archive-restore" : "archive"}"></i>
+          ${doc.is_archived ? "Desarchivar" : "Archivar"}
+        </button>
+        <button type="button" class="btn btn--ghost" data-action-id="delete">
+          <i data-lucide="trash-2"></i>Eliminar documento
+        </button>`);
+      menu.querySelector('[data-action-id="archive"]').onclick = () => {
+        menu.close();
+        run(async () => {
+          if (!doc.is_archived && !await shared.modal.confirm("Al archivar, los demás pierden acceso hasta que lo restaures.", { confirmLabel: "Archivar" })) return;
+          await service.manage(id, doc.is_archived ? "restore" : "archive");
+          changed = true;
+          await refresh({ draft: getDraft() });
+        });
+      };
+      menu.querySelector('[data-action-id="delete"]').onclick = () => {
+        menu.close();
+        run(async () => {
+          if (!await shared.modal.confirm("¿Eliminar el documento y todos sus comentarios? Esta acción es permanente.", { confirmLabel: "Eliminar" })) return;
+          await service.remove(doc);
+          changed = true;
+          if (!closed) api.close();
+        });
+      };
+    }
+
+    function bindImage(form) {
+      const file = form.elements.file;
+      const upload = form.querySelector(".wd-upload");
+      const thumb = upload.querySelector(".wd-thumb");
+      shared.imageLightbox.bind(thumb);
+      const clear = upload.querySelector("[data-clear]");
+      const imageButton = upload.querySelector("[data-image]");
+      let removeImage = false;
+      let imageFile;
+      function showImage() {
+        const hasImage = Boolean(imageFile || (!removeImage && doc?.image_url));
+        clear.hidden = !hasImage;
+        imageButton.innerHTML = hasImage ? '<i data-lucide="replace"></i>Cambiar imagen'
+          : '<i data-lucide="image-plus"></i>Agregar imagen<small>Hasta 10 MB</small>';
+        icons(imageButton);
+      }
+      function selectImage(selected) {
+        if (!selected) return;
+        try {
+          service.validateImage(selected);
+        } catch (error) {
+          shared.modal.alert(error.message, { title: "Imagen principal" });
+          return;
+        }
+        releasePreview();
+        imageFile = selected;
+        localImage = URL.createObjectURL(selected);
+        thumb.src = localImage;
+        thumb.hidden = removeImage = false;
+        showImage();
+      }
+      imageButton.onclick = () => file.click();
+      file.onchange = () => {
+        selectImage(file.files[0]);
+        file.value = "";
+      };
+      upload.ondragover = event => {
+        event.preventDefault();
+        upload.classList.add("is-dragging");
+      };
+      upload.ondragleave = event => {
+        if (!upload.contains(event.relatedTarget)) upload.classList.remove("is-dragging");
+      };
+      upload.ondrop = event => {
+        event.preventDefault();
+        upload.classList.remove("is-dragging");
+        selectImage(event.dataTransfer.files[0]);
+      };
+      clear.onclick = () => {
+        releasePreview();
+        imageFile = null;
+        thumb.removeAttribute("src");
+        thumb.hidden = removeImage = true;
+        showImage();
+      };
+      showImage();
+      return () => ({ file: imageFile, removeImage });
+    }
+
+    function edit() {
+      sizeObserver.disconnect();
+      const canChoose = !doc && initialKind !== "note";
+      const choices = kinds.filter(k => k.key !== "note" && (k.key !== "knowledge" || canCreateKnowledge));
+      // El filtro activo puede ser Conocimientos aunque el jugador solo pueda leerlos.
+      const type = canChoose ? choices.find(k => k.key === initialKind) || choices[0] : kind(doc?.kind || initialKind);
+      const tags = { values: doc?.tags || [], composerOpen: false };
+      api.setActions([]);
+      api.setTags([]);
+      const saveLabel = doc ? "Guardar cambios" : canChoose ? "Crear documento" : "Crear nota";
+      api.setTitle(doc ? "Editar " + type.label : canChoose ? "Nuevo documento" : "Nueva nota",
+        canChoose ? "file-plus-2" : type.icon);
+      api.setSubtitle(doc ? "" : "Solo vos hasta que agregues participantes");
+      api.setFooterActions([
+        { id: "cancel", label: "Cancelar", onClick: () => { if (!busy) doc ? read(getDraft()) : api.close(); } },
+        { id: "save", label: saveLabel, icon: "check", variant: "primary", onClick: () => form.requestSubmit() },
+      ]);
+      body.innerHTML = `<form class="doc-form-wrap wd-form">
+        ${canChoose ? `<div class="wd-kinds" role="radiogroup" aria-label="Tipo de documento">
+          ${choices.map(k => `<label class="btn btn--ghost">
+            <input type="radio" name="kind" value="${k.key}" ${type.key === k.key ? "checked" : ""}>
+            <i data-lucide="${k.icon}" aria-hidden="true"></i>${k.label}
+          </label>`).join("")}
+        </div>` : ""}
+        <div class="wd-name-field">
+          <label class="doc-form-group"><span class="doc-form-label">Nombre</span>
+            <input class="doc-form-input" name="title" required maxlength="${doc?.revelation_id ? 120 : 160}" value="${esc(doc?.title || "")}">
+          </label>
+          ${type.key === "note" || doc?.revelation_id ? '<div class="doc-form-tag-editor"></div>' : ""}
+        </div>
+        <div class="wd-properties">
+          <div class="doc-form-group wd-image-field">
+            <div class="doc-form-label">Imagen principal</div>
+            <div class="wd-upload">
+              <input type="file" name="file" accept="image/png,image/jpeg,image/gif,image/avif,image/webp" hidden>
+              <img class="wd-thumb" alt="Imagen principal" ${doc?.src ? `src="${esc(doc.src)}"` : "hidden"}>
+              <button type="button" class="btn btn--ghost" data-image></button>
+              <button type="button" class="btn-icon btn-icon--plain btn-icon--md" data-clear title="Quitar imagen" aria-label="Quitar imagen">
+                <i data-lucide="trash-2"></i>
+              </button>
+            </div>
+          </div>
+          <div class="doc-form-group">
+            <div class="doc-form-label">Subtipo <span>Opcional</span></div>
+            <input type="hidden" name="subtype">
+            <div class="wd-subtypes" role="group" aria-label="Subtipo"></div>
+          </div>
+        </div>
+        <div class="wd-writing doc-form-group--grow">
+          <label class="doc-form-label" for="wd-content-input">Contenido <span>Markdown</span></label>
+          <div class="wd-editor">
+            <div class="wd-toolbar">
+              <div class="wd-tools" role="group" aria-label="Formato Markdown"></div>
+              <button type="button" class="btn btn--ghost" data-preview><i data-lucide="eye"></i>Vista previa</button>
+            </div>
+            <textarea id="wd-content-input" name="content" rows="6" placeholder="Escribí acá…">${esc(doc?.body_markdown || "")}</textarea>
+            <article class="doc-markdown" hidden></article>
+            <div class="wd-editor-hint">Usá <kbd>[[</kbd> para mencionar otro documento</div>
+          </div>
+        </div>
+      </form>`;
+      const form = body.querySelector("form");
+      const { title, content, subtype } = form.elements;
+      bindClassification(form, type, doc?.subtype_id);
+      mentions = shared.worldMentions.attach(content, doc, chronicleId);
+      bindEditor(form, mentions);
+      const imageValues = bindImage(form);
+      const container = form.querySelector(".doc-form-tag-editor");
+      function renderTags() {
+        if (!container) return;
+        shared.tags.renderEditor({
+          container, tags: tags.values, composerOpen: tags.composerOpen, editable: true, displayMode: "title",
+          addButtonLabel: "+ Etiqueta", placeholder: "Nueva etiqueta",
+          onChange(values) { tags.values = shared.tags.dedupe(values); tags.composerOpen = false; renderTags(); },
+          onComposerToggle(value) { tags.composerOpen = value; renderTags(); },
+        });
+      }
+      renderTags();
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (!title.value.trim()) { title.focus(); return; }
+        run(async () => {
+          api.updateFooterAction("save", { label: "Guardando…", disabled: true });
+          try {
+            const values = {
+              title: title.value.trim(), body: mentions.markdown(), ...imageValues(),
+              tags: container ? tags.values : null, subtypeId: subtype.value || null,
+            };
+            if (!doc) {
+              id = await service.create(chronicleId, form.elements.kind?.value || type.key,
+                values.title, values.body, tags.values, values.subtypeId);
+              changed = true;
+              if (values.file) {
+                doc = await service.get(id);
+                await service.save(doc, values);
+              }
+            } else {
+              await service.save(doc, values);
+              changed = true;
+            }
+            await refresh({ draft: getDraft() });
+          } finally {
+            if (!closed) api.updateFooterAction("save", { label: saveLabel, disabled: false });
+          }
+        });
+      };
+      icons(body);
+      body.scrollTop = 0;
+      if (!global.matchMedia("(pointer: coarse)").matches) title.focus({ preventScroll: true });
+    }
+    if (id) run(() => refresh());
+    else edit();
+    return api;
+  }
+  shared.worldScreen = { open, kinds, kind, kindLabel, subtypeOf, documentIcon, showPicker };
+})(window);
