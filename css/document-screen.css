@@ -950,6 +950,7 @@ select.doc-form-input {
 .ds-overlay[data-doc-type="world"] .ds-actions { grid-area: 1 / 2; align-self: center; align-items: center; padding: 0; }
 .ds-overlay[data-doc-type="world"] .ds-title-wrap { grid-area: 2 / 1 / auto / -1; overflow-wrap: anywhere; }
 .ds-overlay[data-doc-type="world"] .ds-body { background: var(--color-bg-base); }
+.wd-meta { margin: 6px 0 0; color: var(--wd-muted); font: 500 .8rem/1.4 var(--wd-ui); }
 .wd-empty {
   max-width: 440px;
   margin: 12dvh auto 0;
@@ -1435,7 +1436,8 @@ button.wd-face { cursor: pointer; }
 .wd-upload .btn { gap: 6px; padding: 0 8px; border-color: transparent; }
 .wd-upload:has([data-clear][hidden]) .btn {
   width: 100%;
-  height: 170px;
+  height: auto;
+  aspect-ratio: 2 / 3;
   flex-direction: column;
   gap: 8px;
   border: 1px dashed var(--color-border-strong);
@@ -1443,7 +1445,9 @@ button.wd-face { cursor: pointer; }
 .wd-upload:has([data-clear][hidden]) .btn:hover { border-color: var(--wd-accent); background: var(--wd-selected); }
 .wd-upload:has([data-clear][hidden]) svg { width: 30px; height: 30px; color: var(--wd-accent); }
 .wd-upload small { font-weight: 400; font-size: .75rem; color: var(--wd-muted); }
-.wd-thumb { width: 100%; height: 170px; object-fit: contain; border-radius: 12px; }
+/* El formulario muestra la imagen como la va a mostrar la ficha: una carta en la columna derecha. */
+.wd-thumb { width: 100%; height: auto; max-height: calc(var(--wd-side) * 1.5); object-fit: contain; }
+.wd-upload:has(.wd-thumb:not([hidden])) { background: transparent; }
 .wd-writing { grid-area: writing; gap: 8px; min-width: 0; }
 .wd-editor {
   flex: 1;
@@ -1502,7 +1506,7 @@ button.wd-face { cursor: pointer; }
   .ds-shell:has(.wd-form) .ds-footer .btn { padding-inline: 8px; gap: 5px; font-size: .82rem; }
   .ds-shell:has(.wd-form) .ds-footer .btn--primary { flex-grow: 2; flex-basis: auto; }
   .ds-shell:has(.wd-form) .ds-footer .btn--ghost { flex-basis: auto; }
-  .wd-upload:has([data-clear][hidden]) .btn { flex-direction: row; height: 54px; }
+  .wd-upload:has([data-clear][hidden]) .btn { flex-direction: row; height: 54px; aspect-ratio: auto; }
   .wd-upload:has([data-clear][hidden]) svg { width: 20px; height: 20px; }
   .wd-thumb { width: 84px; height: 72px; }
   .wd-editor textarea { font-size: 1rem; }

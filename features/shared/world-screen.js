@@ -431,6 +431,7 @@
   // una entrada al historial sin recargar la pantalla de abajo; «Volver» y el atrás del
   // navegador hacen lo mismo. `abnWorld` cuenta las entradas sumadas desde esa pantalla.
   const ROUTE = "entity";
+  const day = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" });
   let layer = null;
   let worldOn = false;
   const urlOf = target => "#" + ROUTE + "?id=" + encodeURIComponent(target);
@@ -492,6 +493,7 @@
       onRequestClose: () => { void back(); },
       keepOnHash: hash => Boolean(routeOf(hash)),
       onClosed() {
+        setMeta("");
         closed = true;
         if (layer === session) layer = null;
         sizeObserver.disconnect();
@@ -514,6 +516,19 @@
     };
     layer = session;
     const body = api.getBody();
+
+    // Renglón bajo el título: quién la escribió y cuándo se tocó por última vez.
+    function setMeta(text) {
+      const wrap = body.closest(".ds-shell").querySelector(".ds-title-wrap");
+      let line = wrap.querySelector(".wd-meta");
+      if (!text) return line?.remove();
+      if (!line) {
+        line = document.createElement("p");
+        line.className = "wd-meta";
+        wrap.querySelector(".ds-title").after(line);
+      }
+      line.textContent = text;
+    }
 
     function fallback() {
       const under = global.abnCurrentRoute?.();
@@ -541,6 +556,7 @@
     }
     function unavailable() {
       editing = false;
+      setMeta("");
       api.setTitle("Ficha no disponible");
       api.setSubtitle("");
       api.setTags([]);
@@ -663,6 +679,10 @@
       subtitle.prepend(marker);
       icons(subtitle);
       api.setTags(doc.tags);
+      const writer = doc.people.find(p => p.id === doc.author_id)?.name;
+      const touched = doc.updated_at && !Number.isNaN(Date.parse(doc.updated_at))
+        ? "Editada el " + day.format(new Date(doc.updated_at)) : "";
+      setMeta([writer && "Por " + writer, touched].filter(Boolean).join(" · "));
       api.setActions(actions);
       api.setFooterActions([]);
       body.innerHTML = `<div class="wd-content${doc.title.length > 20 ? " wd-long-title" : ""}">
@@ -858,6 +878,7 @@
 
     function edit() {
       editing = true;
+      setMeta("");
       sizeObserver.disconnect();
       const canChoose = !doc && initialKind !== "note";
       const choices = kinds.filter(k => k.key !== "note" && (k.key !== "knowledge" || canCreateKnowledge));
