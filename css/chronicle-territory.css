@@ -244,6 +244,31 @@
     background: var(--color-bg-elevated);
 }
 
+/* Con Mundo: el renglón lleva al punto y este ícono abre la ficha. */
+.cd-territory-list-item-open {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    margin: -4px -6px -4px 0;
+    border-radius: 6px;
+    color: var(--color-text-secondary);
+    opacity: 0;
+}
+.cd-territory-list-item-open svg { width: 15px; height: 15px; }
+.cd-territory-list-item:hover .cd-territory-list-item-open,
+.cd-territory-list-item.selected .cd-territory-list-item-open,
+.cd-territory-list-item-open:focus-visible { opacity: 1; }
+.cd-territory-list-item-open:hover {
+    background: var(--color-bg-raised);
+    color: var(--color-text-primary);
+}
+@media (hover: none) {
+    .cd-territory-list-item-open { opacity: 1; }
+}
+
 .cd-territory-list-item.selected {
     background: color-mix(in srgb, var(--color-accent) 15%, transparent);
 }

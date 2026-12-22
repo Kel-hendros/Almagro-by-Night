@@ -146,7 +146,8 @@
         return;
       }
 
-      // Con Mundo el punto es una ficha: se resalta y se abre la ficha, sin tarjeta propia.
+      // Con Mundo el punto es una ficha, sin tarjeta propia. Elegirlo lo resalta en el mapa
+      // y en la lista; la ficha se abre aparte, con el ícono del renglón (`open: true`).
       if (state.world) {
         host.hideZoneCard?.();
         state.selectedZoneId = null;
@@ -156,7 +157,8 @@
         hidePoiCard();
         syncSelectedPoiHighlight();
         updatePoiListSelection();
-        if (options.open !== false) {
+        revealSelectedListItem();
+        if (options.open === true) {
           globalRef.ABNShared?.worldScreen?.open?.({
             id: poi.id,
             chronicleId: state.chronicleId,
@@ -203,6 +205,7 @@
           <span class="cd-territory-list-item-dot${hasLocation ? "" : " no-location"}" data-kind="${poi.kind}"></span>
           <span class="cd-territory-list-item-name">${globalRef.escapeHtml?.(poi.title) || poi.title}</span>
           <span class="cd-territory-list-item-type">${meta.label}</span>
+          ${poi.world ? `<span class="cd-territory-list-item-open" role="button" tabindex="0" data-open-doc title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></span>` : ""}
         </button>
       `;
     }
@@ -321,10 +324,17 @@
         if (!container) return;
         container.querySelectorAll(".cd-territory-list-item").forEach((item) => {
           if (item.dataset.boundClick) return;
-          item.addEventListener("click", () => {
+          item.addEventListener("click", (event) => {
             const poiId = item.dataset.poiId;
             if (!poiId) return;
             handlePoiListItemClick(poiId);
+            if (event.target.closest("[data-open-doc]")) selectPoiForEditing(poiId, { open: true });
+          });
+          item.querySelector("[data-open-doc]")?.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            event.stopPropagation();
+            selectPoiForEditing(item.dataset.poiId, { open: true });
           });
           item.dataset.boundClick = "1";
         });
@@ -348,6 +358,20 @@
 
       selectPoiForEditing(poiId);
       updatePoiListSelection();
+    }
+
+    // Al elegir un punto en el mapa, su renglón queda a la vista: ahí está el ícono de la ficha.
+    function revealSelectedListItem() {
+      const { listGroupedEl } = getEls();
+      const item = [...(listGroupedEl?.querySelectorAll(".cd-territory-list-item") || [])]
+        .find((node) => node.dataset.poiId === state.selectedPoiId);
+      if (!item) return;
+      const section = item.closest(".cd-territory-list-section");
+      if (section?.classList.contains("collapsed")) {
+        state.collapsedSections.delete(section.dataset.kind);
+        section.classList.remove("collapsed");
+      }
+      item.scrollIntoView({ block: "nearest" });
     }
 
     function updatePoiListSelection() {

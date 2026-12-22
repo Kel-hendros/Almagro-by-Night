@@ -523,7 +523,7 @@
     if (!poi) return;
     setActiveAccordion("pois");
     state.map.easeTo({ center: [poi.lng, poi.lat], zoom: Math.max(state.map.getZoom(), 14), duration: 500 });
-    selectPoiForEditing(poi.id, { open: false });
+    selectPoiForEditing(poi.id);
   }
 
   function renderHeader() {
@@ -612,8 +612,7 @@
       return;
     }
     if (state.selectedPoiId) {
-      // Con Mundo, redibujar no vuelve a abrir la ficha.
-      selectPoiForEditing(state.selectedPoiId, { open: false });
+      selectPoiForEditing(state.selectedPoiId);
       return;
     }
     if (state.poiCardVisible) {
