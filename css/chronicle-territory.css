@@ -280,16 +280,39 @@
 }
 .cd-territory-doc-popup .maplibregl-popup-tip { display: none; }
 .cd-territory-doc-label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
     padding: 0.3rem 0.3rem 0.3rem 0.7rem;
     font-size: 0.85rem;
     line-height: 1.25;
 }
+.cd-territory-doc-label-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 30px;
+}
 .cd-territory-doc-label-name {
-    font-weight: 600;
+    flex: 1;
     overflow-wrap: anywhere;
+    color: var(--color-text-secondary);
+}
+.cd-territory-doc-label-row.selected .cd-territory-doc-label-name {
+    color: var(--color-text-primary);
+    font-weight: 600;
+}
+/* Lo que está dentro de la ficha dueña del punto. */
+.cd-territory-doc-label-inside {
+    margin-top: 0.25rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--color-border-subtle);
+    max-height: 200px;
+    overflow-y: auto;
+}
+.cd-territory-doc-label-heading {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
 }
 .cd-territory-doc-label-btn {
     flex-shrink: 0;

@@ -26,20 +26,32 @@
     }
 
     // Con Mundo: etiqueta junto al punto elegido, con el nombre y el ícono que abre la ficha.
+    // Con Mundo: etiqueta junto al punto elegido. Un punto es de la ficha que tiene las
+    // coordenadas; las que están dentro de ella no tienen punto propio y se listan acá.
     function syncWorldLabel(poi) {
       state.worldLabel?.remove();
       state.worldLabel = null;
       const maplibre = globalRef.maplibregl;
       if (!state.world || !poi || !maplibre?.Popup) return;
+      const owner = (poi.inside && state.pois.find((item) => item.id === poi.inside)) || poi;
+      const collator = new Intl.Collator("es", { sensitivity: "base" });
+      const inside = state.pois
+        .filter((item) => item.inside === owner.id)
+        .sort((a, b) => collator.compare(a.title || "", b.title || ""));
       const node = document.createElement("div");
       node.className = "cd-territory-doc-label";
-      node.innerHTML = `
-        <span class="cd-territory-list-item-dot" data-kind="${poi.kind}"></span>
-        <span class="cd-territory-doc-label-name"></span>
-        <button type="button" class="btn-icon cd-territory-doc-label-btn" data-open title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></button>
-        <button type="button" class="btn-icon cd-territory-doc-label-btn" data-dismiss title="Quitar selección" aria-label="Quitar selección"><i data-lucide="x"></i></button>`;
-      node.querySelector(".cd-territory-doc-label-name").textContent = poi.title || "";
-      node.querySelector("[data-open]").addEventListener("click", () => selectPoiForEditing(poi.id, { open: true }));
+      const row = (item, extra) => `
+        <div class="cd-territory-doc-label-row${item.id === poi.id ? " selected" : ""}">
+          <span class="cd-territory-list-item-dot" data-kind="${item.kind}"></span>
+          <span class="cd-territory-doc-label-name">${globalRef.escapeHtml?.(item.title || "") ?? ""}</span>
+          <button type="button" class="btn-icon cd-territory-doc-label-btn" data-open="${item.id}" title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></button>
+          ${extra || ""}
+        </div>`;
+      node.innerHTML = row(owner, '<button type="button" class="btn-icon cd-territory-doc-label-btn" data-dismiss title="Quitar selección" aria-label="Quitar selección"><i data-lucide="x"></i></button>')
+        + (inside.length ? `<div class="cd-territory-doc-label-inside"><span class="cd-territory-doc-label-heading">Aquí</span>${inside.map((item) => row(item)).join("")}</div>` : "");
+      node.querySelectorAll("[data-open]").forEach((button) => {
+        button.addEventListener("click", () => selectPoiForEditing(button.dataset.open, { open: true }));
+      });
       node.querySelector("[data-dismiss]").addEventListener("click", () => {
         state.selectedPoiId = null;
         syncSelectedPoiHighlight();
@@ -47,8 +59,8 @@
       });
       state.worldLabel = new maplibre.Popup({
         closeButton: false, closeOnClick: false, anchor: "bottom", offset: 20,
-        className: "cd-territory-doc-popup", maxWidth: "280px",
-      }).setLngLat([Number(poi.lng), Number(poi.lat)]).setDOMContent(node).addTo(state.map);
+        className: "cd-territory-doc-popup", maxWidth: "300px",
+      }).setLngLat([Number(owner.lng), Number(owner.lat)]).setDOMContent(node).addTo(state.map);
       refreshLucideIcons();
     }
 
@@ -228,11 +240,12 @@
       const meta = kindMeta(poi.kind);
       const hasLocation = Number.isFinite(poi.lat) && Number.isFinite(poi.lng);
       const isSelected = poi.id === state.selectedPoiId;
+      const insideTitle = poi.inside ? state.pois.find((item) => item.id === poi.inside)?.title : "";
       return `
         <button class="cd-territory-list-item${isSelected ? " selected" : ""}" data-poi-id="${poi.id}">
           <span class="cd-territory-list-item-dot${hasLocation ? "" : " no-location"}" data-kind="${poi.kind}"></span>
           <span class="cd-territory-list-item-name">${globalRef.escapeHtml?.(poi.title) || poi.title}</span>
-          <span class="cd-territory-list-item-type">${meta.label}</span>
+          <span class="cd-territory-list-item-type">${insideTitle ? `en ${globalRef.escapeHtml?.(insideTitle) || insideTitle}` : meta.label}</span>
           ${poi.world ? `<span class="cd-territory-list-item-open" role="button" tabindex="0" data-open-doc title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></span>` : ""}
         </button>
       `;
@@ -415,6 +428,8 @@
     function buildPoiGeoJson() {
       const features = (state.pois || [])
         .filter((poi) => Number.isFinite(poi.lat) && Number.isFinite(poi.lng))
+        // Una ficha que está dentro de otra no suma un punto: se ve en el de su contenedor.
+        .filter((poi) => !poi.inside)
         .map((poi) => ({
           type: "Feature",
           id: poi.id,
