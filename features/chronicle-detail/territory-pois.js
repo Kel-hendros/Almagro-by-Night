@@ -30,9 +30,49 @@
     // coordenadas; las que están dentro de ella no tienen punto propio y se listan acá.
     // Con Mundo, la ficha se marca con el ícono de su subtipo (o el de su tipo si no tiene),
     // del color de su tipo. Los encabezados de grupo llevan el ícono del tipo.
+    function docIcon(poi) {
+      return globalRef.ABNShared?.worldScreen?.documentIcon?.(poi) || kindMeta(poi.kind).icon;
+    }
+
+    // El mapa dibuja imágenes, no HTML: cada ícono de ficha se pasa una vez a imagen,
+    // con el trazo del color de fondo para que se lea sobre el círculo del tipo.
+    const MAP_ICON_PREFIX = "abn-doc-";
+    function ensureMapIcons(names) {
+      const map = state.map;
+      const missing = [...new Set(names)].filter((name) => name && !map.hasImage(MAP_ICON_PREFIX + name));
+      if (!missing.length || !globalRef.lucide?.createIcons) return Promise.resolve(false);
+      const stage = document.createElement("div");
+      stage.hidden = true;
+      stage.innerHTML = missing.map((name) => `<i data-lucide="${name}" data-map-icon="${name}"></i>`).join("");
+      document.body.appendChild(stage);
+      refreshLucideIcons();
+      const color = cssVar("--color-bg-base", "#111111");
+      const jobs = [...stage.querySelectorAll("svg[data-map-icon]")].map((svg) => new Promise((resolve) => {
+        const name = svg.dataset.mapIcon;
+        svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        svg.setAttribute("width", "28");
+        svg.setAttribute("height", "28");
+        svg.setAttribute("stroke", color);
+        svg.setAttribute("stroke-width", "2.25");
+        const image = new Image(28, 28);
+        image.onload = () => {
+          try {
+            if (state.map === map && !map.hasImage(MAP_ICON_PREFIX + name)) {
+              map.addImage(MAP_ICON_PREFIX + name, image, { pixelRatio: 2 });
+            }
+          } catch (_e) {}
+          resolve();
+        };
+        image.onerror = () => resolve();
+        image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML);
+      }));
+      stage.remove();
+      return Promise.all(jobs).then(() => true);
+    }
+
     function kindMark(kind, dotClass, poi) {
       if (!state.world) return `<span class="${dotClass}" data-kind="${kind}"></span>`;
-      const icon = (poi && globalRef.ABNShared?.worldScreen?.documentIcon?.(poi)) || kindMeta(kind).icon;
+      const icon = poi ? docIcon(poi) : kindMeta(kind).icon;
       return `<span class="cd-territory-kind-icon" data-kind="${kind}"><i data-lucide="${icon}"></i></span>`;
     }
 
@@ -449,6 +489,7 @@
             id: poi.id,
             title: poi.title || "",
             kind: poi.kind || "interest",
+            icon: state.world ? MAP_ICON_PREFIX + docIcon(poi) : "",
           },
         }));
       return { type: "FeatureCollection", features };
@@ -512,7 +553,7 @@
         source: POI_SOURCE_ID,
         filter: ["!", ["has", "point_count"]],
         paint: {
-          "circle-radius": 10,
+          "circle-radius": state.world ? 12 : 10,
           "circle-color": [
             "match", ["get", "kind"],
             "interest", cssVar("--color-info", "#4a90c4"),
@@ -533,12 +574,26 @@
         },
       });
 
+      if (state.world) {
+        state.map.addLayer({
+          id: POI_LAYER_IDS.icons,
+          type: "symbol",
+          source: POI_SOURCE_ID,
+          filter: ["!", ["has", "point_count"]],
+          layout: {
+            "icon-image": ["get", "icon"],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        });
+      }
+
       state.map.addLayer({
         id: POI_LAYER_IDS.selectedHalo,
         type: "circle",
         source: POI_SELECTED_SOURCE_ID,
         paint: {
-          "circle-radius": 16,
+          "circle-radius": state.world ? 18 : 16,
           "circle-color": "rgba(0, 0, 0, 0)",
           "circle-stroke-width": 3,
           "circle-stroke-color": textColor,
@@ -555,7 +610,7 @@
           "text-field": ["get", "title"],
           "text-font": ["Open Sans Semibold", "Arial Unicode MS Regular"],
           "text-size": 11,
-          "text-offset": [0, 1.8],
+          "text-offset": [0, state.world ? 2 : 1.8],
           "text-anchor": "top",
           "text-max-width": 10,
           "text-allow-overlap": false,
@@ -575,6 +630,13 @@
       ensurePoiLayersInternal();
       const source = state.map.getSource(POI_SOURCE_ID);
       if (source) source.setData(buildPoiGeoJson());
+      if (source && state.world) {
+        // Los íconos nuevos se cargan aparte; al estar listos, el mapa vuelve a dibujar los puntos.
+        const map = state.map;
+        void ensureMapIcons((state.pois || []).filter((poi) => !poi.inside).map(docIcon)).then((added) => {
+          if (added && state.map === map) map.getSource(POI_SOURCE_ID)?.setData(buildPoiGeoJson());
+        });
+      }
       syncSelectedPoiHighlight();
     }
 

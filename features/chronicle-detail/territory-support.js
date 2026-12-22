@@ -35,6 +35,7 @@
     clusters: "cd-territory-poi-clusters",
     clusterCount: "cd-territory-poi-cluster-count",
     points: "cd-territory-poi-points",
+    icons: "cd-territory-poi-icons",
     selectedHalo: "cd-territory-poi-selected-halo",
     labels: "cd-territory-poi-labels",
   };
