@@ -273,11 +273,11 @@
         rows.push(`<div class="wd-where-row">
           ${location.hidden ? '<span class="wd-muted">Ubicación desconocida</span>' : link(location)}
           ${placed && !own ? mapButton : ""}</div>`);
-        if (inherits && placed) rows.push(`${named ? `<p class="wd-where-note">${esc(named)}</p>` : ""}${zone}`);
+        if (inherits && placed) rows.push(`${named ? `<p class="wd-where-note wd-fit" data-fit title="${esc(named)}">${esc(named)}</p>` : ""}${zone}`);
       }
       if (own || (placed && !rows.length)) {
         rows.push(`<div class="wd-where-row">
-          ${named ? `<span><i data-lucide="map-pin"></i>${esc(named)}</span>` : coords(false)}${mapButton}</div>
+          ${named ? `<span><i data-lucide="map-pin"></i><span class="wd-fit" data-fit title="${esc(named)}">${esc(named)}</span></span>` : coords(false)}${mapButton}</div>
           ${zone}${named ? coords(true) : ""}`);
       }
       if (!rows.length) rows.push(`<span class="wd-muted">${organized ? "Sin ubicar" : "Sin marcar en el mapa"}</span>`);
@@ -295,6 +295,14 @@
         <div class="wd-inside">${contents.map(link).join("")}</div>
       </div>` : ""}`;
       icons(host);
+      // El lugar va en una sola línea: si no entra, pierde primero el país y después la ciudad.
+      host.querySelectorAll("[data-fit]").forEach(el => {
+        const parts = named.split(", ");
+        while (parts.length > 1 && el.scrollWidth > el.clientWidth) {
+          parts.pop();
+          el.textContent = parts.join(", ");
+        }
+      });
       host.querySelectorAll("[data-place]").forEach(a => { a.onclick = event => navigate(event, a.dataset.place); });
       host.querySelectorAll("[data-map-show]").forEach(button => { button.onclick = () => goToMap("show"); });
       const copy = host.querySelector("[data-copy]");

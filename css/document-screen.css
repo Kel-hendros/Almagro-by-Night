@@ -1054,7 +1054,8 @@ select.doc-form-input {
 }
 .wd-coords--small { justify-self: start; min-height: 0; padding-left: 24px; color: var(--wd-muted); font-size: .72rem; }
 .wd-where-note { margin: 0; padding-left: 24px; color: var(--wd-muted); font: 500 .8rem/1.35 var(--wd-ui); }
-.wd-where-row > span { align-items: flex-start; }
+.wd-fit { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wd-where-row > span > .wd-fit { flex: 1; }
 .wd-coords:hover span { text-decoration: underline; }
 .wd-coords:focus-visible { outline: 2px solid var(--wd-accent); outline-offset: 2px; border-radius: 4px; }
 .wd-coords-form { display: grid; gap: 6px; padding-bottom: 10px; margin-bottom: 8px; border-bottom: 1px solid var(--wd-line); }
