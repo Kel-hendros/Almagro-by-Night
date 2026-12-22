@@ -226,7 +226,19 @@
   // «Ubicación» responde dónde está la ficha: dentro de qué otra, y en qué punto del Mapa
   // de la crónica (propio, o el de la ficha que la contiene). Un solo menú, «Cambiar»,
   // reúne mover, marcar y quitar. «Aquí» lista aparte lo que la ficha tiene adentro.
-  function renderWhere(body, doc, navigate, { move, load, clear, goToMap }) {
+  // Acepta lo que copia un mapa: «-34.6037, -58.4381», con coma, punto y coma o espacio
+  // entre los dos números, y también decimales con coma si van separados por espacio.
+  function parseCoords(text) {
+    const clean = String(text || "").trim().replace(/[()\[\]]/g, "");
+    let parts = clean.split(/\s*[;,]\s*|\s+/).filter(Boolean);
+    if (parts.length === 4) parts = [parts[0] + "." + parts[1], parts[2] + "." + parts[3]];
+    if (parts.length !== 2 || !parts.every(part => /^[-+]?\d+(\.\d+)?$/.test(part))) return null;
+    const [lat, lng] = parts.map(Number);
+    return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+  }
+  const showCoords = mark => Number(mark.lat).toFixed(6) + ", " + Number(mark.lng).toFixed(6);
+
+  function renderWhere(body, doc, navigate, { move, load, clear, place, goToMap }) {
     const host = body.querySelector(".wd-location");
     const organized = Boolean(doc.organization) && physical(doc);
     const { location, contents = [] } = doc.organization || {};
@@ -246,7 +258,7 @@
       const canPlace = Boolean(mark?.can_place) && !doc.is_archived;
       const options = [
         organized && { id: "move", icon: "move-right", label: location ? "Mover a otra ficha" : "Poner dentro de otra ficha" },
-        canPlace && { id: "place", icon: "map-pin", label: own ? "Mover el punto del mapa" : "Marcar en el mapa" },
+        canPlace && { id: "place", icon: "map-pin", label: "Elegir en el mapa" },
         own && canPlace && { id: "clear", icon: "map-pin-off", label: "Quitar del mapa" },
       ].filter(Boolean);
       const rows = [];
@@ -256,7 +268,9 @@
           ${placed && !own ? mapButton : ""}</div>`);
       }
       if (own || (placed && !rows.length)) {
-        rows.push(`<div class="wd-where-row"><span><i data-lucide="map-pin"></i>Marcada en el mapa</span>${mapButton}</div>`);
+        rows.push(`<div class="wd-where-row">
+          <button type="button" class="wd-coords" data-copy title="Copiar coordenadas" aria-label="Copiar coordenadas ${showCoords(mark)}">
+            <i data-lucide="map-pin"></i><span>${showCoords(mark)}</span></button>${mapButton}</div>`);
       }
       if (!rows.length) rows.push(`<span class="wd-muted">${organized ? "Sin ubicar" : "Sin marcar en el mapa"}</span>`);
       const where = organized || placed || canPlace;
@@ -275,12 +289,49 @@
       icons(host);
       host.querySelectorAll("[data-place]").forEach(a => { a.onclick = event => navigate(event, a.dataset.place); });
       host.querySelectorAll("[data-map-show]").forEach(button => { button.onclick = () => goToMap("show"); });
+      const copy = host.querySelector("[data-copy]");
+      if (copy) copy.onclick = async () => {
+        const label = copy.querySelector("span");
+        try {
+          await global.navigator.clipboard.writeText(showCoords(mark));
+        } catch (_error) {
+          return;
+        }
+        label.textContent = "Copiadas";
+        setTimeout(() => { if (label.isConnected) label.textContent = showCoords(mark); }, 1400);
+      };
       const anchor = host.querySelector("[data-change]");
       if (!anchor) return;
       anchor.onclick = () => {
-        showPicker(popup, anchor, "Cambiar ubicación", `<div class="wd-menu">${options.map(option => `
+        showPicker(popup, anchor, "Cambiar ubicación", `${canPlace ? `<form class="wd-coords-form" novalidate>
+            <label for="wd-coords-input">Coordenadas</label>
+            <div class="wd-coords-field">
+              <input id="wd-coords-input" class="app-input" name="coords" inputmode="text" autocomplete="off" spellcheck="false"
+                placeholder="-34.603700, -58.438100" value="${own ? showCoords(mark) : ""}">
+              <button type="submit" class="btn btn--primary">${own ? "Mover" : "Marcar"}</button>
+            </div>
+            <small class="wd-coords-error" role="alert" hidden>Pegá latitud y longitud, por ejemplo -34.603700, -58.438100.</small>
+          </form>` : ""}
+          <div class="wd-menu">${options.map(option => `
           <button type="button" class="btn btn--ghost" data-option="${option.id}">
             <i data-lucide="${option.icon}"></i><span>${option.label}</span></button>`).join("")}</div>`);
+        const form = popup.querySelector(".wd-coords-form");
+        if (form) {
+          const input = form.elements.coords;
+          const error = form.querySelector(".wd-coords-error");
+          input.select();
+          input.oninput = () => { error.hidden = true; };
+          form.onsubmit = event => {
+            event.preventDefault();
+            const coords = parseCoords(input.value);
+            if (!coords) {
+              error.hidden = false;
+              return;
+            }
+            popup.close();
+            place(coords.lat, coords.lng);
+          };
+        }
         popup.querySelectorAll("[data-option]").forEach(button => {
           button.onclick = () => {
             const chosen = button.dataset.option;

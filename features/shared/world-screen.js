@@ -733,6 +733,11 @@
           await service.setMapMark(id, null, null);
           await refresh({ draft: getDraft() });
         }),
+        place: (lat, lng) => run(async () => {
+          await service.setMapMark(id, lat, lng);
+          changed = true;
+          await refresh({ draft: getDraft() });
+        }),
         // El Mapa vive en la crónica: la ficha se cierra y deja el pedido para esa pantalla.
         goToMap: async mode => {
           const chronicle = doc.chronicle_id;

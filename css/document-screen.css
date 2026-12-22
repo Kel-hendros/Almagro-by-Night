@@ -1040,6 +1040,26 @@ select.doc-form-input {
 .wd-where { display: grid; gap: 2px; min-width: 0; }
 .wd-where-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .wd-where-row > :first-child { min-width: 0; }
+.wd-coords {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wd-ink);
+  font: 500 .8rem/1.3 var(--app-font-mono, ui-monospace, monospace);
+  cursor: copy;
+}
+.wd-coords:hover span { text-decoration: underline; }
+.wd-coords:focus-visible { outline: 2px solid var(--wd-accent); outline-offset: 2px; border-radius: 4px; }
+.wd-coords-form { display: grid; gap: 6px; padding-bottom: 10px; margin-bottom: 8px; border-bottom: 1px solid var(--wd-line); }
+.wd-coords-form label { color: var(--wd-muted); font: 600 .74rem/1.35 var(--wd-ui); letter-spacing: .06em; text-transform: uppercase; }
+.wd-coords-field { display: flex; gap: 6px; }
+.wd-coords-field input { flex: 1; min-width: 0; font: 500 .85rem/1.3 var(--app-font-mono, ui-monospace, monospace); }
+.wd-coords-field .btn { font: 600 .85rem/1 var(--wd-ui); }
+.wd-coords-error { color: var(--color-danger); font: 500 .78rem/1.35 var(--wd-ui); }
 .wd-menu { display: grid; gap: 2px; }
 .wd-menu .btn { justify-content: flex-start; gap: 10px; height: auto; min-height: 38px; text-align: left; font: 500 .88rem/1.3 var(--wd-ui); }
 .wd-menu .btn svg { width: 16px; height: 16px; flex: none; }
