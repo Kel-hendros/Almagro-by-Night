@@ -199,21 +199,38 @@
     const canAdd = candidates.length && !doc.is_archived && (author || doc.kind !== "note");
     const manage = author && !doc.is_archived;
     const creator = doc.people.find(p => p.id === doc.author_id);
+    // Una cara por participante; el nombre y el permiso aparecen debajo al pasar o enfocar.
+    const face = (person, role, clickable) => {
+      const name = person?.name || "Participante anterior";
+      const attrs = `class="wd-face${role === "Autor" ? " wd-face--author" : ""}" data-tip="${esc(name + " · " + role)}"
+        aria-label="${esc(name + ", " + role)}"`;
+      const picture = portrait({ name, avatar: person?.avatar });
+      return clickable
+        ? `<button type="button" ${attrs} data-person="${esc(person.id)}" aria-haspopup="dialog">${picture}</button>`
+        : `<span ${attrs} role="img" tabindex="0">${picture}</span>`;
+    };
+    const total = members.length + 1;
+    const summary = total === 1 ? "Solo el autor" : total + " participantes";
     host.innerHTML = `
       <div class="wd-label"><h3>Participantes</h3>
         ${canAdd ? `<button class="btn-icon btn-icon--plain btn-icon--md" type="button"
           data-add aria-haspopup="dialog" aria-label="Agregar participante" title="Agregar participante"><i data-lucide="plus"></i></button>` : ""}
       </div>
-      <div class="wd-chips">
-        ${chip(creator, { readonly: true, statusLabel: "Autor" })}
-        ${members.map(p => chip(p, {
-          readonly: !manage,
-          statusLabel: labels[p.permission],
-          dataAttrs: { "data-person": p.id, "aria-label": p.name + ", " + labels[p.permission],
-            ...(manage ? { "aria-haspopup": "dialog" } : {}) },
-        })).join("")}
+      <div class="wd-faces">
+        ${face(creator, "Autor", false)}
+        ${members.map(p => face(p, labels[p.permission], manage)).join("")}
       </div>
+      <p class="wd-faces-caption" aria-hidden="true">${esc(summary)}</p>
       <dialog class="app-popover wd-picker" aria-label="Participantes"></dialog>`;
+    const caption = host.querySelector(".wd-faces-caption");
+    const faces = host.querySelector(".wd-faces");
+    const tell = event => {
+      const target = event.target.closest?.(".wd-face");
+      caption.textContent = target ? target.dataset.tip : summary;
+      caption.classList.toggle("wd-faces-caption--named", Boolean(target));
+    };
+    faces.onmouseover = faces.onfocusin = tell;
+    faces.onmouseleave = faces.onfocusout = () => tell({ target: document.createElement("i") });
     if (!canAdd && !manage) return;
     const popup = host.querySelector(".wd-picker");
     let anchor;
@@ -651,13 +668,13 @@
       body.innerHTML = `<div class="wd-content${doc.title.length > 20 ? " wd-long-title" : ""}">
         <div class="wd-reading">
           <div class="wd-story">
-            ${doc.src ? `<img class="wd-cover" src="${esc(doc.src)}" alt="${esc(doc.title)}">` : ""}
             <article class="doc-markdown"></article>
           </div>
           <section class="wd-related" aria-label="Relacionados"></section>
           <section class="wd-comments" aria-label="Comentarios"></section>
         </div>
         <aside class="wd-details" aria-label="Detalles del documento">
+          ${doc.src ? `<img class="wd-cover" src="${esc(doc.src)}" alt="${esc(doc.title)}">` : ""}
           <section class="wd-location" aria-label="Ubicación" hidden></section>
           <section class="wd-map" aria-label="En el mapa" hidden></section>
           <section class="wd-people" aria-label="Participantes"></section>
