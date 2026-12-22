@@ -729,6 +729,62 @@ drop policy if exists world_images_delete on storage.objects;
 create policy world_images_delete on storage.objects for delete to authenticated
   using (bucket_id='world-documents' and public.world_image_access(name) in ('editor','author'));
 
+-- Chinchetas del mapa: `[[Título]]` en la nota abre una ficha de Mundo, no solo una
+-- revelación anterior. Reemplaza la función de map_pins_open_link.sql (no volver a
+-- aplicar ese archivo después de este). Las notas del Diario quedan fuera.
+-- El narrador abre la ficha con ese título que ya puede leer. A un jugador, abrirla
+-- desde una chincheta revelada cuya nota la nombra lo suma como lector; solo vale
+-- para fichas de un narrador o del creador de la crónica, para que un título repetido
+-- no entregue la ficha privada de otro jugador.
+create or replace function public.open_map_pin_link(p_pin_id uuid, p_title text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := public.ent_my_player_id();
+  v_title text := lower(btrim(coalesce(p_title, '')));
+  v_scene uuid; v_chronicle uuid; v_shown boolean; v_body text; v_role text;
+  d public.world_documents;
+begin
+  if actor is null or v_title = '' then return null; end if;
+  select p.scene_id, p.shown_to_players, lower(p.body), s.chronicle_id
+    into v_scene, v_shown, v_body, v_chronicle
+    from public.map_pins p join public.map_scenes s on s.id = p.scene_id
+    where p.id = p_pin_id;
+  if v_scene is null then return null; end if;
+  v_role := public.map_scene_role(v_scene);
+  if v_role is null then return null; end if;
+
+  if v_role = 'narrator' then
+    select w.* into d from public.world_documents w
+      where w.chronicle_id = v_chronicle and w.kind <> 'note'
+        and lower(btrim(w.title)) = v_title and public.world_access(w.id) is not null
+      order by w.created_at limit 1;
+    return d.id;
+  end if;
+
+  if not coalesce(v_shown, false)
+    or (strpos(v_body, '[[' || v_title || ']]') = 0 and strpos(v_body, '[[' || v_title || '|') = 0) then
+    return null;
+  end if;
+  select w.* into d from public.world_documents w
+    where w.chronicle_id = v_chronicle and w.kind <> 'note' and not w.is_archived
+      and lower(btrim(w.title)) = v_title
+      and (exists(select 1 from public.chronicle_participants cp
+            where cp.chronicle_id = v_chronicle and cp.player_id = w.author_id and cp.role = 'narrator')
+        or exists(select 1 from public.chronicles c where c.id = v_chronicle and c.creator_id = w.author_id))
+    order by w.created_at limit 1;
+  if d.id is null then return null; end if;
+  if d.revelation_id is not null then
+    insert into public.revelation_players(revelation_id, player_id) values (d.id, actor)
+      on conflict do nothing;
+  end if;
+  insert into public.world_participants(document_id, player_id, permission)
+    values (d.id, actor, 'reader') on conflict (document_id, player_id) do nothing;
+  return d.id;
+end;
+$$;
+revoke all on function public.open_map_pin_link(uuid, text) from public, anon;
+grant execute on function public.open_map_pin_link(uuid, text) to authenticated;
+
 revoke all on function public.world_member(uuid,uuid), public.world_source_changed() from public,anon,authenticated;
 do $$
 declare f regprocedure;

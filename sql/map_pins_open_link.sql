@@ -3,6 +3,9 @@
 -- Solo agrega: una función nueva. No toca ni borra datos, ni cambia nada de lo que ya existe.
 -- Requiere map_pins.sql y las revelaciones (revelations, revelation_players).
 --
+-- Con Mundo instalado, sql/world_documents.sql reemplaza esta función por una que busca fichas
+-- de Mundo. No volver a aplicar este archivo después de aquel.
+--
 -- La nota de una chincheta puede nombrar una revelación entre corchetes dobles
 -- (`[[Carta de Zarlanga]]`). Esta función busca la revelación con ese título en la crónica de la
 -- escena y devuelve su id, o null si no hay ninguna o quien pregunta no puede abrirla.

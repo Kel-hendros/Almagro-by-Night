@@ -2,7 +2,8 @@
 //
 // En Atlas la nota de un POI es un archivo de Obsidian. Acá la nota es del POI y del
 // encuentro: un texto, que puede nombrar documentos de la crónica entre corchetes dobles
-// (`[[Carta de Zarlanga]]`). Por ahora los enlaces buscan una Revelación con ese título y la abren.
+// (`[[Carta de Zarlanga]]`). Los enlaces buscan por título una ficha de Mundo (PNJ, lugar, objeto,
+// grupo o conocimiento) y la abren. Sin Mundo instalado, buscan una Revelación.
 //
 // Qué se muestra y qué se guarda lo dice el motor (`PinNote`); acá se dibuja como una ventana de Atlas.
 (function initMapScenePinNote(global) {
@@ -90,9 +91,18 @@
     return { id: data?.[0]?.id ?? null, error };
   }
 
+  /** Lo mismo con Mundo instalado: una ficha con ese título, que no sea una nota del Diario. */
+  async function findVisible(title, chronicleId) {
+    if (!(await global.ABNShared?.worldService?.available?.())) return findRevelation(title, chronicleId);
+    const exact = title.replace(/[\\%_]/g, (char) => `\\${char}`);
+    const { data, error } = await global.supabase.from("world_documents").select("id")
+      .eq("chronicle_id", chronicleId).neq("kind", "note").eq("is_archived", false).ilike("title", exact).order("created_at").limit(1);
+    return { id: data?.[0]?.id ?? null, error };
+  }
+
   /**
-   * Abre el documento de la crónica que nombra un enlace. Por ahora, una Revelación con ese título.
-   * A un jugador, abrirlo desde un POI revelado se la entrega (`open_map_pin_link`).
+   * Abre la ficha de la crónica que nombra un enlace: la busca por título `open_map_pin_link`.
+   * A un jugador, abrirla desde un POI revelado lo suma como lector.
    */
   async function openLink(title) {
     const alert = (message) => global.ABNShared?.modal?.alert?.(message, { title: "Enlace" });
@@ -106,10 +116,10 @@
       failed = error;
     }
     // Sin esa función (o si falló), se busca entre lo que quien mira ya puede ver.
-    if (!found && (failed || !open.note.id)) ({ id: found, error: failed } = await findRevelation(title, open.chronicleId));
+    if (!found && (failed || !open.note.id)) ({ id: found, error: failed } = await findVisible(title, open.chronicleId));
     if (!found) {
       if (failed) void alert("No se pudo buscar ese documento.");
-      else void alert(open.note.canEdit ? `No hay una revelación llamada "${title}" en esta crónica.` : "Todavía no tenés acceso a ese documento.");
+      else void alert(open.note.canEdit ? `No encontré un documento llamado "${title}" que puedas abrir en esta crónica.` : "Todavía no tenés acceso a ese documento.");
       return;
     }
     global.ABNShared?.revelationScreen?.showForPlayer?.({ revelationId: found });
@@ -251,7 +261,7 @@
     text.addEventListener("input", () => { values.body = text.value; });
     left.append(
       field("Nombre", name),
-      field("Nota", text, "Para enlazar una revelación, escribí su título entre corchetes dobles: [[Carta de Zarlanga]]."),
+      field("Nota", text, "Para enlazar un documento de Mundo, escribí su título entre corchetes dobles: [[Carta de Zarlanga]]."),
     );
 
     const right = element("div", "atlas-edit-token__column map-scene__settings-column");
