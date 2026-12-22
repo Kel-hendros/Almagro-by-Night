@@ -838,8 +838,15 @@
     });
 
     // Hide context menu on regular click
-    state.map.on("click", () => {
+    state.map.on("click", (event) => {
       hideContextMenu();
+      // Con Mundo, un clic fuera de todo punto quita la selección y su etiqueta.
+      if (!state.world || !state.selectedPoiId || state.drawingZone || state.placingPoi) return;
+      const hit = state.map.queryRenderedFeatures(event.point, { layers: [POI_LAYER_IDS.points, POI_LAYER_IDS.clusters] });
+      if (hit.length) return;
+      state.selectedPoiId = null;
+      syncSelectedPoiHighlight();
+      updatePoiListSelection();
     });
 
     // Right-click context menu

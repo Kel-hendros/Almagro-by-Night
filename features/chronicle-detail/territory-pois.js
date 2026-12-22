@@ -88,22 +88,16 @@
         .sort((a, b) => collator.compare(a.title || "", b.title || ""));
       const node = document.createElement("div");
       node.className = "cd-territory-doc-label";
-      const row = (item, extra) => `
+      const row = (item) => `
         <div class="cd-territory-doc-label-row${item.id === poi.id ? " selected" : ""}">
           ${kindMark(item.kind, "cd-territory-list-item-dot", item)}
           <span class="cd-territory-doc-label-name">${globalRef.escapeHtml?.(item.title || "") ?? ""}</span>
           <button type="button" class="btn-icon cd-territory-doc-label-btn" data-open="${item.id}" title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></button>
-          ${extra || ""}
         </div>`;
-      node.innerHTML = row(owner, '<button type="button" class="btn-icon cd-territory-doc-label-btn" data-dismiss title="Quitar selección" aria-label="Quitar selección"><i data-lucide="x"></i></button>')
+      node.innerHTML = row(owner)
         + (inside.length ? `<div class="cd-territory-doc-label-inside"><span class="cd-territory-doc-label-heading">Aquí</span>${inside.map((item) => row(item)).join("")}</div>` : "");
       node.querySelectorAll("[data-open]").forEach((button) => {
         button.addEventListener("click", () => selectPoiForEditing(button.dataset.open, { open: true }));
-      });
-      node.querySelector("[data-dismiss]").addEventListener("click", () => {
-        state.selectedPoiId = null;
-        syncSelectedPoiHighlight();
-        updatePoiListSelection();
       });
       state.worldLabel = new maplibre.Popup({
         closeButton: false, closeOnClick: false, anchor: "bottom", offset: 20,
@@ -416,8 +410,10 @@
           item.addEventListener("click", (event) => {
             const poiId = item.dataset.poiId;
             if (!poiId) return;
+            // Antes de elegir: al elegir se redibuja el renglón y el ícono tocado deja de estar en él.
+            const open = Boolean(event.target.closest("[data-open-doc]"));
             handlePoiListItemClick(poiId);
-            if (event.target.closest("[data-open-doc]")) selectPoiForEditing(poiId, { open: true });
+            if (open) selectPoiForEditing(poiId, { open: true });
           });
           item.querySelector("[data-open-doc]")?.addEventListener("keydown", (event) => {
             if (event.key !== "Enter" && event.key !== " ") return;
