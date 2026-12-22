@@ -870,9 +870,9 @@ select.doc-form-input {
   height: auto;
   max-height: calc((var(--wd-side) - 24px) * 1.5);
   margin: 0 0 14px;
-  border: 1px solid var(--wd-line);
+  /* Las cartas del vault traen su marco y esquinas transparentes: la sombra sigue su silueta. */
   border-radius: 10px;
-  box-shadow: var(--shadow-md);
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / .28));
   object-fit: cover;
   object-position: top center;
   cursor: zoom-in;
