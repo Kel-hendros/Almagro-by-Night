@@ -870,9 +870,8 @@ select.doc-form-input {
   height: auto;
   max-height: calc((var(--wd-side) - 24px) * 1.5);
   margin: 0 0 14px;
-  /* Las cartas del vault traen su marco y esquinas transparentes: la sombra sigue su silueta. */
-  border-radius: 10px;
-  filter: drop-shadow(0 6px 14px rgb(0 0 0 / .28));
+  /* Sin marco ni sombra propios: las cartas del vault ya traen los suyos dentro del archivo,
+     y una sombra agregada se cortaba contra el borde de la barra. */
   object-fit: cover;
   object-position: top center;
   cursor: zoom-in;
