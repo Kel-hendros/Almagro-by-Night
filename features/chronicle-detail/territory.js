@@ -328,6 +328,8 @@
     if (state.routeGuardBound) return;
     addManagedListener(global, "hashchange", () => {
       const nextHash = String(global.location.hash || "").replace(/^#/, "");
+      // La ficha de Mundo se abre como capa encima: el mapa sigue vivo debajo.
+      if (global.ABNShared?.worldScreen?.ownsHash?.(nextHash)) return;
       if (!nextHash.startsWith("chronicle")) {
         destroy();
       }

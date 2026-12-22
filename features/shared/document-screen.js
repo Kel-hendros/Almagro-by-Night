@@ -54,7 +54,7 @@
 
   function bindListeners() {
     if (bound) return;
-    closeBtn?.addEventListener("click", () => close("close-button"));
+    closeBtn?.addEventListener("click", () => requestClose("close-button"));
     document.addEventListener("keydown", onKeyDown);
     window.addEventListener("hashchange", onHashChange);
     document.addEventListener("click", onNavigationClickCapture, true);
@@ -63,14 +63,33 @@
 
   function onKeyDown(event) {
     if (event.key === "Escape" && isOpen()) {
-      close("escape");
+      requestClose("escape");
     }
   }
 
-  function onHashChange() {
-    if (isOpen()) {
-      close("route-change");
+  // Una sesión puede decidir qué pasa al pedir salir (por ejemplo, volver un paso en la
+  // URL) en vez de cerrarse sin más.
+  function requestClose(reason) {
+    if (typeof currentSession?.onRequestClose === "function") {
+      currentSession.onRequestClose({ reason });
+      return;
     }
+    close(reason);
+  }
+
+  // Una sesión con URL propia sigue abierta mientras la URL siga siendo suya.
+  function onHashChange() {
+    if (!isOpen()) return;
+    if (currentSession?.keepOnHash?.(window.location.hash)) return;
+    close("route-change");
+  }
+
+  function setCloseButton(icon, label) {
+    if (!closeBtn) return;
+    closeBtn.classList.toggle("ds-close-btn--labeled", Boolean(label));
+    closeBtn.setAttribute("aria-label", label || "Cerrar");
+    closeBtn.innerHTML = `<i data-lucide="${escapeHtml(icon || "x")}"></i>${label ? `<span>${escapeHtml(label)}</span>` : ""}`;
+    global.lucide?.createIcons({ nodes: [closeBtn] });
   }
 
   function onNavigationClickCapture(event) {
@@ -305,6 +324,7 @@
 
     overlay.classList.remove("active");
     overlay.removeAttribute("data-doc-type");
+    setCloseButton();
     resetBody();
     resetFooter();
     actionsEl.innerHTML = "";
@@ -327,6 +347,8 @@
     const session = {
       id: ++sessionSeq,
       onClosed: typeof options.onClosed === "function" ? options.onClosed : null,
+      onRequestClose: typeof options.onRequestClose === "function" ? options.onRequestClose : null,
+      keepOnHash: typeof options.keepOnHash === "function" ? options.keepOnHash : null,
       actions: [],
       footerActions: [],
       actionsMap: new Map(),
@@ -369,6 +391,7 @@
         .forEach((cls) => bodyEl.classList.add(cls));
     }
 
+    setCloseButton(options.closeIcon, options.closeLabel);
     setTitle(session, options.title || "");
     setSubtitle(session, options.subtitle || "");
     setTags(session, options.tags || []);

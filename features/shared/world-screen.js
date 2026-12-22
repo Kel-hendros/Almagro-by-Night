@@ -410,26 +410,149 @@
     return () => ({ text: draftText(), open: !composer.hidden, characterId: author.id });
   }
 
-  function open({ id, chronicleId, initialKind = "note", canCreateKnowledge = false, sheetId, onSaved, onClosed } = {}) {
+  // La ficha es una capa a pantalla completa con URL propia (`#entity?id=…`). Abrirla suma
+  // una entrada al historial sin recargar la pantalla de abajo; «Volver» y el atrás del
+  // navegador hacen lo mismo. `abnWorld` cuenta las entradas sumadas desde esa pantalla.
+  const ROUTE = "entity";
+  let layer = null;
+  let worldOn = false;
+  const urlOf = target => "#" + ROUTE + "?id=" + encodeURIComponent(target);
+  function routeOf(hash) {
+    const [base, query = ""] = String(hash || "").replace(/^#/, "").split("?");
+    return base === ROUTE ? new URLSearchParams(query) : null;
+  }
+  const ownsHash = hash => worldOn && Boolean(routeOf(hash));
+  const depth = () => global.history.state?.abnWorld || 0;
+  const pushEntry = hash => global.history.pushState({ abnWorld: depth() + 1 }, "", hash);
+  // Deja la URL en la pantalla desde la que se abrió la capa.
+  function unwind() {
+    const steps = depth();
+    if (!steps) return Promise.resolve(false);
+    return new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        global.removeEventListener("popstate", done);
+        resolve(true);
+      };
+      const timer = setTimeout(done, 1000);
+      global.addEventListener("popstate", done);
+      global.history.go(-steps);
+    });
+  }
+  function goToChronicle(chronicle, tab = "mundo") {
+    if (chronicle) sessionStorage.setItem("chronicle-tab", tab);
+    global.location.replace(chronicle ? "#chronicle?id=" + encodeURIComponent(chronicle) : "#chronicles");
+  }
+  // El enrutador delega acá cuando la URL es de una ficha: un enlace pegado, una recarga
+  // o el atrás/adelante del navegador entre fichas.
+  function handleRoute(params) {
+    worldOn = true;
+    const target = params.get("id");
+    if (layer) {
+      if (target) layer.goto(target);
+      return;
+    }
+    // Una creación a medias no se puede retomar desde la URL.
+    if (!target) return goToChronicle(params.get("new"));
+    open({ id: target, fromRoute: true });
+  }
+
+  function open({ id, chronicleId, initialKind = "note", canCreateKnowledge = false, sheetId, onSaved, onClosed, fromRoute = false } = {}) {
     let doc, busy = false, closed = false, changed = false;
-    const history = [];
+    let editing = false;
+    let isDirty = () => false;
+    const trail = [];
+    const firstId = id;
     let getDraft = () => null;
     let mentions;
     let localImage;
-    const api = shared.documentScreen.open({
+    worldOn = true;
+    layer?.dismiss();
+    if (!fromRoute) pushEntry(id ? urlOf(id) : "#" + ROUTE + "?new=" + encodeURIComponent(chronicleId || ""));
+    const screen = shared.documentScreen.open({
       docType: "world", title: id ? "Cargando…" : "Nuevo documento",
+      closeIcon: "arrow-left", closeLabel: "Volver",
+      onRequestClose: () => { void back(); },
+      keepOnHash: hash => Boolean(routeOf(hash)),
       onClosed() {
         closed = true;
+        if (layer === session) layer = null;
         sizeObserver.disconnect();
         shared.imageLightbox.close();
         mentions?.close();
         releasePreview();
-        const original = history[0]?.id || id;
+        const original = firstId || id;
         if (changed) onSaved?.({ noteId: original, id: original });
         onClosed?.(doc);
       },
     });
+    // Cerrar desde el código también deja la URL donde estaba.
+    const api = { ...screen, close: () => exit() };
+    const session = {
+      goto: target => {
+        if (closed || target === id) return;
+        void refresh({ target, back: trail.at(-1)?.id === target, lenient: true }).catch(() => {});
+      },
+      dismiss: () => screen.close(),
+    };
+    layer = session;
     const body = api.getBody();
+
+    function fallback() {
+      const under = global.abnCurrentRoute?.();
+      if (under) return global.location.replace("#" + under);
+      goToChronicle(doc?.chronicle_id || chronicleId, doc?.kind === "note" ? "diario" : "mundo");
+    }
+    // Un paso atrás: la ficha anterior o la pantalla desde la que se llegó.
+    function leave() {
+      if (depth()) global.history.back();
+      else fallback();
+    }
+    async function exit() {
+      const pushed = depth();
+      screen.close();
+      if (pushed) await unwind();
+      else fallback();
+    }
+    async function back() {
+      // Leyendo siempre se puede volver, aunque una carga siga en curso.
+      if (closed || (editing && busy)) return;
+      if (editing && isDirty() && !await shared.modal.confirm("Hay cambios sin guardar. ¿Descartarlos?", { confirmLabel: "Descartar" })) return;
+      if (closed) return;
+      if (editing && doc) return read(getDraft());
+      leave();
+    }
+    function unavailable() {
+      editing = false;
+      api.setTitle("Ficha no disponible");
+      api.setSubtitle("");
+      api.setTags([]);
+      api.setActions([]);
+      api.setFooterActions([]);
+      body.innerHTML = `<div class="wd-empty">
+        <i data-lucide="lock" aria-hidden="true"></i>
+        <h3>No tenés acceso a esta ficha</h3>
+        <p>Puede que ya no exista, que esté archivada o que no la hayan compartido con vos. Pedile acceso a quien te pasó el enlace.</p>
+        <button type="button" class="btn btn--ghost" data-leave><i data-lucide="arrow-left"></i>Volver</button>
+      </div>`;
+      body.querySelector("[data-leave]").onclick = leave;
+      icons(body);
+    }
+    async function copyLink() {
+      const target = id;
+      const link = global.location.origin + global.location.pathname + urlOf(target);
+      try {
+        await global.navigator.clipboard.writeText(link);
+      } catch (_error) {
+        await shared.modal.alert(link, { title: "Enlace de la ficha" });
+        return;
+      }
+      if (closed || id !== target || editing) return;
+      api.updateAction("link", { icon: "check", title: "Enlace copiado" });
+      setTimeout(() => {
+        if (!closed && id === target && !editing) api.updateAction("link", { icon: "link", title: "Copiar enlace" });
+      }, 1600);
+    }
     // El alto útil varía con el título y las etiquetas. Mantener el scroll del
     // documento en ds-body para conservar la posición al seguir enlaces.
     const sizeObserver = new ResizeObserver(([entry]) => {
@@ -452,31 +575,31 @@
         if (!closed) body.removeAttribute("aria-busy");
       }
     }
-    async function refresh({ draft = null, posted = false, target = id, back = false } = {}) {
+    // `lenient`: la URL ya cambió (atrás/adelante del navegador), así que una ficha que no se
+    // puede leer se muestra como no disponible en vez de avisar y quedarse en la anterior.
+    async function refresh({ draft = null, posted = false, target = id, back = false, lenient = false } = {}) {
       const next = await service.get(target);
       if (closed) return;
       if (!next) {
+        if (target !== id && !lenient) throw new Error("El documento ya no existe o no tenés acceso.");
         if (target !== id) {
-          if (back) history.pop();
-          throw new Error("El documento ya no existe o no tenés acceso.");
+          if (back) trail.pop();
+          else if (doc) trail.push({ id, title: doc.title, scroll: body.scrollTop, draft: null });
+          id = target;
         }
-        api.setTitle("Documento no disponible");
-        api.setSubtitle("");
-        api.setTags([]);
-        api.setActions([]);
-        api.setFooterActions([]);
-        body.textContent = "El documento ya no existe o no tenés acceso.";
+        doc = null;
+        unavailable();
         return;
       }
       next.src = await service.imageUrl(next.image_url);
       if (closed) return;
       let scroll = 0;
       if (back) {
-        const last = history.pop();
+        const last = trail.pop();
         draft = last.draft;
         scroll = last.scroll;
       } else if (id !== target) {
-        history.push({ id, title: doc.title, scroll: body.scrollTop, draft: getDraft() });
+        trail.push({ id, title: doc?.title || "", scroll: body.scrollTop, draft: doc ? getDraft() : null });
       }
       const moving = id !== target || back;
       id = target;
@@ -488,19 +611,24 @@
     function navigate(event, target) {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      run(() => refresh({ target, back: history.at(-1)?.id === target }));
+      if (target === id) return;
+      // La URL cambia recién cuando la ficha se pudo abrir.
+      run(async () => {
+        await refresh({ target });
+        if (!closed) pushEntry(urlOf(target));
+      });
     }
     function read(draft = null) {
+      editing = false;
+      isDirty = () => false;
       mentions?.close();
       mentions = null;
       releasePreview();
       const owner = isAuthor(doc);
-      const actions = [];
-      const previous = history.at(-1);
-      if (previous) actions.push({
-        id: "back", icon: "arrow-left", label: "Volver", ariaLabel: "Volver", title: "Volver a " + previous.title,
-        onClick: () => run(() => refresh({ target: previous.id, back: true })),
-      });
+      const actions = [{
+        id: "link", kind: "icon", icon: "link", title: "Copiar enlace", ariaLabel: "Copiar enlace",
+        className: "btn-icon--plain btn-icon--md", onClick: () => { void copyLink(); },
+      }];
       if (owner || doc.permission === "editor") actions.push({
         id: "edit", label: "Editar", ariaLabel: "Editar", icon: "pencil", variant: "ghost", onClick: () => { if (!busy) edit(); },
       });
@@ -565,18 +693,20 @@
           await refresh({ draft: getDraft() });
         }),
         // El Mapa vive en la crónica: la ficha se cierra y deja el pedido para esa pantalla.
-        goToMap: mode => {
+        goToMap: async mode => {
+          const chronicle = doc.chronicle_id;
           sessionStorage.setItem("abn-world-map-intent", JSON.stringify({
-            chronicleId: doc.chronicle_id, id, title: doc.title, mode,
+            chronicleId: chronicle, id, title: doc.title, mode,
           }));
-          api.close();
+          screen.close();
+          await unwind();
           const tab = document.querySelector('#chronicle-tabs .app-tab[data-tab="territorio"]');
-          const here = new URLSearchParams(global.location.hash.split("?")[1] || "").get("id") === doc.chronicle_id;
+          const here = new URLSearchParams(global.location.hash.split("?")[1] || "").get("id") === chronicle;
           if (tab && here && global.location.hash.startsWith("#chronicle?")) {
             tab.click();
             global.ABNChronicleDetail?.territory?.consumeMapIntent?.();
           } else {
-            global.location.hash = "chronicle?id=" + encodeURIComponent(doc.chronicle_id);
+            global.location.hash = "chronicle?id=" + encodeURIComponent(chronicle);
           }
         },
       });
@@ -710,6 +840,7 @@
     }
 
     function edit() {
+      editing = true;
       sizeObserver.disconnect();
       const canChoose = !doc && initialKind !== "note";
       const choices = kinds.filter(k => k.key !== "note" && (k.key !== "knowledge" || canCreateKnowledge));
@@ -723,7 +854,7 @@
         canChoose ? "file-plus-2" : type.icon);
       api.setSubtitle(doc ? "" : "Solo vos hasta que agregues participantes");
       api.setFooterActions([
-        { id: "cancel", label: "Cancelar", onClick: () => { if (!busy) doc ? read(getDraft()) : api.close(); } },
+        { id: "cancel", label: "Cancelar", onClick: () => { void back(); } },
         { id: "save", label: saveLabel, icon: "check", variant: "primary", onClick: () => form.requestSubmit() },
       ]);
       body.innerHTML = `<form class="doc-form-wrap wd-form">
@@ -787,6 +918,12 @@
         });
       }
       renderTags();
+      const snapshot = () => JSON.stringify([
+        title.value, mentions.markdown(), subtype.value, tags.values, form.elements.kind?.value || "",
+        Boolean(imageValues().file), imageValues().removeImage,
+      ]);
+      const initial = snapshot();
+      isDirty = () => snapshot() !== initial;
       form.onsubmit = event => {
         event.preventDefault();
         if (!title.value.trim()) { title.focus(); return; }
@@ -801,6 +938,8 @@
               id = await service.create(chronicleId, form.elements.kind?.value || type.key,
                 values.title, values.body, tags.values, values.subtypeId);
               changed = true;
+              // La entrada «nueva» del historial pasa a ser la de la ficha creada.
+              if (routeOf(global.location.hash)) global.history.replaceState(global.history.state, "", urlOf(id));
               if (values.file) {
                 doc = await service.get(id);
                 await service.save(doc, values);
@@ -823,5 +962,5 @@
     else edit();
     return api;
   }
-  shared.worldScreen = { open, kinds, kind, kindLabel, subtypeOf, documentIcon, showPicker };
+  shared.worldScreen = { open, handleRoute, ownsHash, kinds, kind, kindLabel, subtypeOf, documentIcon, showPicker };
 })(window);
