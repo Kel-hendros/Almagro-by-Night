@@ -165,6 +165,10 @@ function initials(name: string): string {
 
 const hexColor = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
 
+/** Una ficha que se percibe sin verse: gris, para no decir de quién es. */
+const SENSED_RING = '#9a9a9a';
+const SENSED_FILL = '#4a4a4a';
+
 /** Lado, en píxeles, del arte que se dibuja para un token sin retrato. */
 const INITIALS_ART_SIZE = 256;
 
@@ -228,6 +232,8 @@ export class TokenLayer {
   private readonly initialsArts = new Map<string, Texture>();
   private destroyed = false;
   private hidden: ReadonlySet<string> = new Set();
+  private sensed: ReadonlySet<string> = new Set();
+  private plainArt?: Texture;
   private readonly hiddenIcon = new HiddenTokenIcon();
   /** El zoom con que se pusieron los carteles de altura: tienen un tamaño fijo en la pantalla. */
   private chipZoom = 0;
@@ -279,6 +285,23 @@ export class TokenLayer {
   /** Si los tokens responden al puntero; no mientras el narrador edita la escena. */
   setInteractive(on: boolean): void {
     this.container.eventMode = on ? 'passive' : 'none';
+  }
+
+  /**
+   * Los tokens de `ids` se perciben sin verse (por tacto): se dibujan como una ficha lisa, sin
+   * imagen, iniciales, color propio, nombre ni cartel de altura.
+   */
+  setSensed(ids: ReadonlySet<string>): void {
+    const before = this.sensed;
+    this.sensed = ids;
+    for (const [id, view] of this.views) {
+      if (before.has(id) !== ids.has(id)) this.draw(view, view.drawn, view.drawnGridSize);
+    }
+    this.deps.requestRender();
+  }
+
+  isSensed(id: string): boolean {
+    return this.sensed.has(id);
   }
 
   /** Los tokens de `ids` no se muestran: quien mira no los ve. */
@@ -363,6 +386,7 @@ export class TokenLayer {
     this.container.destroy({ children: true });
     this.views.clear();
     for (const texture of this.initialsArts.values()) texture.destroy(true);
+    this.plainArt?.destroy(true);
     for (const [url, texture] of this.portraits) if (texture) void unloadAsset(url === ARM ? ARM_SHEET : url);
   }
 
@@ -440,12 +464,14 @@ export class TokenLayer {
       showRing: !(token.resource?.kind === 'archetype' && token.resource.summonType === 'tentacle'),
       kind: 'token', id: token.id, x: 0, y: 0, size: token.size, imagePath: token.imageUrl ?? '', ringColor: hexColor(token.color),
     };
-    const art = this.artOf(token);
-    const animation = token.imageUrl === ARM && this.portraits.get(ARM) === art
+    const plain = this.sensed.has(token.id);
+    if (plain) entity.ringColor = SENSED_RING;
+    const art = plain ? this.plain() : this.artOf(token);
+    const animation = !plain && token.imageUrl === ARM && this.portraits.get(ARM) === art
       ? new AnimatedPortrait(art, token.id) : null;
     let cropped: Texture | undefined;
     const frame = token.portraitFrames?.circle;
-    if (!animation && frame && token.imageUrl && this.portraits.get(token.imageUrl) === art) {
+    if (!plain && !animation && frame && token.imageUrl && this.portraits.get(token.imageUrl) === art) {
       const { x, y, width: side } = circleBox(art.width, art.height, frame);
       const size = Math.min(768, Math.ceil(side));
       const target = textureCanvas(size, size);
@@ -470,7 +496,7 @@ export class TokenLayer {
       // Un token oculto lo ve solo el narrador: a medias y con el ojo tachado, como en Atlas.
       group.alpha = token.hidden ? HIDDEN_TOKEN_ALPHA : 1;
       this.hiddenIcon.update(group, !!token.hidden);
-      if (token.showNameplate && token.name.trim()) view.root.addChild(nameplate(token.name.trim(), group.tokenSize));
+      if (!plain && token.showNameplate && token.name.trim()) view.root.addChild(nameplate(token.name.trim(), group.tokenSize));
       // El grupo de Atlas no atiende al puntero: el token se agarra de todo su círculo, anillo incluido.
       this.syncPortrait(view);
       this.dress(view, view.drawn);
@@ -489,7 +515,7 @@ export class TokenLayer {
     if (!group) return;
     // Gira el arte y el anillo, no el token: su nombre y su cartel quedan derechos (`updateTokenRotation` de Atlas).
     this.factory.updateTokenRotation(group, token.rotation ?? 0);
-    const text = heightChipText(token, this.deps.measurement());
+    const text = this.sensed.has(token.id) ? '' : heightChipText(token, this.deps.measurement());
     if (text) {
       view.chip ??= new HeightChip();
       if (!view.chip.view.parent) view.root.addChild(view.chip.view);
@@ -522,6 +548,18 @@ export class TokenLayer {
     delete view.animation;
     view.cropped?.destroy(true);
     delete view.cropped;
+  }
+
+  /** El arte de una ficha que solo se percibe: un disco liso. */
+  private plain(): Texture {
+    if (!this.plainArt) {
+      const drawn = textureCanvas(8, 8);
+      if (!drawn) return Texture.WHITE;
+      drawn.context.fillStyle = SENSED_FILL;
+      drawn.context.fillRect(0, 0, 8, 8);
+      this.plainArt = new Texture({ source: new CanvasSource({ resource: drawn.canvas }) });
+    }
+    return this.plainArt;
   }
 
   /** El retrato del token si ya cargó; si no, sus iniciales, y el retrato se pide. */

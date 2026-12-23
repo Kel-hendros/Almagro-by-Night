@@ -202,9 +202,18 @@ Probado en local como narrador: el poder aparece con Auspex 1 y no aparece Ojos 
 Protean; al encenderlo, en «Ver como» el disco crece y se percibe a un enemigo a 1,1 m; al
 apagarlo vuelve al tacto. No se probó como jugador, ni Ojos de la Bestia en pantalla.
 
+#### La ficha que se percibe sin verse
+
+Una ficha que se toca a oscuras y que ningún sentido preciso alcanza a ver se dibuja lisa y gris:
+sin imagen, iniciales, color, nombre, cartel de altura ni las marcas de la mesa (número, estados).
+En cuanto un sentido preciso la ve (hay luz, o Visión en la oscuridad), vuelve a dibujarse entera.
+`Lighting` arma la lista (`onSensed`) y `TokenLayer.setSensed` las redibuja.
+
+Probado en local como jugador, a oscuras y pegado a un enemigo: disco gris sin letras; con la
+linterna encendida, la ficha de siempre. No se probó con retrato ni con ficha grande.
+
 | Pendiente | Cómo quedó listo |
 |---|---|
-| La ficha percibida por tacto se ve como cualquier otra | Los sentidos de tacto ya son imprecisos (`precise: false`); falta que la capa de fichas dibuje a las percibidas sin imagen ni letras. Hoy solo sabe mostrar u ocultar. |
 | Sentidos según quién es la ficha | Hoy se cargan a mano por ficha. Falta que una ficha nazca con los de su personaje o arquetipo (mortal: tacto 0,5 m; vampiro: 0,8 m). Los arquetipos (`templates`) hoy no dicen qué son: hay que sumarles sus sentidos. Los PJ tienen generación y disciplinas en la hoja. |
 | Más sentidos por disciplina | Hoy hay dos (ver abajo). Otro se suma en tres lugares: el sentido en `V20_SENSES`, el poder en `MAP_POWERS` con `mapAction.type: "toggleSense"`, y su caso en `change_map_trait` (`sql/map_senses.sql`). |
 

@@ -67,6 +67,8 @@ export interface LightingDeps {
   onDoors(ids: ReadonlySet<string> | null): void;
   /** Los tokens que quien mira no ve ahora: están en lo que no ve o en lo que solo recuerda. */
   onHidden(ids: ReadonlySet<string>): void;
+  /** Los tokens que quien mira percibe sin verlos: se dibujan sin imagen ni letras. */
+  onSensed(ids: ReadonlySet<string>): void;
   onSight?(visible: (point: { x: number; y: number }) => boolean, seesPin: (pin: MapPin) => boolean): void;
 }
 
@@ -152,6 +154,7 @@ export class Lighting {
    * ocultos. El mismo objeto siempre: Atlas guarda cuentas por política.
    */
   /** Las huellas de las fichas propias que quedaron a oscuras; la misma lista mientras no cambien. */
+  private sensed: ReadonlySet<string> = new Set();
   private lit: LitSenses = NO_LIT_SENSES;
   private litKey = '';
   private spots: { key: string; walls: unknown; list: SeenSpot[] } | null = null;
@@ -329,6 +332,7 @@ export class Lighting {
       }
       if (this.deps.playerView()) this.deps.onDoors(state.lighting.enabled ? new Set() : null);
       this.hide(hidden);
+      this.sense(new Set());
       if (this.deps.playerView()) {
         const clear = !dynamic && !hasDarkness;
         this.deps.onSight?.(() => clear, clear ? this.pinSight(state) : () => false);
@@ -414,6 +418,7 @@ export class Lighting {
       return sight.all || !!(explored && seenNow(point, explored));
     };
     const hidden = new Set<string>();
+    const sensed = new Set<string>();
     if (playerView) {
       // Desviación de Atlas a propósito: Atlas mira el centro de la otra ficha, así que el tamaño de
       // una criatura cambiaba cuándo se la percibía. El tacto va de borde a borde: alcanza con que el
@@ -433,14 +438,22 @@ export class Lighting {
           return visible({ x: token.x + dx * step, y: token.y + dy * step });
         });
       };
+      // Una ficha que se toca y que ningún sentido preciso ve se percibe, no se ve: se dibuja sin
+      // imagen ni letras (lo que Atlas hace con un sentido impreciso, `precise: false`).
+      let precise: ExploredShapes | null | undefined;
+      const seen = (token: MapToken): boolean => {
+        if (precise === undefined) precise = exploredShapes({ all: false, regions: sight.all ? [] : sight.regions.filter(region => region.sense.precise) }, ambient, reaches);
+        return !!precise && seenNow(token, precise);
+      };
       for (const token of all) {
         if (token.hidden) { hidden.add(token.id); continue; }
         if (isDecor(token) || this.deps.seesFor(token)) continue;
-        if (touched(token)) found.push({ x: token.x, y: token.y, radius: radiusOf(token), polygon: computeVisibility(token, radiusOf(token), walls, undefined, 'sight') });
+        if (touched(token)) { if (!seen(token)) sensed.add(token.id); found.push({ x: token.x, y: token.y, radius: radiusOf(token), polygon: computeVisibility(token, radiusOf(token), walls, undefined, 'sight') }); }
         else if (!visible(token)) hidden.add(token.id);
       }
     }
     this.hide(hidden);
+    this.sense(sensed);
     // La misma lista mientras no cambien las huellas, para no rehacer el dibujo.
     const spotsKey = found.map(spot => `${spot.x},${spot.y},${spot.radius}`).join('|');
     if (this.spots?.key !== spotsKey || this.spots.walls !== walls) this.spots = { key: spotsKey, walls, list: found };
@@ -509,6 +522,12 @@ export class Lighting {
       this.placed = { from: tokens, held, tokens: record };
     }
     return this.placed.tokens;
+  }
+
+  private sense(ids: ReadonlySet<string>): void {
+    if (ids.size === this.sensed.size && [...ids].every((id) => this.sensed.has(id))) return;
+    this.sensed = ids;
+    this.deps.onSensed(ids);
   }
 
   private hide(ids: ReadonlySet<string>): void {

@@ -328,6 +328,7 @@ export class MapView {
         options.onSight?.(point => !fog?.covers(point) && visible(point));
       },
       onDoors: (ids) => tools.showPlayerDoors(ids),
+      onSensed: (ids) => tokens.setSensed(ids),
       onHidden: (ids) => {
         tokens.setHidden(ids);
         hidden.changed(ids);
@@ -1029,7 +1030,8 @@ export class MapView {
         return;
       }
       previous = null;
-      const token = this.tokens.visibleToken(id);
+      // Las marcas de la mesa (número, estados) no acompañan a una ficha que solo se percibe.
+      const token = this.tokens.isSensed(id) ? null : this.tokens.visibleToken(id);
       if (!token) {
         if (lastRadius !== 0) place(0, 0, 0, this.viewport.scale.x, 0);
         lastRadius = 0;
