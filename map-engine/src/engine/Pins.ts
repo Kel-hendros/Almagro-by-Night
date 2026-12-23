@@ -289,6 +289,13 @@ export class Pins {
   }
 
   /** La chincheta revelada que un jugador tiene bajo el puntero, o ninguna. */
+  /** El POI que respondería a un clic en ese punto para quien mira, o null. Va dibujado sobre las fichas: gana el clic. */
+  pinAt(x: number, y: number): string | null {
+    if (!this.gm()) return this.playerPinAt(x, y);
+    const tool = this.deps.atlas.store.getState().activeTool;
+    return tool === 'move' || tool === 'note-pin' ? this.renderer.hitTestPins(x, y) : null;
+  }
+
   private playerPinAt(x: number, y: number): string | null {
     if (this.deps.atlas.store.getState().activeTool !== 'move') return null;
     const zoom = this.deps.viewport.scale.x > 0 ? this.deps.viewport.scale.x : 1;

@@ -40,6 +40,8 @@ export interface TokenLayerDeps {
   /** Algo cambió fuera de un cuadro (llegó una imagen): hay que volver a dibujar. */
   requestRender(): void;
   canEdit(): boolean;
+  /** Si en ese punto hay un POI que respondería al clic (se dibuja sobre las fichas). */
+  pinAt?(x: number, y: number): boolean;
   snapOnDrop(): boolean;
   bounds(): MapSize | null;
   /** Si quien mira puede mover este token. */
@@ -605,6 +607,9 @@ export class TokenLayer {
   private startDrag(id: string, event: FederatedPointerEvent): void {
     const view = this.views.get(id);
     if (event.button !== 0 || this.dragging || !view || !this.deps.canMove(view.drawn)) return;
+    // Un POI se dibuja encima de la ficha: si el clic cae en él, es para el POI.
+    const at = this.deps.viewport.toWorld(event.global);
+    if (this.deps.pinAt?.(at.x, at.y)) return;
     event.stopPropagation();
     this.beginDrag(id, view, this.deps.viewport.toWorld(event.global), event, false);
   }

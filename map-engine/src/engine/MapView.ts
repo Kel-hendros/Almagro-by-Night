@@ -255,12 +255,15 @@ export class MapView {
     /** La regla del arrastre se dibuja debajo de los tokens, cuya capa todavía no existe. */
     let draggingId: string | null = null;
     const ruler: { current: DragRuler | null } = { current: null };
+    // Los POI se crean después que las fichas.
+    const pinAt = { find: (_x: number, _y: number): boolean => false };
     const tokens = new TokenLayer({
       viewport,
       ticker: app.ticker,
       store,
       grid,
       requestRender: () => scheduler.requestRender(),
+      pinAt: (x, y) => pinAt.find(x, y),
       canEdit: options.canEdit ?? (() => true),
       bounds: () => map.worldRect,
       snapOnDrop: () => atlas.store.getState().toolSwitches.selectSnap,
@@ -490,6 +493,7 @@ export class MapView {
     view.dragRuler = ruler.current;
     view.drawing = drawing;
     view.pins = pins;
+    pinAt.find = (x, y) => pins.pinAt(x, y) !== null;
     view.laser = new Laser({ app, viewport, atlas, send: (state) => options.onLaser?.(state), requestRender: () => scheduler.requestRender() });
     view.weather = weather;
     view.tokenDialog = tokenDialog;
