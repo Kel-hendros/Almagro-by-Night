@@ -223,10 +223,18 @@ las puertas secretas.
 | `update_map_scene` | Grilla, luz ambiente, iluminación dinámica y clima |
 | `add_map_walls` / `update_map_walls` / `delete_map_walls` | Muros y puertas. Se agregan por trazos de puntos |
 | `add_map_lights` / `update_map_lights` / `delete_map_lights` | Luces |
+| `list_map_tags` | Etiquetas en uso en una escena y cuántas piezas tiene cada una |
+| `tag_map_items` | Suma o quita etiquetas a muros y luces sin tocar las demás |
+| `update_map_walls_by_tag` / `update_map_lights_by_tag` | El mismo cambio a todo lo que tenga ciertas etiquetas, o a todo menos algunas |
 
 Las coordenadas son los píxeles del fondo a tamaño real. `view_map_background` manda la imagen tal cual si pesa
 hasta 700 KB; si no, la reduce a 1568 px de lado mayor (JPEG) y avisa el factor para convertir lo medido en la copia.
 Solo lee del almacenamiento propio: de la dirección guardada toma la ruta, no el servidor.
+
+Las etiquetas (`sql/map_tags.sql`) son palabras libres en minúsculas, hasta 16 por pieza, para nombrar una cosa o
+un grupo: «garage», «emergencia». Las ponen el MCP y el importador de escenarios (`tags` en `map_walls` y
+`map_lights` del `.babn`). La app no las muestra ni las edita; el motor las conserva al mover, editar y duplicar.
+Se pierden al partir un muro para poner una ventana y al deshacer un borrado.
 
 Afuera por ahora: fichas, chinchetas, subir o cambiar el fondo, niebla y salas 3D.
 

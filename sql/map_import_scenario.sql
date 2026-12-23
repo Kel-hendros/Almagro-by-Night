@@ -1,4 +1,4 @@
--- Ejecutar tras map_encounters, map_discovery, encounter_asset_silhouette y map_heights.
+-- Ejecutar tras map_encounters, map_discovery, encounter_asset_silhouette, map_heights y map_tags.
 -- Cada alta usa los permisos del narrador y una sola transacción.
 begin;
 alter table public.encounter_design_assets add column if not exists scenario_key text;
@@ -76,17 +76,17 @@ begin
           'layer',t->'z','scenarioPart',node,'parentPart',ids->(t->>'parent'))));
   end loop;
 
-  insert into public.map_walls(scene_id,x1,y1,x2,y2,type,is_open,locked,secret,blocks,passable,limited,direction,floor,chain_id,elevation,wall_height)
-    select sid,x1,y1,x2,y2,type,is_open,locked,secret,blocks,passable,limited,direction,floor,chain_id,elevation,wall_height
+  insert into public.map_walls(scene_id,x1,y1,x2,y2,type,is_open,locked,secret,blocks,passable,limited,direction,floor,chain_id,elevation,wall_height,tags)
+    select sid,x1,y1,x2,y2,type,is_open,locked,secret,blocks,passable,limited,direction,floor,chain_id,elevation,wall_height,coalesce(tags,'{}')
     from jsonb_to_recordset(p_plan->'walls') w(x1 float8,y1 float8,x2 float8,y2 float8,type text,
-      is_open boolean,locked boolean,secret boolean,blocks text,passable boolean,limited boolean,direction text,floor text,chain_id text,elevation float8,wall_height float8);
+      is_open boolean,locked boolean,secret boolean,blocks text,passable boolean,limited boolean,direction text,floor text,chain_id text,elevation float8,wall_height float8,tags text[]);
   insert into public.map_lights(id,scene_id,x,y,bright,dim,color,intensity,animation,hidden,rotation,
-     angle,inner_angle,kind,preset,source_radius,darkness,priority,active_below_ambient,elevation)
+     angle,inner_angle,kind,preset,source_radius,darkness,priority,active_below_ambient,elevation,tags)
     select coalesce((ids->>l.id)::uuid,gen_random_uuid()),sid,x,y,bright,dim,color,intensity,animation,hidden,
-      rotation,angle,inner_angle,kind,preset,source_radius,darkness,priority,active_below_ambient,elevation
+      rotation,angle,inner_angle,kind,preset,source_radius,darkness,priority,active_below_ambient,elevation,coalesce(tags,'{}')
     from jsonb_to_recordset(p_plan->'lights') l(id text,x float8,y float8,bright float8,dim float8,color text,
       intensity float8,animation text,hidden boolean,rotation float8,angle float8,inner_angle float8,kind text,
-      preset text,source_radius float8,darkness boolean,priority float8,active_below_ambient float8,elevation float8);
+      preset text,source_radius float8,darkness boolean,priority float8,active_below_ambient float8,elevation float8,tags text[]);
   insert into public.map_fog(scene_id,ts,erasing,shape)
     select sid,ord,(value->>'erasing')::boolean,value->'shape'
     from jsonb_array_elements(p_plan->'fog') with ordinality as fog(value,ord);

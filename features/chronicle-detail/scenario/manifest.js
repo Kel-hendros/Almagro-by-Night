@@ -27,6 +27,14 @@ function color(value) {
   requireField(typeof value === "string" && /^#[a-f\d]{6}$/i.test(value), "color");
   return value;
 }
+// Etiquetas libres de muros y luces: en minúsculas, sin repetir, hasta 16 por pieza.
+function tags(value) {
+  return [...new Set(list(value, 16).map(t => {
+    const tag = text(t, 40).trim().toLowerCase();
+    requireField(/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(tag), "etiqueta");
+    return tag;
+  }))];
+}
 function list(value = [], max = 1024) {
   requireField(Array.isArray(value) && value.length <= max, "cantidad de elementos");
   return value;
@@ -92,6 +100,7 @@ export function normalize(d) {
       direction: choice(w.direction ?? null, [null,"left","right"]),
       passable: bool(w.passable), limited: bool(w.limited),
       chain_id: optional(w.chain_id,id), floor: choice(w.floor ?? null,[null,"left","right"]),
+      tags: tags(w.tags),
     };
   });
   const lights = list(d.map_lights, 256).map(l => ({
@@ -104,6 +113,7 @@ export function normalize(d) {
     rotation: optional(l.rotation,num), angle: optional(l.angle,n=>num(n,.01,360)),
     inner_angle: optional(l.inner_angle,n=>num(n,0,360)), source_radius: optional(l.source_radius,n=>num(n,0)),
     active_below_ambient: optional(l.active_below_ambient,unit), preset: optional(l.preset,id),
+    tags: tags(l.tags),
   }));
   unique(lights);
   const pins = list(d.map_pins).map(p => {

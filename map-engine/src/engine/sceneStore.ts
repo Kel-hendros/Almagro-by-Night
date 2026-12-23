@@ -114,6 +114,8 @@ export interface MapWall {
   chainId?: string;
   /** En un muro que hizo el modo salas: de qué lado queda el piso de la sala (`floor` de Atlas). */
   floor?: 'left' | 'right';
+  /** Etiquetas libres que ponen el MCP y el importador. La app no las muestra: las conserva al duplicar. */
+  tags?: string[];
 }
 
 /** Una luz puesta en el mapa. Los radios se cuentan en celdas. */
@@ -150,6 +152,8 @@ export interface MapLight {
   priority?: number;
   /** Alumbra solo mientras la luz ambiente de la escena (0 a 1) no pase de este nivel. */
   activeBelowAmbient?: number;
+  /** Etiquetas libres, como en los muros. */
+  tags?: string[];
 }
 
 /** La iluminación de la escena. Apagada, todo se ve como está dibujado. */

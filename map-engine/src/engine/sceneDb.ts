@@ -176,6 +176,7 @@ interface WallRow {
   limited: boolean;
   chain_id: string | null;
   floor: MapWall['floor'] | null;
+  tags?: string[] | null;
 }
 
 interface LightRow {
@@ -199,6 +200,7 @@ interface LightRow {
   darkness: boolean;
   priority: number | null;
   active_below_ambient: number | null;
+  tags?: string[] | null;
 }
 
 interface FogRow {
@@ -406,6 +408,7 @@ const wallFromRow = (row: WallRow): MapWall => ({
   ...(row.limited && { limited: true }),
   ...(row.chain_id != null && { chainId: row.chain_id }),
   ...(row.floor != null && { floor: row.floor }),
+  ...(row.tags?.length && { tags: row.tags }),
 });
 
 const wallToRow = (wall: MapWall, sceneId: string, previous?: MapWall): WallRow => ({
@@ -427,6 +430,8 @@ const wallToRow = (wall: MapWall, sceneId: string, previous?: MapWall): WallRow 
   limited: !!wall.limited,
   chain_id: wall.chainId ?? null,
   floor: wall.floor ?? null,
+  // Solo viajan si la pieza las tiene: una copia las lleva y el resto no pisa las que puso el MCP.
+  ...(wall.tags?.length && { tags: wall.tags }),
 });
 
 const lightFromRow = (row: LightRow): MapLight => ({
@@ -449,6 +454,7 @@ const lightFromRow = (row: LightRow): MapLight => ({
   ...(row.darkness && { darkness: true }),
   ...(row.priority != null && { priority: row.priority }),
   ...(row.active_below_ambient != null && { activeBelowAmbient: row.active_below_ambient }),
+  ...(row.tags?.length && { tags: row.tags }),
 });
 
 const lightToRow = (light: MapLight, sceneId: string, previous?: MapLight): LightRow => ({
@@ -472,6 +478,7 @@ const lightToRow = (light: MapLight, sceneId: string, previous?: MapLight): Ligh
   darkness: !!light.darkness,
   priority: light.priority ?? null,
   active_below_ambient: light.activeBelowAmbient ?? null,
+  ...(light.tags?.length && { tags: light.tags }),
 });
 
 const fogFromRow = (row: FogRow): FogOperation =>

@@ -295,3 +295,12 @@ Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 | **Aplicar y probar en Supabase** `sql/map_grid_scale.sql` (metros por casilla), `sql/map_grid_opacity.sql` (visibilidad) y `sql/map_encounters.sql` después de `sql/map_scenes.sql` y `encounter_bridge.sql`, antes de publicar el cliente. | Mesa crea juntos un encuentro y una escena. El encuentro controla el acceso. Los enlaces de la ficha también resuelven la escena por `encounter_id`. Los encuentros sin escena quedan fuera de la aplicación y se conservan sus datos y archivos. Ver [pruebas y permisos](../tests/map-encounters/README.md). |
 | **Participantes e iniciativa.** | Después de `sql/map_encounters.sql` y `sql/map_tokens_vision_light.sql`, aplicar `sql/map_initiative.sql` y luego `sql/map_health.sql` y `sql/map_movement.sql` antes de publicar el cliente. La mesa local ya usa esta versión. |
 | **La regla "sin grilla en la lógica" de `CLAUDE.md`.** Los tokens se ajustan a la grilla al soltarlos, como en Atlas. | A revisar: o se cambia la regla para el mapa nuevo, o se apaga el ajuste. |
+
+## Etiquetas de muros y luces
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **Aplicar en Supabase** `sql/map_tags.sql` y volver a correr `sql/map_import_scenario.sql`. | Las dos son agregados. El motor solo manda `tags` cuando la pieza las tiene, así que el código puede salir antes que la columna. |
+| **Las etiquetas se pierden al partir un muro para poner una ventana y al deshacer un borrado.** | Las piezas nuevas salen de `fromSegment` (`engine/atlasStore.ts`) sin copiar `tags`; al mover, editar, apagar y duplicar se conservan (`wallToRow` / `lightToRow` en `engine/sceneDb.ts`). |
+| **No se ven ni se editan desde la app.** Solo por MCP y por el `.babn`. | El dato ya viaja en `MapWall.tags` y `MapLight.tags`: falta un campo en el menú del muro y en el panel de la luz. |
+| **Fichas y chinchetas sin etiquetas.** | Mismo patrón: columna `tags text[]` y el filtro por etiqueta de `tools/map.ts`. |

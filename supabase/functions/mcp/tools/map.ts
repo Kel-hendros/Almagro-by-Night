@@ -24,6 +24,15 @@ const chronicleId = z.string().uuid().describe("ID de la crónica (de list_my_ch
 const sceneId = z.string().uuid().describe("ID de la escena (de list_map_scenes)");
 const coord = z.number().finite();
 const meters = z.number().finite();
+// Etiquetas libres para nombrar una pieza o un grupo. Siempre en minúsculas.
+const tag = z.string().trim().toLowerCase().regex(/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}$/u, {
+  message: "Una etiqueta lleva letras, números, espacios, guiones o guiones bajos, hasta 40 caracteres",
+});
+const tagList = z.array(tag).max(16);
+const TAGS_HELP =
+  "Las etiquetas son palabras libres para nombrar una pieza o un grupo (garage, emergencia, empañada). Se guardan en minúsculas.";
+// Lista de etiquetas como la espera el filtro de la base: {"a","b c"}.
+const tagArray = (tags: string[]) => "{" + tags.map((t) => `"${t}"`).join(",") + "}";
 
 const wallProps = {
   type: z.enum(["solid", "door"]).optional().describe("solid (muro) o door (puerta). Por defecto solid"),
@@ -40,6 +49,7 @@ const wallProps = {
   ),
   elevation: meters.nullable().optional().describe("Altura de la base, en metros desde el suelo"),
   wall_height: meters.positive().nullable().optional().describe("Alto del muro en metros. Sin dato, sin límite"),
+  tags: tagList.optional().describe("Etiquetas de la pieza. Reemplaza las que tenía"),
 };
 
 const lightProps = {
@@ -54,6 +64,7 @@ const lightProps = {
   inner_angle: z.number().min(0).max(360).nullable().optional().describe("Ancho de la parte del haz que alumbra del todo"),
   elevation: meters.nullable().optional().describe("Altura del foco en metros"),
   darkness: z.boolean().optional().describe("Es una fuente de oscuridad"),
+  tags: tagList.optional().describe("Etiquetas de la luz. Reemplaza las que tenía"),
 };
 
 type Dict = Record<string, unknown>;
@@ -142,7 +153,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
       title: "Leer una escena del mapa",
       description:
         "Devuelve una escena con su grilla, su luz ambiente, sus muros y puertas, sus luces y sus fichas. Solo el narrador. " +
-        UNITS_HELP + " Los radios de las luces (bright, dim) van en casillas; las alturas, en metros.",
+        UNITS_HELP + " Los radios de las luces (bright, dim) van en casillas; las alturas, en metros. Muros y luces traen sus etiquetas (tags).",
       inputSchema: z.object({ scene_id: sceneId }),
       annotations: { readOnlyHint: true },
     },
@@ -154,10 +165,10 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
       if (error) return error;
       const [walls, lights, tokens, pins] = await Promise.all([
         supabase.from("map_walls").select(
-          "id, type, x1, y1, x2, y2, is_open, locked, secret, blocks, limited, passable, direction, elevation, wall_height, chain_id",
+          "id, type, x1, y1, x2, y2, is_open, locked, secret, blocks, limited, passable, direction, elevation, wall_height, chain_id, tags",
         ).eq("scene_id", scene_id).order("chain_id").limit(5000),
         supabase.from("map_lights").select(
-          "id, x, y, bright, dim, color, intensity, animation, kind, hidden, rotation, angle, inner_angle, elevation, darkness",
+          "id, x, y, bright, dim, color, intensity, animation, kind, hidden, rotation, angle, inner_angle, elevation, darkness, tags",
         ).eq("scene_id", scene_id).limit(2000),
         supabase.from("map_tokens").select("id, name, x, y, size, hidden, resource").eq("scene_id", scene_id).limit(2000),
         supabase.from("map_pins").select("id", { count: "exact", head: true }).eq("scene_id", scene_id),
@@ -166,7 +177,9 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
       if (failed) return dbFail("leer la escena", failed);
       // Solo lo que se aparta del valor por defecto, para que una escena grande entre en la respuesta.
       const lean = (row: Dict, defaults: Dict) =>
-        Object.fromEntries(Object.entries(row).filter(([k, v]) => v !== null && v !== defaults[k]));
+        Object.fromEntries(
+          Object.entries(row).filter(([k, v]) => v !== null && v !== defaults[k] && !(Array.isArray(v) && !v.length)),
+        );
       return ok({
         id: s.id,
         nombre: s.name,
@@ -529,7 +542,158 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
     ({ scene_id, ids }) => deleteRows("map_lights", "las luces", scene_id, ids),
   );
 
+  // ---------- Etiquetas ----------
+
+  server.registerTool(
+    "list_map_tags",
+    {
+      title: "Etiquetas de una escena",
+      description:
+        "Lista las etiquetas en uso en una escena y cuántos muros, puertas, ventanas y luces tiene cada una. Solo el narrador. " +
+        TAGS_HELP,
+      inputSchema: z.object({ scene_id: sceneId }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ scene_id }) => {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+      const [walls, lights] = await Promise.all([
+        supabase.from("map_walls").select("type, blocks, tags").eq("scene_id", scene_id).neq("tags", "{}").limit(5000),
+        supabase.from("map_lights").select("hidden, tags").eq("scene_id", scene_id).neq("tags", "{}").limit(2000),
+      ]);
+      const failed = walls.error || lights.error;
+      if (failed) return dbFail("leer las etiquetas", failed);
+      const out: Record<string, Record<string, number>> = {};
+      const count = (tags: string[], what: string) => {
+        for (const t of tags) (out[t] ??= {})[what] = (out[t][what] ?? 0) + 1;
+      };
+      for (const w of walls.data || []) {
+        count(w.tags, w.type === "door" ? "puertas" : w.blocks === "movement" ? "ventanas" : "muros");
+      }
+      for (const l of lights.data || []) {
+        count(l.tags, "luces");
+        if (l.hidden) count(l.tags, "luces_apagadas");
+      }
+      return ok(Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b))));
+    },
+  );
+
+  server.registerTool(
+    "tag_map_items",
+    {
+      title: "Poner o quitar etiquetas",
+      description:
+        "Suma o quita etiquetas a muros, puertas, ventanas y luces de una escena sin tocar las demás que ya tengan. Solo el narrador. " +
+        TAGS_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        wall_ids: z.array(z.string().uuid()).max(500).default([]).describe("IDs de muros, puertas o ventanas"),
+        light_ids: z.array(z.string().uuid()).max(500).default([]).describe("IDs de luces"),
+        add: tagList.default([]).describe("Etiquetas a sumar"),
+        remove: tagList.default([]).describe("Etiquetas a quitar"),
+      }),
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    async ({ scene_id, wall_ids, light_ids, add, remove }) => {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+      if (!wall_ids.length && !light_ids.length) return fail("Indicá al menos un muro o una luz.");
+      if (!add.length && !remove.length) return fail("Indicá qué etiquetas sumar o quitar.");
+      let changed = 0;
+      let missing = 0;
+      const rejected: string[] = [];
+      for (const [table, ids] of [["map_walls", wall_ids], ["map_lights", light_ids]] as const) {
+        if (!ids.length) continue;
+        const { data, error: failed } = await supabase.from(table).select("id, tags").eq("scene_id", scene_id).in("id", ids);
+        if (failed) return dbFail("leer las piezas", failed);
+        missing += ids.length - (data?.length ?? 0);
+        const results = await Promise.all((data || []).map((row) => {
+          const next = [...new Set([...row.tags.filter((t: string) => !remove.includes(t)), ...add])];
+          if (next.length > 16) {
+            rejected.push(row.id);
+            return null;
+          }
+          if (next.length === row.tags.length && next.every((t) => row.tags.includes(t))) return null;
+          return supabase.from(table).update({ tags: next }).eq("scene_id", scene_id).eq("id", row.id).select("id");
+        }));
+        for (const r of results) {
+          if (r?.error) return dbFail("guardar las etiquetas", r.error);
+          if (r?.data?.length) changed++;
+        }
+      }
+      return ok({ cambiados: changed, no_encontrados: missing, con_mas_de_16_etiquetas: rejected });
+    },
+  );
+
+  const tagFilter = {
+    tags: tagList.default([]).describe("Solo las piezas que tengan todas estas etiquetas. Vacío: todas las de la escena"),
+    except_tags: tagList.default([]).describe("Menos las que tengan alguna de estas"),
+  };
+
+  server.registerTool(
+    "update_map_walls_by_tag",
+    {
+      title: "Cambiar muros y puertas por etiqueta",
+      description:
+        "Aplica el mismo cambio a todos los muros, puertas o ventanas de una escena que tengan ciertas etiquetas: por ejemplo trabar todas las puertas «garage». Solo el narrador. " +
+        TAGS_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        ...tagFilter,
+        only_type: z.enum(["solid", "door"]).optional().describe("Limitar a muros (solid) o a puertas (door)"),
+        changes: z.object(wallProps).describe("Qué cambiar; null borra el dato"),
+      }),
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    ({ scene_id, tags, except_tags, only_type, changes }) =>
+      updateByTag("map_walls", "los muros", scene_id, tags, except_tags, changes, only_type),
+  );
+
+  server.registerTool(
+    "update_map_lights_by_tag",
+    {
+      title: "Cambiar luces por etiqueta",
+      description:
+        "Aplica el mismo cambio a todas las luces de una escena que tengan ciertas etiquetas, o a todas menos algunas: por ejemplo apagar todas (hidden true) salvo las «emergencia». Solo el narrador. " +
+        TAGS_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        ...tagFilter,
+        changes: z.object({
+          bright: z.number().min(0).max(1000).optional(),
+          dim: z.number().min(0).max(1000).optional(),
+          ...lightProps,
+        }).describe("Qué cambiar; null borra el dato"),
+      }),
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    ({ scene_id, tags, except_tags, changes }) =>
+      updateByTag("map_lights", "las luces", scene_id, tags, except_tags, changes),
+  );
+
   // ---------- Compartido por muros y luces ----------
+
+  async function updateByTag(
+    table: "map_walls" | "map_lights",
+    what: string,
+    scene_id: string,
+    tags: string[],
+    except: string[],
+    changes: Dict,
+    onlyType?: string,
+  ) {
+    const { error } = await narratorScene(scene_id);
+    if (error) return error;
+    const patch = defined(changes);
+    if (!Object.keys(patch).length) return fail("No mandaste ningún cambio.");
+    let query = supabase.from(table).update(patch).eq("scene_id", scene_id);
+    if (tags.length) query = query.contains("tags", tags);
+    if (except.length) query = query.not("tags", "ov", tagArray(except));
+    if (onlyType) query = query.eq("type", onlyType);
+    const { data, error: failed } = await query.select("id");
+    if (failed) return dbFail(`cambiar ${what}`, failed);
+    return ok({ cambiados: data?.length ?? 0, ids: (data || []).map((r) => r.id) });
+  }
 
   async function updateRows(table: "map_walls" | "map_lights", what: string, scene_id: string, items: (Dict & { id: string })[]) {
     const { error } = await narratorScene(scene_id);
