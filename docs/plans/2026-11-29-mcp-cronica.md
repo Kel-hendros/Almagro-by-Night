@@ -183,3 +183,27 @@ Con dos cuentas: una narradora de una crónica (N) y una jugadora en esa misma c
 
 **Que no se rompió nada**
 17. La app sigue andando igual: login normal, navegación, y la ruta nueva no aparece en el menú.
+
+## Herramientas de Mundo (22-12-2026, rama `feature/mcp-mundo`)
+
+`tools/world.ts` suma las fichas de Mundo. Todas llaman a las mismas funciones `world_*` que usa la app, con la sesión
+del usuario, así que valen los permisos de la pantalla.
+
+| Herramienta | Qué hace |
+|---|---|
+| `list_world` | Fichas visibles de una crónica (sin texto); filtro por tipo y por título |
+| `get_world_document` | Ficha completa: texto, ubicación, contenido, relacionados, participantes, comentarios |
+| `get_world_map` | Puntos del mapa visibles, propios o heredados |
+| `create_world_document` | Crea una ficha (queda privada del autor) |
+| `update_world_document` | Cambia título, texto, subtipo o etiquetas |
+| `link_world_documents` | Relaciona o desrelaciona dos fichas |
+| `share_world_document` | Da o quita acceso a un participante; abre o cierra «Toda la crónica» |
+| `set_world_map_mark` | Marca, mueve o quita el punto en el mapa |
+| `move_world_document` | Pone una ficha dentro de otra o la saca |
+| `comment_world_document` | Agrega un comentario |
+| `archive_world_document` | Archiva o restaura |
+
+Afuera a propósito: borrar fichas, cambiar el tipo de una ficha (la base no lo permite hoy) y subir imágenes.
+
+Para probar en local: servir la función contra la base de Docker (`supabase functions serve mcp`) y llamarla con la
+sesión de un usuario de prueba.
