@@ -142,22 +142,28 @@
     const suggestions = editable ? options.filter(item => !item.linked && mentioned.has(item.id)) : [];
     host.hidden = !doc.link_options || (!editable && !linked.length);
     if (host.hidden) return;
-    const title = item => `<i data-lucide="${kind(item.kind).icon}"></i><span>${esc(item.title)}</span>
-      <small>${kind(item.kind).label}</small>`;
+    const icon = item => shared.worldScreen.documentIcon(item);
+    // Agrupados por tipo, en el orden de siempre (PNJs, Lugares, Objetos…).
+    const groups = kinds.map(type => ({ type, items: linked.filter(item => item.kind === type.key) }))
+      .filter(group => group.items.length);
     host.innerHTML = `<div class="wd-related-heading">
         <h3 class="wd-heading">Relacionados <span class="wd-muted">${linked.length}</span></h3>
         ${editable ? `<button class="btn btn--ghost" type="button" data-add-link aria-haspopup="dialog"
             aria-label="Relacionar documento"><i data-lucide="plus"></i>Relacionar</button>` : ""}
       </div>
       <div class="wd-links">
-        ${linked.map(item => `<div class="wd-linked">
-          <a href="${url(item.id)}" data-go="${item.id}">${title(item)}<i data-lucide="chevron-right"></i></a>
-          ${item.removable ? `<button type="button" class="btn-icon btn-icon--plain btn-icon--md"
-            aria-label="Desvincular ${esc(item.title)}" title="Desvincular" data-unlink="${item.id}"><i data-lucide="unlink"></i></button>` : ""}
-        </div>`).join("")}
-        ${suggestions.map(item => `<button class="wd-suggestion" type="button"
+        ${groups.map(({ type, items }) => `<section class="wd-link-group" aria-label="${type.plural}">
+          <h4 class="wd-link-kind"><i data-lucide="${type.icon}" aria-hidden="true"></i>${type.plural}</h4>
+          <div class="wd-link-grid">${items.map(item => `<div class="wd-linked">
+            <a href="${url(item.id)}" data-go="${item.id}"><i data-lucide="${icon(item)}"></i><span>${esc(item.title)}</span></a>
+            ${item.removable ? `<button type="button" class="btn-icon btn-icon--plain"
+              aria-label="Desvincular ${esc(item.title)}" title="Desvincular" data-unlink="${item.id}"><i data-lucide="unlink"></i></button>` : ""}
+          </div>`).join("")}</div>
+        </section>`).join("")}
+        ${suggestions.length ? `<p class="wd-mentioned"><span>Mencionados en el texto:</span>
+          ${suggestions.map(item => `<button class="wd-suggestion" type="button"
             data-suggest="${item.id}" aria-label="Relacionar ${esc(item.title)}" title="Relacionar ${esc(item.title)}">
-          ${title(item)}<i data-lucide="plus"></i></button>`).join("")}
+            <i data-lucide="${icon(item)}"></i><span>${esc(item.title)}</span><i data-lucide="plus"></i></button>`).join("")}</p>` : ""}
       </div>
       <dialog class="app-popover wd-picker wd-link-picker" aria-label="Relacionar documento"></dialog>`;
     host.querySelectorAll("[data-go]").forEach(link => link.onclick = event => navigate(event, link.dataset.go));

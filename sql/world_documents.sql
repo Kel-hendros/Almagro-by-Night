@@ -268,7 +268,7 @@ $$;
 create or replace function public.world_link_options(p_id uuid)
 returns jsonb language sql stable security invoker set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-    'id',b.id,'title',b.title,'kind',b.kind,'linked',l.source_id is not null,
+    'id',b.id,'title',b.title,'kind',b.kind,'subtype_id',b.subtype_id,'linked',l.source_id is not null,
     'removable',l.source_id is not null and public.world_access(l.source_id) in ('author','editor')
   ) order by lower(b.title),b.id),'[]'::jsonb)
   from public.world_documents a join public.world_documents b using(chronicle_id)
