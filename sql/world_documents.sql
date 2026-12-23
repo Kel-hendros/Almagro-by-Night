@@ -37,6 +37,10 @@ alter table public.world_documents add constraint world_documents_subtype_check 
   end
 );
 
+-- «Toda la crónica»: la lee cualquier miembro, también quien entre después, sin sumarlo
+-- como participante. Los permisos uno por uno siguen valiendo por encima.
+alter table public.world_documents add column if not exists everyone boolean not null default false;
+
 create table if not exists public.world_participants (
   document_id uuid not null references public.world_documents on delete cascade,
   player_id uuid not null references public.players on delete cascade,
@@ -81,7 +85,7 @@ create or replace function public.world_access(p_id uuid)
 returns text language sql stable security definer set search_path = '' as $$
   select case when d.author_id=me.id then 'author'
     when d.is_archived then null
-    else p.permission end
+    else coalesce(p.permission,case when d.everyone then 'reader' end) end
   from public.world_documents d
   cross join (select public.ent_my_player_id() id) me
   left join public.world_participants p on p.document_id=d.id and p.player_id=me.id
@@ -474,7 +478,7 @@ revoke all on function public.world_profiles(uuid,uuid[]) from public,anon,authe
 create or replace function public.world_catalog(p_chronicle_id uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
   with visible as materialized (
-    select d.id,d.kind,d.subtype_id,d.title,d.body_markdown,d.is_archived,d.created_at,d.updated_at,d.author_id
+    select d.id,d.kind,d.subtype_id,d.title,d.body_markdown,d.is_archived,d.created_at,d.updated_at,d.author_id,d.everyone
     from public.world_documents d
     where d.chronicle_id=p_chronicle_id and d.kind<>'note' and public.world_access(d.id) is not null
   ), players as (
@@ -589,6 +593,44 @@ begin
   insert into public.world_participants(document_id,player_id,permission)
     values(p_id,p_player_id,p_permission)
     on conflict (document_id,player_id) do update set permission=excluded.permission;
+end;
+$$;
+
+-- Abre o cierra la ficha para toda la crónica. Al abrirla avisa una sola vez a quienes
+-- todavía no la veían; quien entre a la crónica después la encuentra sin aviso.
+create or replace function public.world_set_everyone(p_id uuid,p_on boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  d public.world_documents;
+  actor uuid := public.ent_my_player_id();
+  targets uuid[];
+begin
+  select * into d from public.world_documents where id=p_id for update;
+  if p_on is null or d.is_archived or public.world_access(p_id) is distinct from 'author' then
+    raise exception 'Solo el autor puede cambiar estos permisos';
+  end if;
+  if d.everyone=p_on then return; end if;
+  if p_on and d.kind<>'note' then
+    select array_agg(m.player_id) into targets from (
+      select player_id from public.chronicle_participants where chronicle_id=d.chronicle_id
+      union select creator_id from public.chronicles where id=d.chronicle_id
+    ) m where m.player_id is distinct from actor and m.player_id is distinct from d.author_id
+      and not exists(select 1 from public.world_participants where document_id=p_id and player_id=m.player_id);
+  end if;
+  update public.world_documents set everyone=p_on where id=p_id;
+  if targets is not null then
+    insert into public.chronicle_notifications(
+      chronicle_id, type, title, body, icon, metadata, actor_player_id, visibility, target_player_ids
+    ) values (
+      d.chronicle_id, 'revelation', left(d.title, 200),
+      case when d.kind = 'knowledge' then 'Nuevo conocimiento disponible'
+        else 'Te compartieron una ficha de Mundo' end,
+      case d.kind when 'npc' then 'user' when 'place' then 'map-pin' when 'object' then 'package'
+        when 'group' then 'users' else 'scroll' end,
+      jsonb_build_object('revelationId', d.id, 'kind', d.kind),
+      actor, 'targeted', targets
+    );
+  end if;
 end;
 $$;
 
@@ -1087,6 +1129,7 @@ begin
     'public.world_create(uuid,text,text,text,text[],text)'::regprocedure,
     'public.world_save(uuid,timestamptz,text,text,text,text[],text)'::regprocedure,
     'public.world_manage(uuid,text)'::regprocedure,'public.world_set_participant(uuid,uuid,text)'::regprocedure,
+    'public.world_set_everyone(uuid,boolean)'::regprocedure,
     'public.world_set_link(uuid,uuid,boolean)'::regprocedure,
     'public.world_set_favorite(uuid,uuid,text,boolean)'::regprocedure,
     'public.world_move(uuid,uuid,uuid,uuid,text)'::regprocedure,'public.world_sheet(uuid)'::regprocedure,

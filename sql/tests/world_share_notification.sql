@@ -45,6 +45,44 @@ begin
   assert not exists(select 1 from public.chronicle_notifications where metadata->>'revelationId'=memo::text),
     'Compartir una nota avisó';
 
+  -- «Toda la crónica»: la ven todos sin ser participantes, avisa una vez a quien no la veía
+  -- y quien entra después la encuentra. Cerrarla deja solo a los agregados uno por uno.
+  declare
+    open uuid; d uuid:=gen_random_uuid(); pd uuid:=gen_random_uuid(); failed boolean:=false;
+  begin
+    perform set_config('role','authenticated',true);
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',a)::text,true);
+    open:=public.world_create(cr,'place','El Elíseo');
+    perform public.world_set_participant(open,pb,'editor');
+    perform public.world_set_everyone(open,true);
+    perform public.world_set_everyone(open,true);
+    perform set_config('role','none',true);
+    assert (select count(*) from public.chronicle_notifications where metadata->>'revelationId'=open::text
+      and target_player_ids=array[pc])=1,'Abrir a toda la crónica no avisó una sola vez al que faltaba';
+    assert (select count(*) from public.world_participants where document_id=open)=1,'Abrir sumó participantes';
+    insert into auth.users(id) values(d);
+    insert into public.players(id,user_id,name) values(pd,d,'Recién llegada');
+    insert into public.chronicle_participants(chronicle_id,player_id,role) values(cr,pd,'player');
+    perform set_config('role','authenticated',true);
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',d)::text,true);
+    assert public.world_access(open)='reader','Quien entró después no la lee';
+    assert (public.world_catalog(cr)->'documents') @> jsonb_build_array(jsonb_build_object('id',open,'everyone',true)),
+      'El catálogo no muestra la ficha abierta';
+    assert public.world_access(npc) is null,'Abrir una ficha abrió otra';
+    begin perform public.world_set_everyone(open,false); exception when others then failed:=true; end;
+    assert failed,'Un lector pudo cerrar la ficha';
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',b)::text,true);
+    assert public.world_access(open)='editor','El permiso propio no ganó sobre el de la crónica';
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',a)::text,true);
+    perform public.world_set_everyone(open,false);
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',d)::text,true);
+    assert public.world_access(open) is null,'Cerrar la ficha no le quitó el acceso';
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',b)::text,true);
+    assert public.world_access(open)='editor','Cerrar la ficha quitó a un participante';
+    perform set_config('role','none',true);
+    delete from public.chronicle_notifications where metadata->>'revelationId'=open::text;
+  end;
+
   -- Quien abre una ficha desde una chincheta se suma solo: no se avisa a sí mismo.
   insert into public.map_scenes(id,chronicle_id,name,status) values(scene,cr,'Despacho','in_game');
   insert into public.map_pins(id,scene_id,x,y,shown_to_players,body)

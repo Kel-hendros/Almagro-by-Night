@@ -219,8 +219,12 @@
         ? `<button type="button" ${attrs} data-person="${esc(person.id)}" aria-haspopup="dialog">${picture}</button>`
         : `<span ${attrs} role="img" tabindex="0">${picture}</span>`;
     };
+    // Abierta a toda la crónica: una sola cara por todos, más quienes además pueden editar.
+    const shown = doc.everyone ? members.filter(p => p.permission === "editor") : members;
     const total = members.length + 1;
-    const summary = total === 1 ? "Solo el autor" : total + " participantes";
+    const summary = doc.everyone ? "Toda la crónica" : total === 1 ? "Solo el autor" : total + " participantes";
+    const crowd = `class="wd-face wd-face--everyone" data-tip="Toda la crónica · Lector" aria-label="Toda la crónica, Lector"`;
+    const crowdIcon = '<span class="wd-avatar" aria-hidden="true"><i data-lucide="users"></i></span>';
     host.innerHTML = `
       <div class="wd-label"><h3>Participantes</h3>
         ${canAdd ? `<button class="btn-icon btn-icon--plain btn-icon--md" type="button"
@@ -228,7 +232,9 @@
       </div>
       <div class="wd-faces">
         ${face(creator, "Autor", false)}
-        ${members.map(p => face(p, labels[p.permission], manage)).join("")}
+        ${doc.everyone ? manage ? `<button type="button" ${crowd} data-everyone aria-haspopup="dialog">${crowdIcon}</button>`
+          : `<span ${crowd} role="img" tabindex="0">${crowdIcon}</span>` : ""}
+        ${shown.map(p => face(p, labels[p.permission], manage)).join("")}
       </div>
       <p class="wd-faces-caption" aria-hidden="true">${esc(summary)}</p>
       <dialog class="app-popover wd-picker" aria-label="Participantes"></dialog>`;
@@ -241,6 +247,7 @@
     };
     faces.onmouseover = faces.onfocusin = tell;
     faces.onmouseleave = faces.onfocusout = () => tell({ target: document.createElement("i") });
+    icons(host);
     if (!canAdd && !manage) return;
     const popup = host.querySelector(".wd-picker");
     let anchor;
@@ -249,6 +256,8 @@
 
     function choosePerson() {
       display(author ? "Agregar participante" : "Agregar lector", `
+        ${manage && !doc.everyone ? `<button class="btn btn--ghost wd-everyone wd-whole" type="button" data-whole>
+          <i data-lucide="users"></i><span>Toda la crónica<small>La lee cualquiera que participe, también quien entre después</small></span></button>` : ""}
         <div class="wd-candidates">
           ${candidates.map(p => chip(p, { dataAttrs: {
             "data-candidate": p.id, "aria-label": p.name,
@@ -257,6 +266,11 @@
         ${candidates.length > 1 ? `<button class="btn btn--ghost wd-everyone" type="button" data-candidate="all">
           <i data-lucide="users"></i>Todos los restantes (${candidates.length})</button>` : ""}
         <small class="wd-muted">También podrán leer los comentarios anteriores.</small>`);
+      const whole = popup.querySelector("[data-whole]");
+      if (whole) whole.onclick = () => {
+        popup.close();
+        change("everyone", true);
+      };
       popup.querySelectorAll("[data-candidate]").forEach(button => {
         button.onclick = () => {
           const person = button.dataset.candidate === "all"
@@ -304,6 +318,18 @@
       anchor = event.currentTarget;
       choosePerson();
     });
+    const everyone = host.querySelector("button[data-everyone]");
+    if (everyone) everyone.onclick = () => {
+      anchor = everyone;
+      display("Toda la crónica", `<small class="wd-muted">La lee cualquiera que participe de la crónica, también quien entre después.</small>
+        <button class="btn btn--ghost" type="button" data-close-whole><i data-lucide="users-round"></i>Dejar de compartir con toda la crónica</button>`);
+      popup.querySelector("[data-close-whole]").onclick = async () => {
+        popup.close();
+        if (await shared.modal.confirm("Dejan de verla quienes no estén agregados uno por uno.", { confirmLabel: "Dejar de compartir" })) {
+          change("everyone", false);
+        }
+      };
+    };
     host.querySelectorAll("button[data-person]").forEach(button => {
       button.onclick = () => {
         anchor = button;
@@ -876,7 +902,8 @@
       shared.worldLinks.render(related, doc, mentioned, navigate, changeLink);
       const people = body.querySelector(".wd-people");
       const changePermission = (player, permission) => run(async () => {
-        await service.participant(id, player, permission);
+        if (player === "everyone") await service.everyone(id, permission);
+        else await service.participant(id, player, permission);
         changed = true;
         if (closed) return;
         const next = await service.get(id);
@@ -886,6 +913,7 @@
         }
         // Conservar el scroll, la portada y cualquier comentario que se esté editando.
         doc.people = next.people;
+        doc.everyone = next.everyone;
         participants(people, doc, changePermission);
         icons(people);
         const member = Array.from(people.querySelectorAll("button[data-person]")).find(b => b.dataset.person === player);

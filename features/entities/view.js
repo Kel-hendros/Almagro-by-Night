@@ -37,7 +37,8 @@
 
   function participants(row) {
     const people = row.participants || [];
-    if (!people.length) return row.is_public ? "Toda la crónica" : "—";
+    if (row.everyone || (!people.length && row.is_public)) return "Toda la crónica";
+    if (!people.length) return "—";
     const faces = people.slice(0, 5).map(person => {
       return global.ABNCharacterChip.buildChipMarkup({
         name: person.name, avatar_url: person.avatar,

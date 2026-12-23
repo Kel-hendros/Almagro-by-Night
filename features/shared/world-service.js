@@ -181,6 +181,7 @@
     participant: (id, player, permission) => rpc("world_set_participant", {
       p_id: id, p_player_id: player, p_permission: permission,
     }),
+    everyone: (id, on) => rpc("world_set_everyone", { p_id: id, p_on: on }),
     manage: (id, action) => rpc("world_manage", { p_id: id, p_action: action }),
     comment: (id, body, commentId = null, characterId = null) => rpc("world_comment", {
       p_id: id, p_body: body, p_comment_id: commentId, p_character_id: characterId,
