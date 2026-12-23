@@ -63,12 +63,15 @@
     }
   }
 
-  function showContextMenu(screenX, screenY, coords) {
-    const { contextMenuEl } = getEls();
+  // `poi`: la ficha sobre la que se hizo clic derecho, si el usuario puede mover su punto.
+  function showContextMenu(screenX, screenY, coords, poi) {
+    const { contextMenuEl, ctxMoveBtn } = getEls();
     const mapAreaEl = document.querySelector(".cd-territory-map-area");
     if (!contextMenuEl || !mapAreaEl) return;
 
     state.contextMenuCoords = coords;
+    state.contextMenuPoi = poi || null;
+    ctxMoveBtn?.classList.toggle("hidden", !poi);
     const areaRect = mapAreaEl.getBoundingClientRect();
 
     // Position relative to map area container
@@ -77,7 +80,7 @@
 
     // Ensure menu stays within bounds
     const menuWidth = 180;
-    const menuHeight = 40;
+    const menuHeight = poi ? 80 : 40;
     if (x + menuWidth > areaRect.width) x = areaRect.width - menuWidth - 8;
     if (y + menuHeight > areaRect.height) y = areaRect.height - menuHeight - 8;
 
@@ -91,6 +94,7 @@
     const { contextMenuEl } = getEls();
     if (contextMenuEl) contextMenuEl.classList.add("hidden");
     state.contextMenuCoords = null;
+    state.contextMenuPoi = null;
   }
 
 
@@ -328,6 +332,8 @@
     if (state.routeGuardBound) return;
     addManagedListener(global, "hashchange", () => {
       const nextHash = String(global.location.hash || "").replace(/^#/, "");
+      // La ficha de Mundo se abre como capa encima: el mapa sigue vivo debajo.
+      if (global.ABNShared?.worldScreen?.ownsHash?.(nextHash)) return;
       if (!nextHash.startsWith("chronicle")) {
         destroy();
       }
@@ -376,6 +382,7 @@
     POI_SELECTED_SOURCE_ID,
     POI_LAYER_IDS,
     POI_KIND_ORDER,
+    WORLD_KIND_ORDER: support.WORLD_KIND_ORDER,
     ZONE_SOURCE_ID,
     ZONE_LAYER_IDS,
     DRAFT_ZONE_SOURCE_ID,
@@ -465,8 +472,64 @@
     zonesApi.syncSelectedZoneHighlight?.();
   }
 
-  function selectPoiForEditing(poiId) {
-    poisApi.selectPoiForEditing?.(poiId);
+  function selectPoiForEditing(poiId, options) {
+    poisApi.selectPoiForEditing?.(poiId, options);
+  }
+
+  // ── Mundo: ubicar una ficha con un clic en el mapa ──
+  const MAP_INTENT_KEY = "abn-world-map-intent";
+
+  function startPlacing(pending) {
+    state.pendingMark = pending || null;
+    state.placingPoi = true;
+    setStatus(pending
+      ? `Hacé clic en el mapa para ubicar «${pending.title || "la ficha"}». Esc para cancelar.`
+      : "Hacé clic en el mapa para ubicar una ficha nueva. Esc para cancelar.");
+  }
+
+  function cancelPlacing() {
+    state.pendingMark = null;
+    state.placingPoi = false;
+    setStatus("");
+  }
+
+  async function placeWorldMark(coords) {
+    const pending = state.pendingMark;
+    cancelPlacing();
+    const save = async (documentId) => {
+      const { error } = await service()?.setWorldMapMark?.({ documentId, ...coords }) || {};
+      if (error) {
+        void global.ABNShared?.modal?.alert?.("No se pudo ubicar la ficha en el mapa.", { title: "Mapa" });
+        return;
+      }
+      state.selectedPoiId = documentId;
+      await reload();
+    };
+    if (pending) return save(pending.id);
+    global.ABNShared?.worldScreen?.open?.({
+      chronicleId: state.chronicleId,
+      initialKind: "place",
+      canCreateKnowledge: state.isNarrator,
+      onSaved: ({ id }) => { void save(id); },
+    });
+  }
+
+  // Lo que pidió una ficha antes de traer al usuario al Mapa: ver su punto o ubicarla.
+  function consumeMapIntent() {
+    if (!state.world || !state.mapLoaded) return;
+    let intent = null;
+    try { intent = JSON.parse(sessionStorage.getItem(MAP_INTENT_KEY) || "null"); } catch (_e) {}
+    if (!intent || intent.chronicleId !== state.chronicleId) return;
+    sessionStorage.removeItem(MAP_INTENT_KEY);
+    if (intent.mode === "place") {
+      startPlacing({ id: intent.id, title: intent.title });
+      return;
+    }
+    const poi = state.pois.find((item) => item.id === intent.id);
+    if (!poi) return;
+    setActiveAccordion("pois");
+    state.map.easeTo({ center: [poi.lng, poi.lat], zoom: Math.max(state.map.getZoom(), 14), duration: 500 });
+    selectPoiForEditing(poi.id);
   }
 
   function renderHeader() {
@@ -754,6 +817,10 @@
       if (state.placingPoi) {
         const poiFeatures = state.map.queryRenderedFeatures(event.point, { layers: [POI_LAYER_IDS.points, POI_LAYER_IDS.clusters] });
         if (poiFeatures.length > 0) return;
+        if (state.world) {
+          void placeWorldMark({ lat: Number(event.lngLat.lat), lng: Number(event.lngLat.lng) });
+          return;
+        }
         applyDraftCoords({ lat: Number(event.lngLat.lat), lng: Number(event.lngLat.lng) });
         const { pickOnMapBtn } = getEls();
         if (pickOnMapBtn) {
@@ -775,15 +842,27 @@
     });
 
     // Hide context menu on regular click
-    state.map.on("click", () => {
+    state.map.on("click", (event) => {
       hideContextMenu();
+      // Con Mundo, un clic fuera de todo punto quita la selección y su etiqueta.
+      if (!state.world || !state.selectedPoiId || state.drawingZone || state.placingPoi) return;
+      const hit = state.map.queryRenderedFeatures(event.point, { layers: [POI_LAYER_IDS.points, POI_LAYER_IDS.clusters] });
+      if (hit.length) return;
+      state.selectedPoiId = null;
+      syncSelectedPoiHighlight();
+      updatePoiListSelection();
     });
 
     // Right-click context menu
     state.map.on("contextmenu", (event) => {
       event.preventDefault();
       const coords = { lat: event.lngLat.lat, lng: event.lngLat.lng };
-      showContextMenu(event.originalEvent.clientX, event.originalEvent.clientY, coords);
+      let poi = null;
+      if (state.world && !state.placingPoi && !state.drawingZone) {
+        const hit = state.map.queryRenderedFeatures(event.point, { layers: [POI_LAYER_IDS.points] })[0];
+        poi = state.pois.find((item) => item.id === hit?.properties?.id && item.can_place) || null;
+      }
+      showContextMenu(event.originalEvent.clientX, event.originalEvent.clientY, coords, poi);
     });
 
     // Drawing cursor when in drawing mode
@@ -818,6 +897,7 @@
       ensurePoiLayers();
       attachMapEvents();
       setStatus("");
+      consumeMapIntent();
       queueViewportLayoutSync();
       if (state.activeTab === "territorio") {
         setTimeout(() => {
@@ -838,7 +918,7 @@
   }
 
   async function reload() {
-    const result = await service()?.fetchChronicleTerritory?.(state.chronicleId);
+    const result = await service()?.fetchChronicleTerritory?.(state.chronicleId, { world: state.world });
     if (result?.error) {
       console.error("chronicle-detail.territory.reload:", result.error);
       setStatus("No se pudo cargar el territorio de la crónica.");
@@ -979,6 +1059,7 @@
       cancelEditBtn,
       contextMenuEl,
       ctxGmapsBtn,
+      ctxMoveBtn,
       configOverlay,
       configCloseBtn,
       configCancelBtn,
@@ -1009,6 +1090,16 @@
         searchInput?.focus?.();
       });
       searchClearBtn.dataset.bound = "1";
+    }
+
+    // Menú contextual: mover el punto de una ficha eligiendo otro lugar del mapa.
+    if (ctxMoveBtn && !ctxMoveBtn.dataset.bound) {
+      ctxMoveBtn.addEventListener("click", () => {
+        const poi = state.contextMenuPoi;
+        hideContextMenu();
+        if (poi) startPlacing({ id: poi.id, title: poi.title });
+      });
+      ctxMoveBtn.dataset.bound = "1";
     }
 
     // Context menu: open in Google Maps
@@ -1247,6 +1338,7 @@
         if (e.key === "Escape" && (state.drawingZone || state.zoneCardVisible)) {
           cancelZoneDrawing();
         }
+        if (e.key === "Escape" && state.world && state.placingPoi) cancelPlacing();
       });
       state.zoneEscBound = true;
     }
@@ -1317,6 +1409,11 @@
       addPoiBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         setActiveAccordion("pois");
+        if (state.world) {
+          if (state.placingPoi) cancelPlacing();
+          else startPlacing(null);
+          return;
+        }
         state.draftCoords = state.map
           ? {
               lat: Number(state.map.getCenter().lat),
@@ -1353,9 +1450,20 @@
     state.currentPlayerId = config.currentPlayerId;
     state.currentPlayerName = String(config.currentPlayerName || "");
     state.isNarrator = Boolean(config.isNarrator);
+    state.world = Boolean(config.worldEnabled);
     state.activeTab = document.querySelector("#chronicle-tabs .app-tab.active")?.dataset.tab || null;
 
     bindUi();
+    if (state.world) {
+      // El acordeón deja de ser solo de lugares: lista cualquier ficha con coordenadas.
+      const poisTitle = document.querySelector("#cd-territory-pois-section .cd-territory-accordion-title");
+      if (poisTitle) poisTitle.textContent = "Fichas";
+      document.getElementById("cd-territory-add-poi")?.setAttribute("title", "Ubicar una ficha nueva");
+      document.getElementById("cd-territory-toggle-pois")?.setAttribute("title", "Mostrar/ocultar fichas");
+      document.getElementById("cd-territory-search")?.setAttribute("placeholder", "Buscar en el mapa…");
+      const empty = document.querySelector("#cd-territory-list-empty span");
+      if (empty) empty.textContent = "Todavía no hay fichas ubicadas en el mapa";
+    }
     bindRouteGuard();
     setBannerCollapsed(false);
     bindViewportSync();
@@ -1379,5 +1487,7 @@
     init,
     handleTabActivated,
     destroy,
+    consumeMapIntent,
+    MAP_INTENT_KEY,
   };
 })(window);

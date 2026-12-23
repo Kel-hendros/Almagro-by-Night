@@ -28,6 +28,7 @@
       const innerDoc = view().getInnerDocument(state.frame);
       applyThemeFontToFrame();
       view().normalizeBackLink(innerDoc);
+      ns.world?.mount(state.frame, service().getSheetIdFromHash());
     } catch (error) {
       console.warn("No se pudo ajustar el contenido embebido de la hoja:", error);
     }

@@ -467,6 +467,20 @@
       return;
     }
 
+    if (await global.ABNShared.worldService.available()) {
+      if (!root.isConnected) return;
+      const route = global.location.hash;
+      renderMessage("");
+      global.ABNShared.worldScreen.open({
+        id: entityId,
+        onClosed: doc => {
+          if (global.location.hash !== route) return;
+          if (doc) sessionStorage.setItem("chronicle-tab", doc.kind === "note" ? "diario" : "mundo");
+          global.location.hash = doc ? "chronicle?id=" + encodeURIComponent(doc.chronicle_id) : "chronicles";
+        },
+      });
+      return;
+    }
     const { data: entity, error } = await ns.service.getEntity(entityId);
     if (error || !entity) {
       renderMessage("No se encontró esta entidad, o no tenés acceso.");

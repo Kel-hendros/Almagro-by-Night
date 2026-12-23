@@ -5,14 +5,7 @@
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"];
 
-  // Tipos que el narrador crea en la entrega 1 (doc-4). El orden es el de los filtros.
-  const KINDS = [
-    { key: "npc", label: "PNJ", plural: "PNJs", icon: "user" },
-    { key: "place", label: "Lugar", plural: "Lugares", icon: "map-pin" },
-    { key: "object", label: "Objeto", plural: "Objetos", icon: "package" },
-    { key: "group", label: "Grupo", plural: "Grupos", icon: "users" },
-    { key: "knowledge", label: "Conocimiento", plural: "Conocimientos", icon: "scroll-text" },
-  ];
+  const KINDS = global.ABNShared.worldScreen.kinds.filter(k => k.key !== "note");
 
   const TRUTH_OPTIONS = [
     { value: "", label: "Sin marcar" },
@@ -43,7 +36,7 @@
   async function listEntities(chronicleId) {
     const { data, error } = await db()
       .from("chronicle_entities")
-      .select("id, kind, name, summary, image_url, tags, is_public, archived_at, updated_at")
+      .select("id, kind, name, summary, tags, is_public, archived_at, created_at, updated_at")
       .eq("chronicle_id", chronicleId)
       .neq("kind", "pc")
       .in("kind", KINDS.map((k) => k.key))

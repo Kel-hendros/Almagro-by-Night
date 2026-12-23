@@ -14,7 +14,7 @@
     <script src="https://kit.fontawesome.com/8a611956c8.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js/dist/umd/supabase.min.js"></script>
-    <script src="../../js/supabase.js"></script>
+    <script src="../../js/supabase.js?v=20261213g"></script>
     <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/js-yaml/dist/js-yaml.min.js"></script>
@@ -35,12 +35,12 @@
     </script>
     <link rel="stylesheet" href="../../css/ui-components.css">
     <link rel="stylesheet" href="../../css/modal-close.css">
-    <link rel="stylesheet" href="../../css/document-screen.css">
+    <link rel="stylesheet" href="../../css/document-screen.css?v=20261213g">
     <link rel="stylesheet" href="../../css/shared-tags.css">
     <link rel="stylesheet" href="../../css/contact-screen.css">
     <link rel="stylesheet" href="../../css/ghoul.css">
     <script src="../../js/ghoul.js" defer></script>
-    <link rel="stylesheet" type="text/css" href="style.css">
+    <link rel="stylesheet" type="text/css" href="style.css?v=20261213">
 </head>
 
 <body>
@@ -888,6 +888,13 @@
                         </div>
                     </section>
 
+                    <section class="dock-panel" id="panel-mundo">
+                        <div class="notes-pane">
+                            <input class="app-input note-search" type="search" placeholder="Buscar en Mundo y Diario…" aria-label="Buscar en Mundo y Diario">
+                            <div class="notes-pane" data-sheet-world></div>
+                        </div>
+                    </section>
+
                     <!-- TAB: REVELACIONES -->
                     <section class="dock-panel" id="panel-revelaciones">
                         <div class="revelaciones-pane">
@@ -1335,6 +1342,7 @@
     <script src="pathRepository.js"></script>
     <script src="bootstrap.js"></script>
     <script src="../../features/shared/modal.js"></script>
+    <script src="../../features/shared/document-markdown.js"></script>
     <script src="../../features/shared/document-screen.js"></script>
     <script src="../../features/shared/tags.js"></script>
     <script src="../../features/shared/note-screen.js"></script>
@@ -1371,7 +1379,7 @@
     <script src="modules/backgrounds.js"></script>
     <script src="modules/xp.js"></script>
     <script src="modules/traits-rituals.js"></script>
-    <script src="modules/notes.js"></script>
+    <script src="modules/notes.js?v=20261213"></script>
     <script src="modules/saved-rolls.js"></script>
     <script src="modules/attacks.js"></script>
     <script src="modules/revelaciones.js"></script>

@@ -429,6 +429,9 @@
 
   async function showForPlayer({ noteId, onSaved, onClosed } = {}) {
     if (!noteId) return;
+    if (await root.worldService?.available()) {
+      return root.worldScreen.open({ id: noteId, onSaved, onClosed });
+    }
 
     const supabase = global.supabase;
     if (!supabase) return;

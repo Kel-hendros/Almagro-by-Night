@@ -66,6 +66,7 @@
   }
 
   function toPlainText(markdown) {
+    if (root.worldLinks) markdown = root.worldLinks.displayTitles(markdown || "");
     const sharedNoteScreen = noteScreen();
     if (typeof sharedNoteScreen?.toPlainText === "function") {
       return sharedNoteScreen.toPlainText(markdown);
@@ -255,7 +256,7 @@
       renderGroupSection("Mis Notas", ownRows, ctx, { emptyMessage: ownEmptyMessage }),
     ];
 
-    if (ctx.isNarrator) {
+    if (otherGroups.length) {
       otherGroups.forEach((group) => {
         sections.push(renderGroupSection(group.title, group.rows, ctx));
       });
@@ -265,7 +266,11 @@
   }
 
   async function openCreate(ctx, helpers) {
-    if (ctx.isNarrator || !ctx.currentPlayerId || !ctx.chronicleId) return;
+    if (!ctx.currentPlayerId || !ctx.chronicleId) return;
+    if (await root.worldService?.available()) {
+      return root.worldScreen.open({ chronicleId: ctx.chronicleId, onSaved: () => helpers?.refresh?.() });
+    }
+    if (ctx.isNarrator) return;
     noteScreen()?.openForm?.({
       title: "Nueva Nota",
       persistence: {
@@ -300,9 +305,7 @@
       return `Archivo de Notas · ${ctx.chronicle?.name || "Crónica"}`;
     },
     getArchiveSubtitle(ctx) {
-      return ctx.isNarrator
-        ? "Notas de los jugadores participantes en esta crónica"
-        : "Tus notas creadas en esta crónica";
+      return "Tus notas y las que compartieron con vos";
     },
     getSearchPlaceholder() {
       return "Buscar por título, cuerpo, tag o jugador...";

@@ -340,6 +340,48 @@
     };
   }
 
+  // Nombre del lugar de unas coordenadas (dirección, barrio, ciudad, país…), pedido al mismo
+  // servicio que dibuja el mapa. Devuelve todo lo que el servicio sabe, o null si no responde.
+  async function reversePlace(lat, lng) {
+    const key = new URL(MAP_STYLE_LIGHT).searchParams.get("key");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(
+        `https://api.maptiler.com/geocoding/${Number(lng)},${Number(lat)}.json?key=${key}&language=es`,
+        { signal: controller.signal });
+      if (!response.ok) return null;
+      const { features = [] } = await response.json();
+      const parts = features.map((feature) => ({
+        type: feature.place_type?.[0] || "",
+        kind: feature.properties?.place_designation || null,
+        text: feature.text || "",
+      })).filter((part) => part.type && part.text);
+      return parts.length ? { source: "maptiler", language: "es", parts } : null;
+    } catch (_error) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // «Barrio, Ciudad, País» a partir de lo guardado por reversePlace.
+  function placeLabel(place) {
+    const parts = Array.isArray(place?.parts) ? place.parts : [];
+    const find = (test) => parts.find(test)?.text;
+    const small = ["neighbourhood", "suburb", "quarter"];
+    const district = find((part) => part.type === "locality")
+      || find((part) => part.type === "neighbourhood" || (part.type === "place" && small.includes(part.kind)));
+    const city = find((part) => part.type === "municipal_district" || part.type === "municipality")
+      || find((part) => part.type === "place" && !small.includes(part.kind))
+      || find((part) => part.type === "county")
+      || find((part) => part.type === "region");
+    const country = find((part) => part.type === "country");
+    return [...new Set([district, city, country].filter(Boolean))].join(", ");
+  }
+
+  ns.reversePlace = reversePlace;
+  ns.placeLabel = placeLabel;
   ns.buildZoneGeometryMap = buildZoneGeometryMap;
   ns.buildLocationZoneMap = buildLocationZoneMap;
   ns.geometryCentroid = geometryCentroid;

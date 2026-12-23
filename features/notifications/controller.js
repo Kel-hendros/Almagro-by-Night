@@ -95,6 +95,11 @@
       return;
     }
 
+    // Una revelación o ficha compartida: las listas abiertas se actualizan solas.
+    if (row.type === "revelation") {
+      global.dispatchEvent(new CustomEvent("abn-revelation-notification", { detail: row }));
+    }
+
     // Increment badge
     state.unreadCount++;
     ns.view.updateBadge(state.unreadCount);

@@ -5743,3 +5743,13 @@ html[data-embed-context="active-character-sheet"][data-sheet-layout="preserve-de
 	flex-wrap: wrap;
 	margin-bottom: 8px;
 }
+
+/* Accesos del PJ en la hoja activa */
+#panel-mundo .sheet-world-section { display: grid; gap: 5px; min-width: 0; }
+#panel-mundo h3, #panel-mundo .note-card { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+#panel-mundo h3 { margin: 6px 0; font-size: .95rem; }
+#panel-mundo svg { width: 15px; height: 15px; flex-shrink: 0; }
+#panel-mundo .note-card { width: 100%; text-align: left; color: var(--text); font: inherit; font-size: .9rem; }
+#panel-mundo .note-card span { flex: 1; }
+#panel-mundo small { color: var(--muted); }
+#panel-mundo .note-search { width: 100%; box-sizing: border-box; }

@@ -25,12 +25,94 @@
       return state.pois.find((poi) => poi.id === state.selectedPoiId) || null;
     }
 
+    // Con Mundo: etiqueta junto al punto elegido, con el nombre y el ícono que abre la ficha.
+    // Con Mundo: etiqueta junto al punto elegido. Un punto es de la ficha que tiene las
+    // coordenadas; las que están dentro de ella no tienen punto propio y se listan acá.
+    // Con Mundo, la ficha se marca con el ícono de su subtipo (o el de su tipo si no tiene),
+    // del color de su tipo. Los encabezados de grupo llevan el ícono del tipo.
+    function docIcon(poi) {
+      return globalRef.ABNShared?.worldScreen?.documentIcon?.(poi) || kindMeta(poi.kind).icon;
+    }
+
+    // El mapa dibuja imágenes, no HTML: cada ícono de ficha se pasa una vez a imagen,
+    // con el trazo del color de fondo para que se lea sobre el círculo del tipo.
+    const MAP_ICON_PREFIX = "abn-doc-";
+    function ensureMapIcons(names) {
+      const map = state.map;
+      const missing = [...new Set(names)].filter((name) => name && !map.hasImage(MAP_ICON_PREFIX + name));
+      if (!missing.length || !globalRef.lucide?.createIcons) return Promise.resolve(false);
+      const stage = document.createElement("div");
+      stage.hidden = true;
+      stage.innerHTML = missing.map((name) => `<i data-lucide="${name}" data-map-icon="${name}"></i>`).join("");
+      document.body.appendChild(stage);
+      refreshLucideIcons();
+      const color = cssVar("--color-bg-base", "#111111");
+      const jobs = [...stage.querySelectorAll("svg[data-map-icon]")].map((svg) => new Promise((resolve) => {
+        const name = svg.dataset.mapIcon;
+        svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        svg.setAttribute("width", "28");
+        svg.setAttribute("height", "28");
+        svg.setAttribute("stroke", color);
+        svg.setAttribute("stroke-width", "2.25");
+        const image = new Image(28, 28);
+        image.onload = () => {
+          try {
+            if (state.map === map && !map.hasImage(MAP_ICON_PREFIX + name)) {
+              map.addImage(MAP_ICON_PREFIX + name, image, { pixelRatio: 2 });
+            }
+          } catch (_e) {}
+          resolve();
+        };
+        image.onerror = () => resolve();
+        image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML);
+      }));
+      stage.remove();
+      return Promise.all(jobs).then(() => true);
+    }
+
+    function kindMark(kind, dotClass, poi) {
+      if (!state.world) return `<span class="${dotClass}" data-kind="${kind}"></span>`;
+      const icon = poi ? docIcon(poi) : kindMeta(kind).icon;
+      return `<span class="cd-territory-kind-icon" data-kind="${kind}"><i data-lucide="${icon}"></i></span>`;
+    }
+
+    function syncWorldLabel(poi) {
+      state.worldLabel?.remove();
+      state.worldLabel = null;
+      const maplibre = globalRef.maplibregl;
+      if (!state.world || !poi || !maplibre?.Popup) return;
+      const owner = (poi.inside && state.pois.find((item) => item.id === poi.inside)) || poi;
+      const collator = new Intl.Collator("es", { sensitivity: "base" });
+      const inside = state.pois
+        .filter((item) => item.inside === owner.id)
+        .sort((a, b) => collator.compare(a.title || "", b.title || ""));
+      const node = document.createElement("div");
+      node.className = "cd-territory-doc-label";
+      const row = (item) => `
+        <div class="cd-territory-doc-label-row${item.id === poi.id ? " selected" : ""}">
+          ${kindMark(item.kind, "cd-territory-list-item-dot", item)}
+          <span class="cd-territory-doc-label-name">${globalRef.escapeHtml?.(item.title || "") ?? ""}</span>
+          <button type="button" class="btn-icon cd-territory-doc-label-btn" data-open="${item.id}" title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></button>
+        </div>`;
+      node.innerHTML = row(owner)
+        + (inside.length ? `<div class="cd-territory-doc-label-inside"><span class="cd-territory-doc-label-heading">Aquí</span>${inside.map((item) => row(item)).join("")}</div>` : "");
+      node.querySelectorAll("[data-open]").forEach((button) => {
+        button.addEventListener("click", () => selectPoiForEditing(button.dataset.open, { open: true }));
+      });
+      state.worldLabel = new maplibre.Popup({
+        closeButton: false, closeOnClick: false, anchor: "bottom", offset: 20,
+        className: "cd-territory-doc-popup", maxWidth: "300px",
+      }).setLngLat([Number(owner.lng), Number(owner.lat)]).setDOMContent(node).addTo(state.map);
+      refreshLucideIcons();
+    }
+
     function syncSelectedPoiHighlight() {
       if (!state.map || !state.mapLoaded) return;
       const source = state.map.getSource(POI_SELECTED_SOURCE_ID);
       if (!source) return;
       const poi = selectedPoi();
       const hasCoords = Number.isFinite(poi?.lat) && Number.isFinite(poi?.lng);
+      syncWorldLabel(hasCoords ? poi : null);
       source.setData({
         type: "FeatureCollection",
         features: hasCoords
@@ -131,7 +213,7 @@
       }
     }
 
-    function selectPoiForEditing(poiId) {
+    function selectPoiForEditing(poiId, options = {}) {
       const poi = state.pois.find((item) => item.id === poiId);
       const {
         poiTitleInput,
@@ -143,6 +225,28 @@
 
       if (!poi) {
         resetPoiEditor();
+        return;
+      }
+
+      // Con Mundo el punto es una ficha, sin tarjeta propia. Elegirlo lo resalta en el mapa
+      // y en la lista; la ficha se abre aparte, con el ícono del renglón (`open: true`).
+      if (state.world) {
+        host.hideZoneCard?.();
+        state.selectedZoneId = null;
+        host.syncSelectedZoneHighlight?.();
+        host.updateZoneListSelection?.();
+        state.selectedPoiId = poi.id;
+        hidePoiCard();
+        syncSelectedPoiHighlight();
+        updatePoiListSelection();
+        revealSelectedListItem();
+        if (options.open === true) {
+          globalRef.ABNShared?.worldScreen?.open?.({
+            id: poi.id,
+            chronicleId: state.chronicleId,
+            onClosed: () => { void host.reload?.(); },
+          });
+        }
         return;
       }
 
@@ -178,11 +282,13 @@
       const meta = kindMeta(poi.kind);
       const hasLocation = Number.isFinite(poi.lat) && Number.isFinite(poi.lng);
       const isSelected = poi.id === state.selectedPoiId;
+      const insideTitle = poi.inside ? state.pois.find((item) => item.id === poi.inside)?.title : "";
       return `
         <button class="cd-territory-list-item${isSelected ? " selected" : ""}" data-poi-id="${poi.id}">
-          <span class="cd-territory-list-item-dot${hasLocation ? "" : " no-location"}" data-kind="${poi.kind}"></span>
+          ${kindMark(poi.kind, `cd-territory-list-item-dot${hasLocation ? "" : " no-location"}`, poi)}
           <span class="cd-territory-list-item-name">${globalRef.escapeHtml?.(poi.title) || poi.title}</span>
-          <span class="cd-territory-list-item-type">${meta.label}</span>
+          <span class="cd-territory-list-item-type">${insideTitle ? `en ${globalRef.escapeHtml?.(insideTitle) || insideTitle}` : meta.label}</span>
+          ${poi.world ? `<span class="cd-territory-list-item-open" role="button" tabindex="0" data-open-doc title="Abrir ficha" aria-label="Abrir ficha"><i data-lucide="file-text"></i></span>` : ""}
         </button>
       `;
     }
@@ -194,7 +300,7 @@
         <div class="cd-territory-list-section${isCollapsed ? " collapsed" : ""}" data-kind="${kind}">
           <div class="cd-territory-list-section-header">
             <span class="cd-territory-list-section-arrow"><i data-lucide="chevron-down"></i></span>
-            <span class="cd-territory-list-section-dot" data-kind="${kind}"></span>
+            ${kindMark(kind, "cd-territory-list-section-dot")}
             <span class="cd-territory-list-section-name">${meta.label}</span>
             <span class="cd-territory-list-section-count">${pois.length}</span>
           </div>
@@ -251,7 +357,8 @@
           if (listGroupedEl) {
             listGroupedEl.classList.remove("hidden");
             const groups = {};
-            host.POI_KIND_ORDER.forEach((kind) => {
+            const kindOrder = state.world ? host.WORLD_KIND_ORDER : host.POI_KIND_ORDER;
+            kindOrder.forEach((kind) => {
               groups[kind] = [];
             });
             pois.forEach((poi) => {
@@ -263,7 +370,7 @@
             Object.values(groups).forEach((list) => {
               list.sort((a, b) => collator.compare(a.title || "", b.title || ""));
             });
-            listGroupedEl.innerHTML = host.POI_KIND_ORDER
+            listGroupedEl.innerHTML = kindOrder
               .filter((kind) => groups[kind].length > 0)
               .map((kind) => renderPoiListSection(kind, groups[kind]))
               .join("");
@@ -300,10 +407,19 @@
         if (!container) return;
         container.querySelectorAll(".cd-territory-list-item").forEach((item) => {
           if (item.dataset.boundClick) return;
-          item.addEventListener("click", () => {
+          item.addEventListener("click", (event) => {
             const poiId = item.dataset.poiId;
             if (!poiId) return;
+            // Antes de elegir: al elegir se redibuja el renglón y el ícono tocado deja de estar en él.
+            const open = Boolean(event.target.closest("[data-open-doc]"));
             handlePoiListItemClick(poiId);
+            if (open) selectPoiForEditing(poiId, { open: true });
+          });
+          item.querySelector("[data-open-doc]")?.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            event.stopPropagation();
+            selectPoiForEditing(item.dataset.poiId, { open: true });
           });
           item.dataset.boundClick = "1";
         });
@@ -329,6 +445,20 @@
       updatePoiListSelection();
     }
 
+    // Al elegir un punto en el mapa, su renglón queda a la vista: ahí está el ícono de la ficha.
+    function revealSelectedListItem() {
+      const { listGroupedEl } = getEls();
+      const item = [...(listGroupedEl?.querySelectorAll(".cd-territory-list-item") || [])]
+        .find((node) => node.dataset.poiId === state.selectedPoiId);
+      if (!item) return;
+      const section = item.closest(".cd-territory-list-section");
+      if (section?.classList.contains("collapsed")) {
+        state.collapsedSections.delete(section.dataset.kind);
+        section.classList.remove("collapsed");
+      }
+      item.scrollIntoView({ block: "nearest" });
+    }
+
     function updatePoiListSelection() {
       const { listGroupedEl, listResultsEl } = getEls();
       [listGroupedEl, listResultsEl].forEach((container) => {
@@ -342,6 +472,8 @@
     function buildPoiGeoJson() {
       const features = (state.pois || [])
         .filter((poi) => Number.isFinite(poi.lat) && Number.isFinite(poi.lng))
+        // Una ficha que está dentro de otra no suma un punto: se ve en el de su contenedor.
+        .filter((poi) => !poi.inside)
         .map((poi) => ({
           type: "Feature",
           id: poi.id,
@@ -353,6 +485,7 @@
             id: poi.id,
             title: poi.title || "",
             kind: poi.kind || "interest",
+            icon: state.world ? MAP_ICON_PREFIX + docIcon(poi) : "",
           },
         }));
       return { type: "FeatureCollection", features };
@@ -416,7 +549,7 @@
         source: POI_SOURCE_ID,
         filter: ["!", ["has", "point_count"]],
         paint: {
-          "circle-radius": 10,
+          "circle-radius": state.world ? 12 : 10,
           "circle-color": [
             "match", ["get", "kind"],
             "interest", cssVar("--color-info", "#4a90c4"),
@@ -424,6 +557,12 @@
             "threat", cssVar("--color-danger", "#c41e3a"),
             "ally", cssVar("--color-accent", "#c41e3a"),
             "hq", cssVar("--color-warning", "#d4a900"),
+            "place", cssVar("--color-success", "#2d8a4e"),
+            "npc", cssVar("--color-accent", "#c41e3a"),
+            "group", cssVar("--color-warning", "#d4a900"),
+            "object", cssVar("--color-info", "#4a90c4"),
+            "knowledge", cssVar("--color-danger", "#c41e3a"),
+            "note", cssVar("--color-text-secondary", "#9a9a9a"),
             cssVar("--color-info", "#4a90c4"),
           ],
           "circle-stroke-width": 2,
@@ -431,12 +570,26 @@
         },
       });
 
+      if (state.world) {
+        state.map.addLayer({
+          id: POI_LAYER_IDS.icons,
+          type: "symbol",
+          source: POI_SOURCE_ID,
+          filter: ["!", ["has", "point_count"]],
+          layout: {
+            "icon-image": ["get", "icon"],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        });
+      }
+
       state.map.addLayer({
         id: POI_LAYER_IDS.selectedHalo,
         type: "circle",
         source: POI_SELECTED_SOURCE_ID,
         paint: {
-          "circle-radius": 16,
+          "circle-radius": state.world ? 18 : 16,
           "circle-color": "rgba(0, 0, 0, 0)",
           "circle-stroke-width": 3,
           "circle-stroke-color": textColor,
@@ -453,7 +606,7 @@
           "text-field": ["get", "title"],
           "text-font": ["Open Sans Semibold", "Arial Unicode MS Regular"],
           "text-size": 11,
-          "text-offset": [0, 1.8],
+          "text-offset": [0, state.world ? 2 : 1.8],
           "text-anchor": "top",
           "text-max-width": 10,
           "text-allow-overlap": false,
@@ -473,10 +626,19 @@
       ensurePoiLayersInternal();
       const source = state.map.getSource(POI_SOURCE_ID);
       if (source) source.setData(buildPoiGeoJson());
+      if (source && state.world) {
+        // Los íconos nuevos se cargan aparte; al estar listos, el mapa vuelve a dibujar los puntos.
+        const map = state.map;
+        void ensureMapIcons((state.pois || []).filter((poi) => !poi.inside).map(docIcon)).then((added) => {
+          if (added && state.map === map) map.getSource(POI_SOURCE_ID)?.setData(buildPoiGeoJson());
+        });
+      }
       syncSelectedPoiHighlight();
     }
 
     function clearPoiLayers() {
+      state.worldLabel?.remove();
+      state.worldLabel = null;
       if (!state.map) return;
       Object.values(POI_LAYER_IDS).forEach((layerId) => {
         if (state.map.getLayer(layerId)) {

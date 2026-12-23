@@ -437,6 +437,9 @@ async function executeFragmentScriptsSequentially(contentEl) {
   }
 }
 
+// La ruta dibujada debajo de una capa (la ficha de Mundo vuelve a ella).
+window.abnCurrentRoute = () => __currentRoute;
+
 // 3) Core routing function
 async function loadRoute(force = false) {
   if (!sessionReady) return; // wait until session is initialized
@@ -552,6 +555,20 @@ async function loadRoute(force = false) {
       window.location.hash = targetHash;
     }
     return;
+  }
+
+  // La ficha de Mundo se abre como capa a pantalla completa sobre lo que ya está dibujado:
+  // al volver, la pantalla de abajo sigue como estaba.
+  if (session && baseHash === "entity" && window.ABNShared?.worldScreen?.handleRoute) {
+    let world = false;
+    try {
+      world = await window.ABNShared.worldService.available();
+    } catch (_e) {}
+    if (window.location.hash.slice(1) !== rawHash) return;
+    if (world) {
+      window.ABNShared.worldScreen.handleRoute(new URLSearchParams(queryString || ""));
+      return;
+    }
   }
 
   const path = routes[baseHash] || routes.welcome;

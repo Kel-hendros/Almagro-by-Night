@@ -61,6 +61,7 @@
   }
 
   function buildPreview(body, maxLen = 140) {
+    if (global.ABNSheetWorld) body = global.ABNSheetWorld.displayTitles(body || "");
     const clean = markdownToPlainText(body);
     if (clean.length <= maxLen) return clean;
     return `${clean.slice(0, maxLen)}…`;
@@ -186,7 +187,7 @@
       state.context.playerId = player.id;
     }
 
-    if (!state.context.chronicleId) {
+    if (!state.context.chronicleId && !state.context.sheetId) {
       state.context.chronicleId = localStorage.getItem("currentChronicleId") || null;
     }
 
@@ -231,6 +232,7 @@
   }
 
   function openNoteViewer(noteId) {
+    if (global.ABNSheetWorld) return global.ABNSheetWorld.open(noteId);
     const sharedNotes = noteScreen();
     if (!sharedNotes?.showForPlayer) return;
 
@@ -241,6 +243,7 @@
   }
 
   function openNoteForm(noteId) {
+    if (global.ABNSheetWorld) return global.ABNSheetWorld.open(noteId);
     const sharedNotes = noteScreen();
     if (!sharedNotes) return;
 

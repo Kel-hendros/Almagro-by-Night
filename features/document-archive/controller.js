@@ -272,6 +272,13 @@
     state.characterSheetId = ctx.characterSheetId || null;
     state.type = String(ctx.type || "").trim().toLowerCase();
     localStorage.setItem("currentChronicleId", state.chronicleId);
+    if (state.type === "revelation" && await global.ABNShared.worldService.available()) {
+      if (state.chronicleId !== ctx.chronicleId || state.type !== "revelation") return;
+      sessionStorage.setItem("chronicle-tab", "mundo");
+      sessionStorage.setItem(`abn-entities-filter:${state.chronicleId}`, "knowledge");
+      window.location.replace("#" + buildChronicleHash());
+      return;
+    }
 
     const adapter = documentTypeRegistry()?.get?.(state.type) || null;
     if (!adapter) {

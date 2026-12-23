@@ -6,7 +6,6 @@
   let currentFormHost = null;
   let isSaving = false;
   let formSessionSeq = 0;
-  let lightboxState = createLightboxState();
 
   let currentCallbacks = { onSaved: null, onEdit: null, onRevealAgain: null, onDelete: null, onClosed: null };
   let formState = createEmptyFormState();
@@ -24,32 +23,6 @@
       previewObjectUrl: null,
       tags: [],
       tagComposerOpen: false,
-    };
-  }
-
-  function createLightboxState() {
-    return {
-      overlay: null,
-      stage: null,
-      image: null,
-      zoomInBtn: null,
-      zoomOutBtn: null,
-      zoomLabel: null,
-      closeBtn: null,
-      isOpen: false,
-      scale: 1,
-      minScale: 1,
-      maxScale: 5,
-      offsetX: 0,
-      offsetY: 0,
-      dragging: false,
-      pointerId: null,
-      dragStartX: 0,
-      dragStartY: 0,
-      dragOriginX: 0,
-      dragOriginY: 0,
-      keyHandler: null,
-      resizeHandler: null,
     };
   }
 
@@ -774,213 +747,6 @@
     });
   }
 
-  function ensureLightboxDom() {
-    if (lightboxState.overlay) return;
-
-    const overlay = document.createElement("div");
-    overlay.className = "rs-lightbox-overlay hidden";
-    overlay.innerHTML = `
-      <div class="rs-lightbox-shell" role="dialog" aria-modal="true" aria-label="Imagen ampliada">
-        <div class="rs-lightbox-toolbar">
-          <div class="rs-lightbox-zoom-group">
-            <button type="button" class="btn btn--ghost rs-lightbox-zoom-out" aria-label="Alejar">
-              <i data-lucide="minus"></i>
-            </button>
-            <span class="rs-lightbox-zoom-label">100%</span>
-            <button type="button" class="btn btn--ghost rs-lightbox-zoom-in" aria-label="Acercar">
-              <i data-lucide="plus"></i>
-            </button>
-          </div>
-          <button type="button" class="btn-modal-close rs-lightbox-close" aria-label="Cerrar imagen">
-            <i data-lucide="x"></i>
-          </button>
-        </div>
-        <div class="rs-lightbox-stage">
-          <img class="rs-lightbox-image" alt="Imagen ampliada">
-        </div>
-      </div>
-    `;
-
-    document.body.appendChild(overlay);
-
-    lightboxState.overlay = overlay;
-    lightboxState.stage = overlay.querySelector(".rs-lightbox-stage");
-    lightboxState.image = overlay.querySelector(".rs-lightbox-image");
-    lightboxState.zoomInBtn = overlay.querySelector(".rs-lightbox-zoom-in");
-    lightboxState.zoomOutBtn = overlay.querySelector(".rs-lightbox-zoom-out");
-    lightboxState.zoomLabel = overlay.querySelector(".rs-lightbox-zoom-label");
-    lightboxState.closeBtn = overlay.querySelector(".rs-lightbox-close");
-
-    lightboxState.zoomInBtn?.addEventListener("click", () => setLightboxScale(lightboxState.scale + 0.25));
-    lightboxState.zoomOutBtn?.addEventListener("click", () => setLightboxScale(lightboxState.scale - 0.25));
-    lightboxState.closeBtn?.addEventListener("click", () => closeImageLightbox());
-
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) {
-        closeImageLightbox();
-      }
-    });
-
-    lightboxState.stage?.addEventListener(
-      "wheel",
-      (event) => {
-        if (!lightboxState.isOpen) return;
-        event.preventDefault();
-        const nextScale = lightboxState.scale + (event.deltaY < 0 ? 0.2 : -0.2);
-        setLightboxScale(nextScale);
-      },
-      { passive: false }
-    );
-
-    lightboxState.stage?.addEventListener("pointerdown", onLightboxPointerDown);
-    lightboxState.stage?.addEventListener("pointermove", onLightboxPointerMove);
-    lightboxState.stage?.addEventListener("pointerup", onLightboxPointerUp);
-    lightboxState.stage?.addEventListener("pointercancel", onLightboxPointerUp);
-
-    if (global.lucide?.createIcons) {
-      global.lucide.createIcons({ nodes: [overlay] });
-    }
-  }
-
-  function clampLightboxOffsets() {
-    const stage = lightboxState.stage;
-    const image = lightboxState.image;
-    if (!stage || !image) return;
-
-    const stageRect = stage.getBoundingClientRect();
-    const baseWidth = image.offsetWidth || 0;
-    const baseHeight = image.offsetHeight || 0;
-
-    const maxOffsetX = Math.max(0, (baseWidth * lightboxState.scale - stageRect.width) / 2);
-    const maxOffsetY = Math.max(0, (baseHeight * lightboxState.scale - stageRect.height) / 2);
-
-    lightboxState.offsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, lightboxState.offsetX));
-    lightboxState.offsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, lightboxState.offsetY));
-  }
-
-  function renderLightboxTransform() {
-    const image = lightboxState.image;
-    if (!image) return;
-
-    clampLightboxOffsets();
-    image.style.transform = `translate(${lightboxState.offsetX}px, ${lightboxState.offsetY}px) scale(${lightboxState.scale})`;
-    image.classList.toggle("is-draggable", lightboxState.scale > 1.01);
-
-    if (lightboxState.zoomLabel) {
-      lightboxState.zoomLabel.textContent = `${Math.round(lightboxState.scale * 100)}%`;
-    }
-    if (lightboxState.zoomOutBtn) {
-      lightboxState.zoomOutBtn.disabled = lightboxState.scale <= lightboxState.minScale;
-    }
-    if (lightboxState.zoomInBtn) {
-      lightboxState.zoomInBtn.disabled = lightboxState.scale >= lightboxState.maxScale;
-    }
-  }
-
-  function resetLightboxView() {
-    lightboxState.scale = 1;
-    lightboxState.offsetX = 0;
-    lightboxState.offsetY = 0;
-    renderLightboxTransform();
-  }
-
-  function setLightboxScale(nextScale) {
-    lightboxState.scale = Math.max(lightboxState.minScale, Math.min(lightboxState.maxScale, nextScale));
-    if (lightboxState.scale <= 1.01) {
-      lightboxState.offsetX = 0;
-      lightboxState.offsetY = 0;
-    }
-    renderLightboxTransform();
-  }
-
-  function onLightboxPointerDown(event) {
-    if (!lightboxState.isOpen || lightboxState.scale <= 1.01) return;
-    if (event.button !== 0) return;
-
-    lightboxState.dragging = true;
-    lightboxState.pointerId = event.pointerId;
-    lightboxState.dragStartX = event.clientX;
-    lightboxState.dragStartY = event.clientY;
-    lightboxState.dragOriginX = lightboxState.offsetX;
-    lightboxState.dragOriginY = lightboxState.offsetY;
-    lightboxState.stage?.setPointerCapture?.(event.pointerId);
-    event.preventDefault();
-  }
-
-  function onLightboxPointerMove(event) {
-    if (!lightboxState.dragging || event.pointerId !== lightboxState.pointerId) return;
-
-    lightboxState.offsetX = lightboxState.dragOriginX + (event.clientX - lightboxState.dragStartX);
-    lightboxState.offsetY = lightboxState.dragOriginY + (event.clientY - lightboxState.dragStartY);
-    renderLightboxTransform();
-  }
-
-  function onLightboxPointerUp(event) {
-    if (event.pointerId !== lightboxState.pointerId) return;
-
-    lightboxState.dragging = false;
-    lightboxState.pointerId = null;
-    lightboxState.stage?.releasePointerCapture?.(event.pointerId);
-  }
-
-  function closeImageLightbox() {
-    if (!lightboxState.isOpen) return;
-
-    lightboxState.isOpen = false;
-    lightboxState.dragging = false;
-    lightboxState.pointerId = null;
-    lightboxState.overlay?.classList.add("hidden");
-    lightboxState.overlay?.classList.remove("active");
-    if (lightboxState.image) {
-      lightboxState.image.src = "";
-      lightboxState.image.style.transform = "";
-    }
-
-    if (lightboxState.keyHandler) {
-      document.removeEventListener("keydown", lightboxState.keyHandler, true);
-      lightboxState.keyHandler = null;
-    }
-    if (lightboxState.resizeHandler) {
-      global.removeEventListener("resize", lightboxState.resizeHandler);
-      lightboxState.resizeHandler = null;
-    }
-  }
-
-  function openImageLightbox(src) {
-    const imageUrl = String(src || "").trim();
-    if (!imageUrl) return;
-
-    ensureLightboxDom();
-    if (!lightboxState.overlay || !lightboxState.image) return;
-
-    closeImageLightbox();
-
-    lightboxState.isOpen = true;
-    lightboxState.overlay.classList.remove("hidden");
-    lightboxState.overlay.classList.add("active");
-    lightboxState.image.src = imageUrl;
-    lightboxState.image.onload = () => {
-      resetLightboxView();
-    };
-
-    lightboxState.keyHandler = (event) => {
-      if (!lightboxState.isOpen) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        closeImageLightbox();
-      }
-    };
-    document.addEventListener("keydown", lightboxState.keyHandler, true);
-
-    lightboxState.resizeHandler = () => {
-      if (lightboxState.isOpen) {
-        renderLightboxTransform();
-      }
-    };
-    global.addEventListener("resize", lightboxState.resizeHandler);
-  }
-
   function bindViewImageInteractions() {
     const image = currentScreen?.getBody?.()?.querySelector(".rs-view-image--interactive");
     if (!image) return;
@@ -999,14 +765,7 @@
       image.addEventListener("error", onImageReady, { once: true });
     }
 
-    const open = () => openImageLightbox(image.getAttribute("src"));
-    image.addEventListener("click", open);
-    image.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        open();
-      }
-    });
+    root.imageLightbox.bind(image);
   }
 
   function bindViewAccordions() {
@@ -1111,7 +870,7 @@
     currentScreen = null;
     isSaving = false;
     isRevealingAgain = false;
-    closeImageLightbox();
+    root.imageLightbox.close();
     formState = createEmptyFormState();
 
     if (closingState.draftImageRef) {
@@ -1347,7 +1106,7 @@
         currentScreen = null;
         isSaving = false;
         isRevealingAgain = false;
-        closeImageLightbox();
+        root.imageLightbox.close();
         const onClosedCb = currentCallbacks.onClosed;
         currentCallbacks = { onSaved: null, onEdit: null, onRevealAgain: null, onDelete: null, onClosed: null };
         if (typeof onClosedCb === "function") onClosedCb({ reason });
@@ -1364,7 +1123,7 @@
 
   function close() {
     if (!currentScreen) return;
-    closeImageLightbox();
+    root.imageLightbox.close();
     documentScreen()?.close();
   }
 
@@ -1374,6 +1133,9 @@
 
   async function showForPlayer({ revelationId, onSaved, onClosed } = {}) {
     if (!revelationId) return;
+    if (await global.ABNShared.worldService?.available()) {
+      return global.ABNShared.worldScreen.open({ id: revelationId, onSaved, onClosed });
+    }
 
     const supabase = global.supabase;
     if (!supabase) return;

@@ -120,7 +120,7 @@
 }
 
 .cd-territory-search-clear:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
     color: var(--color-text-primary);
 }
 
@@ -170,7 +170,7 @@
 }
 
 .cd-territory-list-section-header:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
 }
 
 .cd-territory-list-section-arrow {
@@ -199,6 +199,13 @@
 .cd-territory-list-section-dot[data-kind="threat"] { background: var(--color-danger); }
 .cd-territory-list-section-dot[data-kind="ally"] { background: var(--color-accent); }
 .cd-territory-list-section-dot[data-kind="hq"] { background: var(--color-warning); }
+/* Con Mundo, los puntos son fichas: un color por tipo de ficha. */
+.cd-territory-list-section-dot[data-kind="place"] { background: var(--color-success); }
+.cd-territory-list-section-dot[data-kind="npc"] { background: var(--color-accent); }
+.cd-territory-list-section-dot[data-kind="group"] { background: var(--color-warning); }
+.cd-territory-list-section-dot[data-kind="object"] { background: var(--color-info); }
+.cd-territory-list-section-dot[data-kind="knowledge"] { background: var(--color-danger); }
+.cd-territory-list-section-dot[data-kind="note"] { background: var(--color-text-secondary); }
 
 .cd-territory-list-section-name {
     flex: 1;
@@ -234,8 +241,98 @@
 }
 
 .cd-territory-list-item:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
 }
+
+/* Con Mundo: el renglón lleva al punto y este ícono abre la ficha. */
+.cd-territory-list-item-open {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    margin: -4px -6px -4px 0;
+    border-radius: 6px;
+    color: var(--color-text-secondary);
+    opacity: 0;
+}
+.cd-territory-list-item-open svg { width: 15px; height: 15px; }
+.cd-territory-list-item:hover .cd-territory-list-item-open,
+.cd-territory-list-item.selected .cd-territory-list-item-open,
+.cd-territory-list-item-open:focus-visible { opacity: 1; }
+.cd-territory-list-item-open:hover {
+    background: var(--color-bg-raised);
+    color: var(--color-text-primary);
+}
+@media (hover: none) {
+    .cd-territory-list-item-open { opacity: 1; }
+}
+
+/* Con Mundo: ícono del tipo de ficha, del color de su tipo. */
+.cd-territory-kind-icon {
+    flex-shrink: 0;
+    display: inline-flex;
+    color: var(--color-text-secondary);
+}
+.cd-territory-kind-icon svg { width: 15px; height: 15px; }
+.cd-territory-kind-icon[data-kind="place"] { color: var(--color-success); }
+.cd-territory-kind-icon[data-kind="npc"] { color: var(--color-accent); }
+.cd-territory-kind-icon[data-kind="group"] { color: var(--color-warning); }
+.cd-territory-kind-icon[data-kind="object"] { color: var(--color-info); }
+.cd-territory-kind-icon[data-kind="knowledge"] { color: var(--color-danger); }
+
+/* Etiqueta junto al punto elegido: nombre de la ficha e ícono para abrirla. */
+.cd-territory-doc-popup .maplibregl-popup-content {
+    padding: 0;
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.cd-territory-doc-popup .maplibregl-popup-tip { display: none; }
+.cd-territory-doc-label {
+    padding: 0.3rem 0.3rem 0.3rem 0.7rem;
+    font-size: 0.85rem;
+    line-height: 1.25;
+}
+.cd-territory-doc-label-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 30px;
+}
+.cd-territory-doc-label-name {
+    flex: 1;
+    overflow-wrap: anywhere;
+    color: var(--color-text-secondary);
+}
+.cd-territory-doc-label-row.selected .cd-territory-doc-label-name {
+    color: var(--color-text-primary);
+    font-weight: 600;
+}
+/* Lo que está dentro de la ficha dueña del punto. */
+.cd-territory-doc-label-inside {
+    margin-top: 0.25rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--color-border-subtle);
+    max-height: 200px;
+    overflow-y: auto;
+}
+.cd-territory-doc-label-heading {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+}
+.cd-territory-doc-label-btn {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+}
+.cd-territory-doc-label-btn svg { width: 15px; height: 15px; }
 
 .cd-territory-list-item.selected {
     background: color-mix(in srgb, var(--color-accent) 15%, transparent);
@@ -244,7 +341,7 @@
 .cd-territory-list-item[data-poi-id].selected {
     background:
         linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 22%, transparent), transparent 82%),
-        color-mix(in srgb, var(--color-accent) 12%, var(--color-bg-elevated));
+        color-mix(in srgb, var(--color-accent) 12%, var(--color-bg-raised));
     box-shadow:
         inset 3px 0 0 var(--color-accent),
         inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 22%, transparent);
@@ -273,6 +370,12 @@
 .cd-territory-list-item-dot[data-kind="threat"] { color: var(--color-danger); }
 .cd-territory-list-item-dot[data-kind="ally"] { color: var(--color-accent); }
 .cd-territory-list-item-dot[data-kind="hq"] { color: var(--color-warning); }
+.cd-territory-list-item-dot[data-kind="place"] { color: var(--color-success); }
+.cd-territory-list-item-dot[data-kind="npc"] { color: var(--color-accent); }
+.cd-territory-list-item-dot[data-kind="group"] { color: var(--color-warning); }
+.cd-territory-list-item-dot[data-kind="object"] { color: var(--color-info); }
+.cd-territory-list-item-dot[data-kind="knowledge"] { color: var(--color-danger); }
+.cd-territory-list-item-dot[data-kind="note"] { color: var(--color-text-secondary); }
 
 .cd-territory-list-item-name {
     flex: 1;
@@ -528,7 +631,7 @@
     z-index: 1000;
     min-width: 180px;
     padding: 0.35rem 0;
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
     border: 1px solid var(--color-border-subtle);
     border-radius: 8px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
@@ -696,7 +799,7 @@
 }
 
 .cd-territory-kind-option:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
 }
 
 .cd-territory-kind-option.selected {
@@ -787,7 +890,7 @@
 }
 
 .cd-territory-accordion-header:hover {
-    background: var(--color-bg-elevated);
+    background: var(--color-bg-raised);
 }
 
 .cd-territory-accordion-arrow {
