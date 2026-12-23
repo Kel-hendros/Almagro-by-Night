@@ -791,6 +791,7 @@
         },
       });
       const mentioned = shared.worldLinks.renderText(article, doc.body_markdown, doc.link_options || [], navigate);
+      outline();
       const changeLink = (other, link) => run(async () => {
         await service.link(id, other, link);
         if (closed) return;
@@ -801,6 +802,7 @@
         }
         doc.link_options = next.link_options;
         const mentions = shared.worldLinks.renderText(article, doc.body_markdown, doc.link_options, navigate);
+        outline();
         shared.worldLinks.render(related, doc, mentions, navigate, changeLink);
       });
       shared.worldLinks.render(related, doc, mentioned, navigate, changeLink);
@@ -939,6 +941,7 @@
     // El contenido se escribe en el mismo lugar donde se lee.
     function editBody(text = doc.body_markdown || "") {
       const story = body.querySelector(".wd-story");
+      body.onscroll = null;
       editing = true;
       story.innerHTML = `<form class="wd-inline">
         <div class="wd-editor">
@@ -978,6 +981,40 @@
       };
       icons(story);
       content.focus({ preventScroll: true });
+    }
+
+    // Índice mínimo en el margen del texto: una rayita por título, más corta cuanto más
+    // adentro está. Marca dónde va la lectura; al pasar el mouse muestra los títulos.
+    function outline() {
+      const story = body.querySelector(".wd-story");
+      story?.querySelector(".wd-toc")?.remove();
+      body.onscroll = null;
+      const heads = Array.from(story?.querySelectorAll("article.doc-markdown :is(h1, h2, h3)") || [])
+        .filter(head => head.textContent.trim());
+      if (heads.length < 3) return;
+      const top = Math.min(...heads.map(head => Number(head.tagName[1])));
+      const nav = document.createElement("nav");
+      nav.className = "wd-toc";
+      nav.setAttribute("aria-label", "Índice");
+      nav.innerHTML = `<ol>${heads.map((head, i) => `<li><a href="#" data-head="${i}"
+        data-level="${Number(head.tagName[1]) - top + 1}"><span>${esc(head.textContent.trim())}</span></a></li>`).join("")}</ol>`;
+      story.prepend(nav);
+      const links = Array.from(nav.querySelectorAll("a"));
+      nav.onclick = event => {
+        const link = event.target.closest("a");
+        if (!link) return;
+        event.preventDefault();
+        heads[link.dataset.head].scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+      const mark = () => {
+        if (!nav.isConnected) return;
+        const line = body.getBoundingClientRect().top + 90;
+        let current = 0;
+        heads.forEach((head, i) => { if (head.getBoundingClientRect().top <= line) current = i; });
+        links.forEach((link, i) => link.classList.toggle("is-current", i === current));
+      };
+      body.onscroll = mark;
+      mark();
     }
 
     function manageDocument() {
