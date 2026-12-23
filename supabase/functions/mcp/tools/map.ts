@@ -105,6 +105,23 @@ const tokenProps = {
   show_nameplate: z.boolean().optional().describe("Muestra el nombre debajo de la ficha"),
 };
 const ENEMY_COLOR = 0xb0413e;
+const traitsInput = z.record(z.string().trim().min(1).max(40), z.number().int().min(0).max(10));
+
+/** Los grupos de rasgos de un PNJ con `traits` encima: pisa el que ya existe (sin mirar mayúsculas) y suma el resto en «Otros». */
+// deno-lint-ignore no-explicit-any
+function withTraits(current: unknown, traits: Record<string, number> = {}): any[] {
+  // deno-lint-ignore no-explicit-any
+  const groups: any[] = Array.isArray(current) ? structuredClone(current) : [];
+  for (const [trait, value] of Object.entries(traits)) {
+    // deno-lint-ignore no-explicit-any
+    const field = groups.flatMap((g) => g.fields || []).find((f: any) => f?.name?.toLowerCase() === trait.toLowerCase());
+    if (field) { field.value = value; continue; }
+    let others = groups.find((g) => g.name === "Otros");
+    if (!others) groups.push(others = { name: "Otros", fields: [] });
+    others.fields.push({ name: trait, value });
+  }
+  return groups;
+}
 
 const defined = (o: Dict): Dict => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
@@ -966,7 +983,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
           name: z.string().trim().min(1).max(80).optional().describe("Nombre; si falta, el del arquetipo"),
           archetype_id: z.string().uuid().optional().describe("ID del arquetipo (de list_map_archetypes)"),
           max_health: z.number().int().min(1).max(50).optional().describe("Niveles de salud; por defecto los del arquetipo o 7"),
-          traits: z.record(z.string().trim().min(1).max(40), z.number().int().min(0).max(10)).optional()
+          traits: traitsInput.optional()
             .describe('Rasgos por nombre, del 0 al 10: {"Fuerza":4,"Destreza":3,"Pelea":3,"Potencia":2}. Pisan los del arquetipo'),
           ...tokenProps,
         }).refine((t) => t.name || t.archetype_id, { message: "Hace falta name o archetype_id" })).min(1).max(50),
@@ -1000,16 +1017,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
           name = base + " " + n;
         }
         names.add(name);
-        // deno-lint-ignore no-explicit-any
-        const groups: any[] = Array.isArray(archetype?.data?.groups) ? structuredClone(archetype.data.groups) : [];
-        const extra: Dict[] = [];
-        for (const [trait, value] of Object.entries(t.traits || {})) {
-          // deno-lint-ignore no-explicit-any
-          const field = groups.flatMap((g) => g.fields || []).find((f: any) => f?.name?.toLowerCase() === trait.toLowerCase());
-          if (field) field.value = value;
-          else extra.push({ name: trait, value });
-        }
-        if (extra.length) groups.push({ name: "Otros", fields: extra });
+        const groups = withTraits(archetype?.data?.groups, t.traits);
         const maxHealth = t.max_health ?? (Number(archetype?.data?.maxHealth) || 7);
         return defined({
           scene_id,
@@ -1035,7 +1043,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
     {
       title: "Mover y cambiar fichas",
       description:
-        "Mueve fichas de una escena o les cambia el nombre, el tamaño, el color, hacia dónde miran o si están ocultas. Solo se tocan los campos que mandes. El movimiento es directo: no gasta el movimiento del turno ni frena en los muros. Solo el narrador. " +
+        "Mueve fichas de una escena o les cambia el nombre, el tamaño, el color, hacia dónde miran o si están ocultas. A una ficha de PNJ (las de add_map_tokens o de un arquetipo) también le cambia la salud máxima, las heridas y los rasgos. Solo se tocan los campos que mandes. El movimiento es directo: no gasta el movimiento del turno ni frena en los muros. Solo el narrador. " +
         UNITS_HELP,
       inputSchema: z.object({
         scene_id: sceneId,
@@ -1044,21 +1052,76 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
           x: coord.optional(),
           y: coord.optional(),
           name: z.string().trim().min(1).max(80).optional(),
+          max_health: z.number().int().min(1).max(50).optional().describe("Solo PNJ: niveles de salud"),
+          wounds: z.object({
+            bashing: z.number().int().min(0).max(50).default(0),
+            lethal: z.number().int().min(0).max(50).default(0),
+            aggravated: z.number().int().min(0).max(50).default(0),
+          }).optional().describe("Solo PNJ: las heridas que tiene, por tipo. Reemplaza las que tenía; todo en 0 la cura"),
+          traits: traitsInput.optional()
+            .describe('Solo PNJ: rasgos por nombre, del 0 al 10. Pisa los que ya tiene y suma los nuevos: {"Fuerza":5,"Celeridad":2}'),
           ...tokenProps,
         })).min(1).max(100),
       }),
       annotations: { ...WRITES, idempotentHint: true },
     },
-    ({ scene_id, tokens }) =>
-      updateRows("map_tokens", "las fichas", scene_id, tokens.map(({ color, ...t }) => ({
-        ...t,
-        color: color ? parseInt(color.slice(1), 16) : undefined,
-      }))),
+    async ({ scene_id, tokens }) => {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+      // La salud y los rasgos viven en `resource`: se lee, se cambia lo pedido y se guarda entero.
+      const sheets = tokens.filter((t) => t.max_health !== undefined || t.wounds || t.traits).map((t) => t.id);
+      // deno-lint-ignore no-explicit-any
+      const resources = new Map<string, any>();
+      if (sheets.length) {
+        const found = await supabase.from("map_tokens").select("id, resource").eq("scene_id", scene_id).in("id", sheets);
+        if (found.error) return dbFail("leer las fichas", found.error);
+        for (const row of found.data || []) resources.set(row.id, row.resource);
+      }
+      const rejected: { id: string; motivo: string }[] = [];
+      const items: (Dict & { id: string })[] = [];
+      for (const { color, max_health, wounds, traits, ...t } of tokens) {
+        const item: Dict & { id: string } = { ...t, color: color ? parseInt(color.slice(1), 16) : undefined };
+        if (max_health !== undefined || wounds || traits) {
+          const resource = resources.get(t.id);
+          if (resource?.kind !== "archetype") {
+            rejected.push({
+              id: t.id,
+              motivo: resources.has(t.id)
+                ? "No es una ficha de PNJ: la salud y los rasgos de un personaje están en su hoja."
+                : "No encontré esa ficha en la escena.",
+            });
+            continue;
+          }
+          const before = Number(resource.maxHealth) || 7;
+          const max = max_health ?? before;
+          // Sin lista de heridas, lo que le falta de salud es daño contundente (como lo lee la app).
+          const hurt = wounds ? [wounds.bashing, wounds.lethal, wounds.aggravated]
+            : Array.isArray(resource.wounds) ? resource.wounds.map(Number)
+            : [Math.max(0, before - Number(resource.health ?? before)), 0, 0];
+          const total = hurt[0] + hurt[1] + hurt[2];
+          if (total > max) {
+            rejected.push({ id: t.id, motivo: `Tiene ${total} heridas y la salud sería ${max}: mandá también wounds.` });
+            continue;
+          }
+          item.resource = {
+            ...resource, maxHealth: max, health: max - total, wounds: hurt,
+            groups: traits ? withTraits(resource.groups, traits) : resource.groups,
+          };
+        }
+        items.push(item);
+      }
+      const result = await updateRows("map_tokens", "las fichas", scene_id, items, true);
+      if (!rejected.length) return result;
+      const report = JSON.parse(result.content[0].text);
+      return ok({ ...report, rechazados: rejected });
+    },
   );
 
-  async function updateRows(table: "map_walls" | "map_lights" | "map_tokens", what: string, scene_id: string, items: (Dict & { id: string })[]) {
-    const { error } = await narratorScene(scene_id);
-    if (error) return error;
+  async function updateRows(table: "map_walls" | "map_lights" | "map_tokens", what: string, scene_id: string, items: (Dict & { id: string })[], checked = false) {
+    if (!checked) {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+    }
     const results = await Promise.all(items.map(({ id, ...fields }) => {
       const patch = defined(fields);
       if (!Object.keys(patch).length) return Promise.resolve({ id, data: null, error: null, empty: true });
