@@ -699,6 +699,14 @@ begin
 end;
 $$;
 
+-- Una ficha que vino de una revelación conserva ese origen con cualquier tipo: así un
+-- conocimiento que en realidad es un objeto o un grupo se puede reclasificar. La regla
+-- anterior la obligaba a ser un conocimiento. Ninguna de las líneas toca datos.
+alter table public.world_documents drop constraint if exists world_documents_check2;
+alter table public.world_documents drop constraint if exists world_documents_revelation_check;
+alter table public.world_documents add constraint world_documents_revelation_check
+  check (revelation_id is null or revelation_id=id);
+
 create or replace function public.world_manage(p_id uuid,p_action text)
 returns void language plpgsql security definer set search_path = '' as $$
 declare d public.world_documents;
