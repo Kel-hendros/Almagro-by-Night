@@ -699,6 +699,40 @@ begin
 end;
 $$;
 
+-- Cambiar el tipo de una ficha (por ejemplo, un conocimiento que en realidad es un objeto).
+-- Una ficha que vino de una revelación conserva ese origen con cualquier tipo: la regla
+-- anterior la obligaba a ser un conocimiento. Ninguna de las dos líneas toca datos.
+alter table public.world_documents drop constraint if exists world_documents_check2;
+alter table public.world_documents drop constraint if exists world_documents_revelation_check;
+alter table public.world_documents add constraint world_documents_revelation_check
+  check (revelation_id is null or revelation_id=id);
+
+create or replace function public.world_set_kind(p_id uuid,p_kind text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare d public.world_documents;
+begin
+  select * into d from public.world_documents where id=p_id for update;
+  if d.id is null or d.is_archived or public.world_access(p_id) is distinct from 'author' then
+    raise exception 'Solo el autor puede cambiar el tipo';
+  end if;
+  -- Las notas son privadas y viven en otra tabla: no entran ni salen por acá.
+  if d.kind='note' or p_kind is null or p_kind not in ('npc','place','object','group','knowledge') then
+    raise exception 'Ese cambio de tipo no está disponible';
+  end if;
+  if d.kind=p_kind then return; end if;
+  if p_kind='knowledge' and not public.is_narrator_or_chronicle_owner(d.chronicle_id) then
+    raise exception 'Solo el narrador puede crear Conocimientos';
+  end if;
+  -- Solo personajes, lugares y objetos pueden estar dentro de algo o contener algo.
+  if p_kind not in ('npc','place','object') and exists(
+    select 1 from public.world_locations where document_id=p_id or container_id=p_id) then
+    raise exception 'Primero sacá la ficha de donde está y vaciá lo que contiene';
+  end if;
+  -- El subtipo depende del tipo: el anterior deja de valer.
+  update public.world_documents set kind=p_kind,subtype_id=null,updated_at=clock_timestamp() where id=p_id;
+end;
+$$;
+
 create or replace function public.world_manage(p_id uuid,p_action text)
 returns void language plpgsql security definer set search_path = '' as $$
 declare d public.world_documents;
@@ -1131,6 +1165,7 @@ begin
     'public.world_save(uuid,timestamptz,text,text,text,text[],text)'::regprocedure,
     'public.world_manage(uuid,text)'::regprocedure,'public.world_set_participant(uuid,uuid,text)'::regprocedure,
     'public.world_set_everyone(uuid,boolean)'::regprocedure,
+    'public.world_set_kind(uuid,text)'::regprocedure,
     'public.world_set_link(uuid,uuid,boolean)'::regprocedure,
     'public.world_set_favorite(uuid,uuid,text,boolean)'::regprocedure,
     'public.world_move(uuid,uuid,uuid,uuid,text)'::regprocedure,'public.world_sheet(uuid)'::regprocedure,

@@ -28,7 +28,7 @@ Deno.serve(
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(
         () => {
-          const server = new McpServer({ name: "buenos-aires-by-night", version: "0.2.0" });
+          const server = new McpServer({ name: "buenos-aires-by-night", version: "0.3.0" });
           registerChronicleTools(server, toolCtx);
           registerCharacterTools(server, toolCtx);
           registerDocumentTools(server, toolCtx);
