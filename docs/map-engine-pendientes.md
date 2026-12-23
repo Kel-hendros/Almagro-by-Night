@@ -147,7 +147,7 @@ La distancia de ver sigue siendo «Distancia máxima». El narrador abre cualqui
 
 ### El tacto: percibir lo que se tiene pegado (23 de diciembre de 2026)
 
-Toda ficha que ve tiene además un sentido de tacto (`engine/touchSense.ts`), sin que nadie se lo
+Toda ficha que ve tiene además un sentido de tacto (`engine/v20Senses.ts`), sin que nadie se lo
 cargue. Es un sentido de Atlas como cualquier otro (`SenseDefinition`): las paredes lo frenan, anda
 sin luz y muestra el mapa en blanco y negro. Con eso, en oscuridad total se ve un disco chico
 alrededor de la ficha, aparece el ícono de la puerta que se toca y se percibe a quien está pegado.
@@ -166,11 +166,31 @@ Probado en local como jugador, con luz ambiente 0 y un personaje sin luz propia:
 y negro cortado por la pared, el ícono de una puerta a oscuras, un enemigo a 0,6 m de borde a borde
 (aparece) y a 0,9 m (no aparece).
 
+#### El sistema de sentidos de Vampiro V20
+
+Los sentidos salen de una lista propia (`V20_SENSES`), armada como Atlas arma la de cada sistema de
+juego (`sensesOf`, ids `v20-…` que no se cambian porque las fichas los guardan):
+
+| Sentido | Qué hace | Alcance |
+|---|---|---|
+| Vista normal | Ve lo iluminado. Es la de Atlas (`NORMAL_SIGHT`), no va en la lista. | Sin límite, o el de la ficha |
+| Tacto (`v20-touch`) | Lo pegado, sin luz, en blanco y negro. Lo tiene toda ficha que ve. | 0,8 m desde el borde |
+| Ojos de la Bestia (`v20-eyes-of-the-beast`) | La penumbra cuenta como plena luz; en oscuridad total, nada. | Sin límite |
+| Sentidos aumentados (`v20-heightened-senses`) | Como el tacto, más lejos. | 1,3 m desde el borde |
+| Visión en la oscuridad (`v20-darkvision`) | Ve en oscuridad, en grises. | 18 m |
+
+Cada ficha guarda los suyos en `vision.senses`, y el narrador los elige en la sección Sentidos de
+«Editar token»: el alcance del tacto, y un interruptor por cada uno de los otros, con su distancia.
+
+Probado en local como narrador: el diálogo, guardar Sentidos aumentados y Visión en la oscuridad a
+5 m, y en «Ver como» el disco gris de 5 m con un enemigo adentro. Ojos de la Bestia no se probó en
+pantalla (hace falta una zona en penumbra).
+
 | Pendiente | Cómo quedó listo |
 |---|---|
-| La ficha percibida por tacto se ve como cualquier otra | El sentido ya es impreciso (`precise: false`); falta que la capa de fichas dibuje a las percibidas sin imagen ni letras. Hoy solo sabe mostrar u ocultar. |
-| Alcance según quién toca | El narrador ya puede cargarlo a mano por ficha: «Tacto (m)» en la sección Sentidos de «Editar token» (se guarda en `vision.senses` como `abn-touch`, en metros desde el borde). Sin dato vale `TOUCH_METERS = 0,8`. Falta que ese valor por defecto salga solo: mortal 0,5 m, vampiro 0,8 m, Auspex encendido 1,3 m. El mapa hoy no sabe si una ficha es mortal o vampiro, ni si tiene Auspex activo; `touchMeters` es el lugar donde entra. |
-| Disciplinas como sentidos | Ojos de la Bestia y demás, cada una como un `SenseDefinition` propio sumado en `touchRules`. |
+| La ficha percibida por tacto se ve como cualquier otra | Los sentidos de tacto ya son imprecisos (`precise: false`); falta que la capa de fichas dibuje a las percibidas sin imagen ni letras. Hoy solo sabe mostrar u ocultar. |
+| Sentidos según quién es la ficha | Hoy se cargan a mano por ficha. Falta que una ficha nazca con los de su personaje o arquetipo (mortal: tacto 0,5 m; vampiro: 0,8 m). Los arquetipos (`templates`) hoy no dicen qué son: hay que sumarles sus sentidos. Los PJ tienen generación y disciplinas en la hoja. |
+| Sentidos temporales por disciplina | Encender Auspex u Ojos de la Bestia debería sumarle el sentido a la ficha mientras dure. Los efectos de cada participante del encuentro (`effects`, como el manto) son el lugar; `sensesOfToken` es donde se suman. |
 
 ### La ficha propia se ve a oscuras (23 de diciembre de 2026)
 

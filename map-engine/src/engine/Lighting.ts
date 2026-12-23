@@ -8,7 +8,7 @@ import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
 import { computeVisibility, pointInPolygon } from '../atlas/vision/visibility';
 import { seenSpots, type SeenSpot } from '../atlas/vision/perception';
-import { touchMeters, touchRules } from './touchSense';
+import { edgeReach, v20Rules } from './v20Senses';
 import { computeTokenPixelSize } from '../atlas/pixi/token-renderer/tokenSizing';
 import type { Viewport } from 'pixi-viewport';
 import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
@@ -357,8 +357,8 @@ export class Lighting {
     const lights = shadow ? [...emitters, ...shadow.darkness] : placed;
     const reaches = shadow ? [...ordinary, ...shadow.areas] : ordinary;
     const policy = playerView ? this.playerPolicy : GM_SIGHT_POLICY;
-    // Toda ficha que ve tiene además tacto: percibe lo que tiene pegado aunque no haya luz.
-    const rules = touchRules(cellSize, state.grid.metersPerCell);
+    // Los sentidos son los de V20; toda ficha que ve tiene además tacto.
+    const rules = v20Rules(cellSize, state.grid.metersPerCell);
     const eyes = sightSources(tokens, scale, bounds, rules, policy);
     // Cada origen aporta su propia visión. Un seguidor con ojos propios no hereda
     // la inmunidad del invocador, aunque los controle el mismo jugador.
@@ -409,7 +409,7 @@ export class Lighting {
       // borde más cercano de la otra ficha esté a su alcance y sin pared en el medio. A esa ficha se
       // le muestra la huella entera (como `seenSpots`), no solo la parte que entra en el disco.
       const radiusOf = (token: MapToken): number => computeTokenPixelSize(cellSize, token.size || 1) / 2;
-      const reachOf = (token: MapToken): number => touchMeters(token.vision) / state.grid.metersPerCell * cellSize;
+      const reachOf = (token: MapToken): number => edgeReach(token.vision) / state.grid.metersPerCell * cellSize;
       const all = placedTokens(state.tokens, this.held);
       const mine = sight.all ? [] : all.filter(t => !t.hidden && !isDecor(t) && this.deps.seesFor(t) && eyes.some(eye => eye.tokenId === t.id));
       const touched = (token: MapToken): boolean => {

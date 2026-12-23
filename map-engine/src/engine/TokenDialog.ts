@@ -8,13 +8,14 @@ import { unitLabelFor } from '../atlas/grid/measurementFormat';
 import { t } from '../atlas/i18n';
 import { defaultLightPreset, emissionOf } from '../atlas/lighting/lightPresetChoice';
 import type { LightEmission, TokenVision } from '../atlas/types/lightingTypes';
+import type { SenseDefinition } from '../atlas/types/senseTypes';
 import { numberText, parseNumberText, positiveNumber } from '../atlas/utils/numberInput';
 import { coneAngle } from '../atlas/vision/visionCone';
 import type { AtlasStore } from './atlasStore';
 import { emissionFields, type LightPanelField } from './LightPanel';
 import { speedTokenOf } from './Movement';
 import { visionOf, type MapToken, type SceneStore, type TokenChanges } from './sceneStore';
-import { ownTouch, TOUCH_METERS, withTouch } from './touchSense';
+import { CHOSEN_SENSES, listedSenses, TOUCH } from './v20Senses';
 
 /** Un número que se escribe; vacío es lo que dice `placeholder` ("Ilimitado"). */
 export interface TokenDialogNumber {
@@ -77,7 +78,8 @@ interface Values {
   bodyHeight: string;
   eyeHeight: string;
   /** Como se escriben: en metros y en grados; vacío es sin límite, y todo alrededor. */
-  vision: { enabled: boolean; range: string; angle: string; touch: string };
+  /** `senses`: por id, si la ficha lo tiene y su alcance como se escribe (vacío es el del sentido). El tacto lo tiene siempre. */
+  vision: { enabled: boolean; range: string; angle: string; senses: Record<string, { on: boolean; range: string }> };
   /** La luz se guarda aunque esté apagada, así volver a prenderla no pierde nada (`LightForm` de Atlas). */
   light: { on: boolean; emission: LightEmission };
 }
@@ -120,7 +122,7 @@ export class TokenDialogHost {
       elevation: numberText(token.elevation),
       bodyHeight: numberText(token.bodyHeight),
       eyeHeight: numberText(token.eyeHeight),
-      vision: { enabled: vision.enabled, range: numberText(vision.range), angle: numberText(vision.angle), touch: numberText(ownTouch(vision)) },
+      vision: { enabled: vision.enabled, range: numberText(vision.range), angle: numberText(vision.angle), senses: senseValues(vision) },
       light: { on: token.light !== undefined, emission: token.light ?? emissionOf(defaultLightPreset(this.deps.atlas.lightPresets())) },
     };
     this.open = { tokenId, initial, values: initial };
@@ -216,6 +218,14 @@ export class TokenDialogHost {
         },
       ],
     };
+    const setSense = (id: string, change: Partial<{ on: boolean; range: string }>): void =>
+      this.set({ vision: { ...vision, senses: { ...vision.senses, [id]: { on: true, range: '', ...vision.senses[id], ...change } } } });
+    /** El alcance de un sentido; vacío dice el que trae el sentido. */
+    const distance = (sense: SenseDefinition, hint?: string): TokenDialogNumber => ({
+      id: `${sense.id}-distance`, label: unit ? t('vision.withUnit', { label: sense.name, unit }) : sense.name, text: vision.senses[sense.id]?.range ?? '',
+      placeholder: `Lo normal: ${numberText(sense.defaultRange).replace('.', ',')}`, resetLabel: 'Volver a lo normal', ...(hint && { hint }), min: 0,
+      typed: (range: string) => setSense(sense.id, { range }),
+    });
     const sight: TokenDialogSection = {
       id: 'vision',
       title: 'Sentidos',
@@ -242,15 +252,14 @@ export class TokenDialogHost {
         }, {
           type: 'numbers' as const,
           id: 'touch',
-          fields: [
-            {
-              id: 'touch', label: unit ? t('vision.withUnit', { label: 'Tacto', unit }) : 'Tacto', text: vision.touch,
-              placeholder: `Como todas: ${numberText(TOUCH_METERS).replace('.', ',')}`, resetLabel: 'Volver al de todas',
-              hint: 'Lo que percibe pegado a la ficha aunque no haya luz, desde su borde.', min: 0,
-              typed: (touch: string) => this.set({ vision: { ...vision, touch } }),
-            },
-          ],
-        }] : []),
+          fields: [distance(TOUCH, 'Lo que percibe pegado a la ficha aunque no haya luz, desde su borde.')],
+        }, ...CHOSEN_SENSES.flatMap((sense): TokenDialogRow[] => [
+          {
+            type: 'switch', id: sense.id, label: sense.name, hint: sense.description, value: !!vision.senses[sense.id]?.on,
+            set: (on) => setSense(sense.id, { on }),
+          },
+          ...(vision.senses[sense.id]?.on && sense.range !== 'unlimited' ? [{ type: 'numbers' as const, id: `${sense.id}-range`, fields: [distance(sense)] }] : []),
+        ])] : []),
       ],
     };
     const carried: TokenDialogSection = {
@@ -288,11 +297,27 @@ export class TokenDialogHost {
   }
 }
 
+/** Los sentidos de V20 de una ficha, como los muestra el formulario. */
+function senseValues(vision: TokenVision): Values['vision']['senses'] {
+  return Object.fromEntries(listedSenses(vision).map((sense) => [sense.id, { on: true, range: numberText(sense.range) }]));
+}
+
 /** La visión a guardar (`visionFromForm` de Atlas); los otros sentidos que el token ya tenga quedan como están. */
 function visionFromValues(form: Values['vision'], token: MapToken): TokenVision {
   const { enabled: _enabled, range: _range, angle: _angle, senses: listed, ...rest } = token.vision ?? { enabled: false };
-  const list = withTouch(listed, positiveNumber(parseNumberText(form.touch)));
-  const senses = { ...rest, ...(list && { senses: list }) };
+  // Los de V20 salen del formulario; uno que la ficha traiga de otro lado queda como está.
+  const ours = new Set([TOUCH.id, ...CHOSEN_SENSES.map((sense) => sense.id)]);
+  const list = [
+    ...listedSenses({ senses: listed }).filter((sense) => !ours.has(sense.id)),
+    ...[TOUCH, ...CHOSEN_SENSES].flatMap((sense) => {
+      const value = form.senses[sense.id];
+      const distance = positiveNumber(parseNumberText(value?.range ?? ''));
+      // El tacto se guarda solo si tiene alcance propio: sin eso es el de todas.
+      if (sense === TOUCH ? distance === undefined : !value?.on) return [];
+      return [{ id: sense.id, ...(distance !== undefined && sense.range !== 'unlimited' && { range: distance }) }];
+    }),
+  ];
+  const senses = { ...rest, ...(list.length > 0 && { senses: list }) };
   const range = positiveNumber(parseNumberText(form.range));
   const angle = coneAngle(parseNumberText(form.angle));
   return { ...senses, enabled: form.enabled, ...(range !== undefined && { range }), ...(angle !== undefined && { angle }) };
