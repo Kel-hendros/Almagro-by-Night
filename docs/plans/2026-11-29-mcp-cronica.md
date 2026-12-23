@@ -207,3 +207,28 @@ Afuera a propósito: borrar fichas, cambiar el tipo de una ficha (la base no lo 
 
 Para probar en local: servir la función contra la base de Docker (`supabase functions serve mcp`) y llamarla con la
 sesión de un usuario de prueba.
+
+## Herramientas del mapa (23-12-2026, rama `feature/mcp-mapa`)
+
+`tools/map.ts` suma el mapa de encuentros. Escribe en las mismas tablas que la app (`map_scenes`, `map_walls`,
+`map_lights`) con la sesión del usuario. Salvo listar, todo es del narrador: un jugador recibiría por estas tablas
+las puertas secretas.
+
+| Herramienta | Qué hace |
+|---|---|
+| `list_map_scenes` | Escenas de una crónica, con estado y si tienen fondo |
+| `get_map_scene` | Grilla, luz, muros, luces y fichas de una escena |
+| `view_map_background` | Devuelve la imagen de fondo para mirarla, con su tamaño real y el factor de la copia |
+| `create_map_encounter` | Crea un encuentro con su escena vacía |
+| `update_map_scene` | Grilla, luz ambiente, iluminación dinámica y clima |
+| `add_map_walls` / `update_map_walls` / `delete_map_walls` | Muros y puertas. Se agregan por trazos de puntos |
+| `add_map_lights` / `update_map_lights` / `delete_map_lights` | Luces |
+
+Las coordenadas son los píxeles del fondo a tamaño real. `view_map_background` manda la imagen tal cual si pesa
+hasta 700 KB; si no, la reduce a 1568 px de lado mayor (JPEG) y avisa el factor para convertir lo medido en la copia.
+Solo lee del almacenamiento propio: de la dirección guardada toma la ruta, no el servidor.
+
+Afuera por ahora: fichas, chinchetas, subir o cambiar el fondo, niebla y salas 3D.
+
+Sin probar: reducir en producción un fondo muy grande (hay uno de 5,8 MB). En local se probó con 2560 × 1920; el
+límite de tiempo de la función en producción puede cortarlo antes. Un WebP grande no se reduce: se pide JPEG o PNG.

@@ -1,0 +1,560 @@
+// Herramientas del mapa de encuentros: ver una escena (con su imagen de fondo), crearla y editar
+// su grilla, su luz, sus muros y sus luces. Se escribe en las mismas tablas que la app
+// (map_scenes, map_walls, map_lights) con el token del usuario: valen los permisos del narrador.
+import type { McpServer } from "npm:@modelcontextprotocol/server@^2.0.0";
+import { encodeBase64 } from "jsr:@std/encoding@^1/base64";
+import { z } from "npm:zod@^4.3.6";
+
+import { getMyRole, NARRATOR_ONLY_MSG, NOT_PARTICIPANT_MSG } from "../lib/roles.ts";
+import { dbFail, fail, ok, type ToolContext } from "../lib/util.ts";
+
+const UNITS_HELP =
+  "Las coordenadas de la escena son los píxeles de la imagen de fondo a tamaño real: (0,0) es la esquina de arriba a la izquierda, x crece a la derecha e y hacia abajo. Una casilla mide grid_size píxeles.";
+const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
+const DELETES = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
+const NOT_FOUND = "No se encontró esa escena (o no tenés acceso).";
+const WEATHER = ["none", "snow", "rain", "embers", "sand", "clouds", "mist"] as const;
+// Lado mayor de la imagen que se devuelve y peso hasta el que se manda sin reducir.
+const VIEW_SIDE = 1568;
+const PASS_BYTES = 700 * 1024;
+const MAX_BYTES = 12 * 1024 * 1024;
+const MAX_SEGMENTS = 1000;
+
+const chronicleId = z.string().uuid().describe("ID de la crónica (de list_my_chronicles)");
+const sceneId = z.string().uuid().describe("ID de la escena (de list_map_scenes)");
+const coord = z.number().finite();
+const meters = z.number().finite();
+
+const wallProps = {
+  type: z.enum(["solid", "door"]).optional().describe("solid (muro) o door (puerta). Por defecto solid"),
+  is_open: z.boolean().optional().describe("Solo puertas: abierta"),
+  locked: z.boolean().optional().describe("Solo puertas: trabada"),
+  secret: z.boolean().optional().describe("Solo puertas: secreta (los jugadores la ven como muro)"),
+  blocks: z.enum(["sight", "light", "movement"]).nullable().optional().describe(
+    "Qué frena además del paso. Sin dato (null) frena vista y luz. sight: solo la vista. light: solo la luz. movement: solo el paso, deja ver y pasar la luz (una ventana, una reja)",
+  ),
+  limited: z.boolean().optional().describe("Muro bajo o seto: se ve por encima del primero, no del segundo"),
+  passable: z.boolean().optional().describe("Se puede cruzar aunque frene vista y luz (una cortina)"),
+  direction: z.enum(["left", "right"]).nullable().optional().describe(
+    "De qué lado deja pasar la luz, mirando del primer punto al segundo. Sin dato frena de los dos",
+  ),
+  elevation: meters.nullable().optional().describe("Altura de la base, en metros desde el suelo"),
+  wall_height: meters.positive().nullable().optional().describe("Alto del muro en metros. Sin dato, sin límite"),
+};
+
+const lightProps = {
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe("Color #rrggbb. Por defecto blanco"),
+  intensity: z.number().min(0).max(100).optional().describe("Intensidad. Por defecto 1"),
+  animation: z.enum(["none", "torch", "candle", "pulse", "magic", "smoulder"]).optional(),
+  kind: z.enum(["candle", "torch", "lantern", "magical", "darkness", "custom"]).nullable().optional()
+    .describe("Qué es la luz: elige su marca en el mapa"),
+  hidden: z.boolean().optional().describe("Apagada"),
+  rotation: z.number().finite().nullable().optional().describe("Hacia dónde apunta el haz, en grados: 0 arriba, 90 derecha"),
+  angle: z.number().gt(0).max(360).nullable().optional().describe("Ancho del haz en grados. Sin dato alumbra para todos lados"),
+  inner_angle: z.number().min(0).max(360).nullable().optional().describe("Ancho de la parte del haz que alumbra del todo"),
+  elevation: meters.nullable().optional().describe("Altura del foco en metros"),
+  darkness: z.boolean().optional().describe("Es una fuente de oscuridad"),
+};
+
+type Dict = Record<string, unknown>;
+const defined = (o: Dict): Dict => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+/** Ancho y alto de una imagen leyendo solo su cabecera (PNG, JPEG o WebP). */
+function imageSize(b: Uint8Array): { width: number; height: number } | null {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (b.length > 24 && v.getUint32(0) === 0x89504e47) return { width: v.getUint32(16), height: v.getUint32(20) };
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+        return { width: v.getUint16(i + 7), height: v.getUint16(i + 5) };
+      }
+      if (m === 0xff || (m >= 0xd0 && m <= 0xd9) || m === 0x01) { i += m === 0xff ? 1 : 2; continue; }
+      i += 2 + v.getUint16(i + 2);
+    }
+    return null;
+  }
+  if (b.length > 30 && v.getUint32(0) === 0x52494646 && v.getUint32(8) === 0x57454250) {
+    const tag = String.fromCharCode(b[12], b[13], b[14], b[15]);
+    if (tag === "VP8X") {
+      return { width: 1 + (b[24] | b[25] << 8 | b[26] << 16), height: 1 + (b[27] | b[28] << 8 | b[29] << 16) };
+    }
+    if (tag === "VP8 ") return { width: v.getUint16(26, true) & 0x3fff, height: v.getUint16(28, true) & 0x3fff };
+    if (tag === "VP8L") {
+      const n = v.getUint32(21, true);
+      return { width: 1 + (n & 0x3fff), height: 1 + ((n >> 14) & 0x3fff) };
+    }
+  }
+  return null;
+}
+
+export function registerMapTools(server: McpServer, { supabase, userId }: ToolContext) {
+  // La escena y mi rol en su crónica. Editar y ver el detalle es cosa del narrador.
+  // deno-lint-ignore no-explicit-any
+  const narratorScene = async (id: string, columns = "id, chronicle_id"): Promise<{ scene?: any; error?: ReturnType<typeof fail> }> => {
+    const { data, error } = await supabase.from("map_scenes").select(columns).eq("id", id).maybeSingle();
+    if (error) return { error: dbFail("leer la escena", error) };
+    if (!data) return { error: fail(NOT_FOUND) };
+    // deno-lint-ignore no-explicit-any
+    const me = await getMyRole(supabase, userId, (data as any).chronicle_id);
+    if (me.role !== "narrator") return { error: fail(me.role ? NARRATOR_ONLY_MSG : NOT_FOUND) };
+    return { scene: data };
+  };
+
+  // ---------- Ver ----------
+
+  server.registerTool(
+    "list_map_scenes",
+    {
+      title: "Escenas del mapa",
+      description:
+        "Lista las escenas del mapa de encuentros de una crónica, con su estado (wip, ready, in_game, archived) y si ya tienen imagen de fondo. Un jugador solo ve las que están en juego.",
+      inputSchema: z.object({ chronicle_id: chronicleId }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ chronicle_id }) => {
+      const me = await getMyRole(supabase, userId, chronicle_id);
+      if (!me.role) return fail(NOT_PARTICIPANT_MSG);
+      const { data, error } = await supabase
+        .from("map_scenes")
+        .select("id, name, status, encounter_id, background_url, volume, updated_at")
+        .eq("chronicle_id", chronicle_id)
+        .order("updated_at", { ascending: false })
+        .limit(200);
+      if (error) return dbFail("leer las escenas", error);
+      return ok((data || []).map((s) => ({
+        id: s.id,
+        nombre: s.name,
+        estado: s.status,
+        encuentro_id: s.encounter_id,
+        tiene_fondo: !!s.background_url,
+        sala_3d: !!s.volume,
+        actualizada: s.updated_at,
+      })));
+    },
+  );
+
+  server.registerTool(
+    "get_map_scene",
+    {
+      title: "Leer una escena del mapa",
+      description:
+        "Devuelve una escena con su grilla, su luz ambiente, sus muros y puertas, sus luces y sus fichas. Solo el narrador. " +
+        UNITS_HELP + " Los radios de las luces (bright, dim) van en casillas; las alturas, en metros.",
+      inputSchema: z.object({ scene_id: sceneId }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ scene_id }) => {
+      const { scene: s, error } = await narratorScene(
+        scene_id,
+        "id, chronicle_id, name, status, encounter_id, background_url, grid_type, grid_size, grid_offset_x, grid_offset_y, grid_meters_per_cell, grid_opacity, lighting_enabled, ambient, ambient_color, weather, volume",
+      );
+      if (error) return error;
+      const [walls, lights, tokens, pins] = await Promise.all([
+        supabase.from("map_walls").select(
+          "id, type, x1, y1, x2, y2, is_open, locked, secret, blocks, limited, passable, direction, elevation, wall_height, chain_id",
+        ).eq("scene_id", scene_id).order("chain_id").limit(5000),
+        supabase.from("map_lights").select(
+          "id, x, y, bright, dim, color, intensity, animation, kind, hidden, rotation, angle, inner_angle, elevation, darkness",
+        ).eq("scene_id", scene_id).limit(2000),
+        supabase.from("map_tokens").select("id, name, x, y, size, hidden, resource").eq("scene_id", scene_id).limit(2000),
+        supabase.from("map_pins").select("id", { count: "exact", head: true }).eq("scene_id", scene_id),
+      ]);
+      const failed = walls.error || lights.error || tokens.error || pins.error;
+      if (failed) return dbFail("leer la escena", failed);
+      // Solo lo que se aparta del valor por defecto, para que una escena grande entre en la respuesta.
+      const lean = (row: Dict, defaults: Dict) =>
+        Object.fromEntries(Object.entries(row).filter(([k, v]) => v !== null && v !== defaults[k]));
+      return ok({
+        id: s.id,
+        nombre: s.name,
+        estado: s.status,
+        encuentro_id: s.encounter_id,
+        fondo: s.background_url ? "tiene (miralo con view_map_background)" : null,
+        sala_3d: !!s.volume,
+        grilla: {
+          grid_type: s.grid_type,
+          grid_size: s.grid_size,
+          grid_offset_x: s.grid_offset_x,
+          grid_offset_y: s.grid_offset_y,
+          grid_meters_per_cell: s.grid_meters_per_cell,
+          grid_opacity: s.grid_opacity,
+        },
+        luz: {
+          lighting_enabled: s.lighting_enabled,
+          ambient: s.ambient,
+          ambient_color: s.ambient_color,
+          weather: s.weather,
+        },
+        muros: (walls.data || []).map((w) =>
+          lean(w, { type: "solid", is_open: false, locked: false, secret: false, limited: false, passable: false })
+        ),
+        luces: (lights.data || []).map((l) =>
+          lean(l, { color: "#ffffff", intensity: 1, animation: "none", hidden: false, darkness: false })
+        ),
+        // deno-lint-ignore no-explicit-any
+        fichas: (tokens.data || []).map((t: any) => ({
+          id: t.id,
+          nombre: t.name,
+          x: t.x,
+          y: t.y,
+          tamano: t.size,
+          oculta: t.hidden || undefined,
+          decorado: t.resource?.kind === "decor" || undefined,
+        })),
+        chinchetas: pins.count ?? 0,
+      });
+    },
+  );
+
+  server.registerTool(
+    "view_map_background",
+    {
+      title: "Ver el fondo de una escena",
+      description:
+        "Devuelve la imagen de fondo de una escena para mirarla, con su tamaño real y el de la copia que se muestra. Solo el narrador. Usala antes de dibujar muros o poner luces. " +
+        UNITS_HELP +
+        " Si la copia viene reducida, multiplicá lo que midas en ella por el factor que indica la respuesta antes de escribir coordenadas.",
+      inputSchema: z.object({ scene_id: sceneId }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ scene_id }) => {
+      const { scene, error } = await narratorScene(
+        scene_id,
+        "id, chronicle_id, name, background_url, grid_size, grid_offset_x, grid_offset_y, grid_meters_per_cell",
+      );
+      if (error) return error;
+      if (!scene.background_url) {
+        return fail("Esa escena todavía no tiene imagen de fondo. Subila desde la app (Mapa y grilla → Fondo).");
+      }
+      // Solo se lee del almacenamiento propio: de una dirección guardada se toma la ruta, no el servidor.
+      let path: string;
+      try {
+        path = new URL(scene.background_url).pathname;
+      } catch {
+        return fail("La dirección del fondo no es válida.");
+      }
+      const start = path.indexOf("/storage/v1/object/public/");
+      if (start < 0) {
+        return fail("El fondo de esa escena no está en el almacenamiento de la app y no lo puedo abrir desde acá.");
+      }
+      const origin = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "");
+      let bytes: Uint8Array;
+      let mime: string;
+      try {
+        const res = await fetch(origin + path.slice(start));
+        if (!res.ok) return fail("No pude descargar el fondo de la escena.");
+        mime = (res.headers.get("content-type") || "").split(";")[0].trim();
+        if (Number(res.headers.get("content-length") || 0) > MAX_BYTES) {
+          return fail("El fondo pesa más de 12 MB y no lo puedo abrir desde acá.");
+        }
+        bytes = new Uint8Array(await res.arrayBuffer());
+      } catch (e) {
+        console.error("mcp: error al descargar el fondo:", (e as Error)?.message);
+        return fail("No pude descargar el fondo de la escena.");
+      }
+      if (bytes.length > MAX_BYTES) return fail("El fondo pesa más de 12 MB y no lo puedo abrir desde acá.");
+      const real = imageSize(bytes);
+      if (!real || !["image/png", "image/jpeg", "image/webp"].includes(mime)) {
+        return fail("El fondo no es PNG, JPEG ni WebP, y no lo puedo mostrar.");
+      }
+
+      let shown = real;
+      if (bytes.length > PASS_BYTES || Math.max(real.width, real.height) > VIEW_SIDE * 2) {
+        if (mime === "image/webp") {
+          return fail("El fondo es un WebP grande y no lo puedo reducir para mostrarlo. Subilo como JPEG o PNG.");
+        }
+        try {
+          const { decode, Image } = await import("https://deno.land/x/imagescript@1.3.0/mod.ts");
+          const image = await decode(bytes);
+          if (!(image instanceof Image)) throw new Error("no es una imagen fija");
+          const scale = Math.min(1, VIEW_SIDE / Math.max(image.width, image.height));
+          if (scale < 1) image.resize(Math.round(image.width * scale), Math.round(image.height * scale));
+          shown = { width: image.width, height: image.height };
+          bytes = await image.encodeJPEG(80);
+          mime = "image/jpeg";
+        } catch (e) {
+          console.error("mcp: error al reducir el fondo:", (e as Error)?.message);
+          return fail("El fondo es demasiado grande y no lo pude reducir para mostrarlo.");
+        }
+      }
+      const factor = real.width / shown.width;
+      return {
+        content: [
+          { type: "image" as const, data: encodeBase64(bytes), mimeType: mime },
+          {
+            type: "text" as const,
+            text: JSON.stringify({
+              escena: scene.name,
+              tamano_real: real,
+              tamano_mostrado: shown,
+              factor: Number(factor.toFixed(4)),
+              nota: factor > 1.001
+                ? "La copia está reducida: coordenada real = coordenada en la imagen × factor."
+                : "La copia está a tamaño real.",
+              grid_size: scene.grid_size,
+              grid_offset_x: scene.grid_offset_x,
+              grid_offset_y: scene.grid_offset_y,
+              grid_meters_per_cell: scene.grid_meters_per_cell,
+            }),
+          },
+        ],
+      };
+    },
+  );
+
+  // ---------- Crear y configurar ----------
+
+  server.registerTool(
+    "create_map_encounter",
+    {
+      title: "Crear un encuentro con mapa",
+      description:
+        "Crea un encuentro nuevo en la crónica, con su escena de mapa vacía y en diseño (wip). Solo el narrador. La imagen de fondo se sube después desde la app.",
+      inputSchema: z.object({
+        chronicle_id: chronicleId,
+        name: z.string().trim().min(1).max(120).describe("Nombre del encuentro"),
+      }),
+      annotations: WRITES,
+    },
+    async ({ chronicle_id, name }) => {
+      const me = await getMyRole(supabase, userId, chronicle_id);
+      if (!me.role) return fail(NOT_PARTICIPANT_MSG);
+      if (me.role !== "narrator") return fail(NARRATOR_ONLY_MSG);
+      const { data, error } = await supabase.rpc("create_map_encounter", {
+        p_chronicle_id: chronicle_id,
+        p_name: name,
+      });
+      if (error) return dbFail("crear el encuentro", error);
+      return ok({ creado: true, encuentro_id: data?.id, scene_id: data?.scene_id, nombre: name });
+    },
+  );
+
+  server.registerTool(
+    "update_map_scene",
+    {
+      title: "Configurar una escena del mapa",
+      description:
+        "Cambia la grilla, la luz ambiente y el clima de una escena. Solo se tocan los campos que mandes. Solo el narrador.",
+      inputSchema: z.object({
+        scene_id: sceneId,
+        grid_type: z.enum(["square", "hex-horizontal", "hex-vertical"]).optional(),
+        grid_size: z.number().positive().max(10000).optional().describe("Píxeles de la imagen por casilla"),
+        grid_offset_x: coord.optional().describe("Corrimiento de la grilla en píxeles"),
+        grid_offset_y: coord.optional(),
+        grid_meters_per_cell: z.number().positive().max(1000).optional().describe("Metros de juego por casilla"),
+        grid_opacity: z.union([z.literal(0), z.literal(33), z.literal(67), z.literal(100)]).optional()
+          .describe("Visibilidad de la grilla: 0, 33, 67 o 100"),
+        lighting_enabled: z.boolean().optional().describe("Iluminación dinámica prendida"),
+        ambient: z.number().min(0).max(1).optional().describe(
+          "Luz ambiente de 0 a 1. Día 1, anochecer 0.5, noche 0.15, oscuridad total 0",
+        ),
+        ambient_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe("Tinte de la luz ambiente"),
+        weather: z.object({
+          kind: z.enum(WEATHER).describe("none despeja; snow, rain, embers, sand, clouds, mist"),
+          density: z.number().min(0).max(1).default(0.4),
+          speed: z.number().min(0).max(1).default(0.3).describe("Velocidad del viento"),
+          direction: z.number().min(0).max(359).default(135).describe("Dirección del viento en grados"),
+        }).optional(),
+      }),
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    async ({ scene_id, weather, ...rest }) => {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+      const patch = defined(rest);
+      if (weather) patch.weather = weather.kind === "none" ? null : weather;
+      if (!Object.keys(patch).length) return fail("No mandaste ningún cambio.");
+      const { data, error: failed } = await supabase.from("map_scenes").update(patch).eq("id", scene_id).select("id");
+      if (failed) return dbFail("guardar la escena", failed);
+      if (!data?.length) return fail(NOT_FOUND);
+      return ok({ guardado: true, cambios: Object.keys(patch) });
+    },
+  );
+
+  // ---------- Muros y puertas ----------
+
+  server.registerTool(
+    "add_map_walls",
+    {
+      title: "Agregar muros y puertas",
+      description:
+        "Dibuja muros o puertas en una escena. Cada trazo es una lista de puntos unidos en orden; con closed se cierra el contorno (una sala). Una puerta es un trazo aparte de dos puntos con type door: no la superpongas con un muro, dejá el hueco. Solo el narrador. " +
+        UNITS_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        walls: z.array(z.object({
+          points: z.array(z.tuple([coord, coord])).min(2).max(200).describe("Puntos [x, y] en orden"),
+          closed: z.boolean().default(false).describe("Unir el último punto con el primero"),
+          ...wallProps,
+        })).min(1).max(200),
+      }),
+      annotations: WRITES,
+    },
+    async ({ scene_id, walls }) => {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+      const rows: Dict[] = [];
+      const strokes: { chain_id: string; from: number; count: number }[] = [];
+      for (const { points, closed, ...props } of walls) {
+        const path = closed && points.length > 2 ? [...points, points[0]] : points;
+        const chain_id = crypto.randomUUID();
+        const from = rows.length;
+        for (let i = 0; i + 1 < path.length; i++) {
+          const [x1, y1] = path[i];
+          const [x2, y2] = path[i + 1];
+          if (x1 === x2 && y1 === y2) continue;
+          rows.push({ scene_id, x1, y1, x2, y2, chain_id, ...defined(props) });
+        }
+        strokes.push({ chain_id, from, count: rows.length - from });
+      }
+      if (!rows.length) return fail("Ningún trazo tiene dos puntos distintos.");
+      // defaultToNull: un campo que falta en un tramo pero está en otro toma su valor por defecto, no null.
+      if (rows.length > MAX_SEGMENTS) return fail(`Son ${rows.length} tramos; el máximo por llamada es ${MAX_SEGMENTS}.`);
+      const { data, error: failed } = await supabase.from("map_walls").insert(rows, { defaultToNull: false }).select("id");
+      if (failed) return dbFail("guardar los muros", failed);
+      const ids = (data || []).map((r) => r.id);
+      return ok({
+        creados: ids.length,
+        trazos: strokes.map((s) => ({ chain_id: s.chain_id, ids: ids.slice(s.from, s.from + s.count) })),
+      });
+    },
+  );
+
+  server.registerTool(
+    "update_map_walls",
+    {
+      title: "Cambiar muros y puertas",
+      description:
+        "Cambia tramos existentes de una escena (posición, tipo, abierta o trabada, qué frena, altura). Solo se tocan los campos que mandes; null borra el dato. Solo el narrador.",
+      inputSchema: z.object({
+        scene_id: sceneId,
+        walls: z.array(z.object({
+          id: z.string().uuid().describe("ID del tramo (de get_map_scene)"),
+          x1: coord.optional(),
+          y1: coord.optional(),
+          x2: coord.optional(),
+          y2: coord.optional(),
+          ...wallProps,
+        })).min(1).max(200),
+      }),
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    ({ scene_id, walls }) => updateRows("map_walls", "los muros", scene_id, walls),
+  );
+
+  server.registerTool(
+    "delete_map_walls",
+    {
+      title: "Borrar muros y puertas",
+      description:
+        "Borra tramos de una escena por su ID. No se puede deshacer desde acá. Solo el narrador.",
+      inputSchema: z.object({
+        scene_id: sceneId,
+        ids: z.array(z.string().uuid()).min(1).max(1000).describe("IDs de los tramos (de get_map_scene o de add_map_walls)"),
+      }),
+      annotations: DELETES,
+    },
+    ({ scene_id, ids }) => deleteRows("map_walls", "los muros", scene_id, ids),
+  );
+
+  // ---------- Luces ----------
+
+  server.registerTool(
+    "add_map_lights",
+    {
+      title: "Agregar luces",
+      description:
+        "Pone luces en una escena. bright es el radio que ilumina del todo y dim el radio total (igual o mayor), los dos en casillas. Las luces solo se notan con la iluminación dinámica prendida (update_map_scene). Solo el narrador. " +
+        UNITS_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        lights: z.array(
+          z.object({
+            x: coord,
+            y: coord,
+            bright: z.number().min(0).max(1000).describe("Radio de luz plena, en casillas"),
+            dim: z.number().min(0).max(1000).describe("Radio total, en casillas"),
+            ...lightProps,
+          }).refine((l) => l.dim >= l.bright, { message: "dim tiene que ser igual o mayor que bright" }),
+        ).min(1).max(200),
+      }),
+      annotations: WRITES,
+    },
+    async ({ scene_id, lights }) => {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+      const rows = lights.map((l) => ({ scene_id, ...defined(l) }));
+      const { data, error: failed } = await supabase.from("map_lights").insert(rows, { defaultToNull: false }).select("id");
+      if (failed) return dbFail("guardar las luces", failed);
+      return ok({ creadas: data?.length ?? 0, ids: (data || []).map((r) => r.id) });
+    },
+  );
+
+  server.registerTool(
+    "update_map_lights",
+    {
+      title: "Cambiar luces",
+      description:
+        "Cambia luces existentes de una escena (posición, radios, color, apagada, haz, altura). Solo se tocan los campos que mandes; null borra el dato. Solo el narrador.",
+      inputSchema: z.object({
+        scene_id: sceneId,
+        lights: z.array(z.object({
+          id: z.string().uuid().describe("ID de la luz (de get_map_scene)"),
+          x: coord.optional(),
+          y: coord.optional(),
+          bright: z.number().min(0).max(1000).optional(),
+          dim: z.number().min(0).max(1000).optional(),
+          ...lightProps,
+        })).min(1).max(200),
+      }),
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    ({ scene_id, lights }) => updateRows("map_lights", "las luces", scene_id, lights),
+  );
+
+  server.registerTool(
+    "delete_map_lights",
+    {
+      title: "Borrar luces",
+      description: "Borra luces de una escena por su ID. No se puede deshacer desde acá. Solo el narrador.",
+      inputSchema: z.object({
+        scene_id: sceneId,
+        ids: z.array(z.string().uuid()).min(1).max(1000).describe("IDs de las luces (de get_map_scene o de add_map_lights)"),
+      }),
+      annotations: DELETES,
+    },
+    ({ scene_id, ids }) => deleteRows("map_lights", "las luces", scene_id, ids),
+  );
+
+  // ---------- Compartido por muros y luces ----------
+
+  async function updateRows(table: "map_walls" | "map_lights", what: string, scene_id: string, items: (Dict & { id: string })[]) {
+    const { error } = await narratorScene(scene_id);
+    if (error) return error;
+    const results = await Promise.all(items.map(({ id, ...fields }) => {
+      const patch = defined(fields);
+      if (!Object.keys(patch).length) return Promise.resolve({ id, data: null, error: null, empty: true });
+      return supabase.from(table).update(patch).eq("scene_id", scene_id).eq("id", id).select("id")
+        .then(({ data, error }) => ({ id, data, error, empty: false }));
+    }));
+    const failed = results.find((r) => r.error);
+    if (failed?.error) console.error(`mcp: error al cambiar ${what}:`, failed.error.message);
+    return ok({
+      cambiados: results.filter((r) => r.data?.length).length,
+      sin_cambios: results.filter((r) => r.empty).map((r) => r.id),
+      no_encontrados: results.filter((r) => !r.empty && !r.error && !r.data?.length).map((r) => r.id),
+      con_error: results.filter((r) => r.error).map((r) => r.id),
+    });
+  }
+
+  async function deleteRows(table: "map_walls" | "map_lights", what: string, scene_id: string, ids: string[]) {
+    const { error } = await narratorScene(scene_id);
+    if (error) return error;
+    const { data, error: failed } = await supabase.from(table).delete().eq("scene_id", scene_id).in("id", ids).select("id");
+    if (failed) return dbFail(`borrar ${what}`, failed);
+    return ok({ borrados: data?.length ?? 0, pedidos: ids.length });
+  }
+}

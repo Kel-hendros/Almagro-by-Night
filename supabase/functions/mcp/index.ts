@@ -12,6 +12,7 @@ import { registerChronicleTools } from "./tools/chronicles.ts";
 import { registerCharacterTools } from "./tools/characters.ts";
 import { registerDocumentTools } from "./tools/documents.ts";
 import { registerEncounterTools } from "./tools/encounters.ts";
+import { registerMapTools } from "./tools/map.ts";
 import { registerWorldTools } from "./tools/world.ts";
 
 Deno.serve(
@@ -28,11 +29,12 @@ Deno.serve(
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(
         () => {
-          const server = new McpServer({ name: "buenos-aires-by-night", version: "0.2.0" });
+          const server = new McpServer({ name: "buenos-aires-by-night", version: "0.3.0" });
           registerChronicleTools(server, toolCtx);
           registerCharacterTools(server, toolCtx);
           registerDocumentTools(server, toolCtx);
           registerEncounterTools(server, toolCtx);
+          registerMapTools(server, toolCtx);
           registerWorldTools(server, toolCtx);
           return server;
         },
