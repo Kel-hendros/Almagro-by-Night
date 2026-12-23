@@ -90,7 +90,8 @@ begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims',jsonb_build_object('sub',c)::text,true);
   assert public.open_map_pin_doc(pin,know)=know;
-  assert (select count(*) from public.chronicle_notifications)=1,'Bruno no ve solo su aviso';
+  -- Solo los de esta crónica: una base con datos tiene además avisos del sistema para todos.
+  assert (select count(*) from public.chronicle_notifications where chronicle_id=cr)=1,'Bruno no ve solo su aviso';
 
   perform set_config('request.jwt.claims',jsonb_build_object('sub',b)::text,true);
   assert (select count(*) from public.chronicle_notifications where type='revelation')=3,
