@@ -964,9 +964,12 @@
       </form>`;
       const form = story.querySelector("form");
       const { content } = form.elements;
+      // Para medir hay que soltar el alto un instante; la página no debe moverse por eso.
       const grow = () => {
+        const at = body.scrollTop;
         content.style.height = "auto";
         content.style.height = content.scrollHeight + "px";
+        body.scrollTop = at;
       };
       // Dónde cae, dentro del editor, el renglón que se estaba leyendo: se mide con el texto
       // cortado ahí, antes de enlazar las menciones.
