@@ -59,6 +59,30 @@
   /** El narrador mira el mapa como lo ven los jugadores. */
   let playerPreview = false;
   let controlEvents;
+
+  // Las capas de marcas que el narrador puede esconder (hoy solo las luces). Lo elegido se recuerda en
+  // este navegador, aparte para armar la escena y para jugarla: en juego arrancan ocultas.
+  const MAP_LAYERS = ["lights"];
+  const LAYERS_KEY = "abn-map-layers";
+  const layerMode = () => (el("map-scene-status")?.value === "in_game" ? "game" : "design");
+  function storedLayers() {
+    try { return JSON.parse(localStorage.getItem(LAYERS_KEY)) || {}; } catch { return {}; }
+  }
+  function layerShown(id) {
+    const hidden = storedLayers()[layerMode()];
+    return Array.isArray(hidden) ? !hidden.includes(id) : layerMode() !== "game";
+  }
+  function setLayers(ids, shown) {
+    const hidden = new Set(MAP_LAYERS.filter((id) => !layerShown(id)));
+    for (const id of ids) shown ? hidden.delete(id) : hidden.add(id);
+    try { localStorage.setItem(LAYERS_KEY, JSON.stringify({ ...storedLayers(), [layerMode()]: [...hidden] })); } catch { /* sin almacenamiento: vale hasta recargar */ }
+    layersChanged();
+  }
+  function layersChanged() {
+    if (!layerShown("lights")) ns.lightPanel?.show(null);
+    current?.view.refreshLayers();
+    toolbar?.refresh();
+  }
   /** Lo que está abierto: la vista del motor y su conexión con la escena guardada. */
   let current = null;
   /** La alineación de grilla abierta, si hay. */
@@ -672,6 +696,8 @@
 
   /** El valor de una fila de los menús de la barra. */
   function menuValue(id) {
+    if (id === "layers.any") return MAP_LAYERS.some(layerShown);
+    if (id.startsWith("layers.")) return layerShown(id.slice(7));
     if (id.startsWith("draw.")) return drawValue(id);
     if (id.startsWith("measure.")) return measureValue(id);
     if (id === "lighting.snap") return picked.lightingMode === "rooms" ? roomSnap : lightingSnap;
@@ -706,6 +732,7 @@
   }
 
   function changeMenu(id, value) {
+    if (id.startsWith("layers.")) return setLayers([id.slice(7)], !!value);
     if (id.startsWith("draw.")) changeDraw(id, value);
     else if (id.startsWith("measure.")) changeMeasure(id, value);
     else if (id === "move.lasso") current?.view.setSelectionMode(value ? "lasso" : "box");
@@ -774,6 +801,7 @@
       return;
     }
     if (id === "help") return openPanel("help");
+    if (id === "layers") return setLayers(MAP_LAYERS, !MAP_LAYERS.some(layerShown));
     if (id.startsWith("draw.")) pickDraw(id);
     else if (id === "move.select") choose({ tool: "move", moveMode: "move" });
     else if (id === "move.laser") choose({ tool: "move", moveMode: "laser" });
@@ -1176,6 +1204,7 @@
       choose({ drawMode: modes[(at + 1) % modes.length].value });
     } else if (key === "w") choose({ tool: "lighting" });
     else if (key === "p") choose({ tool: "pin" });
+    else if (key === "l") menuAction("layers");
     // La vista del narrador o la de los jugadores.
     else if (key === "d" && current?.scene?.role === "narrator") {
       setPlayerPreview(!playerPreview);
@@ -1435,6 +1464,7 @@
         if (!opening.movement?.drop(id, x, y)) opening.scene?.dropToken(id, x, y);
       },
       playerView: () => opening.scene?.role !== "narrator" || playerPreview,
+      layerShown,
       canEdit: () => !playerPreview && opening.scene?.role === "narrator",
       onNotice: (text) => setMessage(text),
       onMenu: openContextMenu,
@@ -1475,6 +1505,7 @@
         onSceneChange: (scene) => {
           if (current !== opening) return;
           el("map-scene-status").value = scene.status;
+          layersChanged();
           opening.updateTurns?.();
           el("map-scene-title").textContent = scene.name;
         },
@@ -1524,6 +1555,9 @@
     const status = el("map-scene-status");
     status.setAttribute("aria-label", opening.encounterId ? "Estado del encuentro" : "Estado de la escena");
     status.value = opening.scene.scene.status;
+    // Recién ahora se sabe si se arma o se juega: el motor vuelve a leer qué capas van.
+    opening.view.refreshLayers();
+    toolbar?.refresh();
     status.classList.toggle("hidden", opening.scene.role !== "narrator");
     playerPreview = false;
     resetTools();
@@ -1647,7 +1681,10 @@
         } else {
           await open.scene.updateScene({ status: select.value });
         }
-        if (current === open) setMessage("Estado guardado.");
+        if (current === open) {
+          setMessage("Estado guardado.");
+          layersChanged();
+        }
       } catch (error) {
         if (current !== open) return;
         console.error("map-scene: no se pudo cambiar el estado", error);

@@ -44,7 +44,7 @@ import { drawCell } from '../atlas/annotations/drawSizes';
 import { shownStyle, type DrawStyle, type ShownStyle, type StyleField } from '../atlas/packages/components/toolbar/drawStyle';
 import { pickDrawStyle, selectedAnnotations } from '../atlas/packages/components/toolbar/drawStyleStore';
 import { PIN_ICON_GROUPS, PIN_ICON_PATHS } from '../atlas/types/pinIcons';
-import { SceneTools, type FogChoice, type MemoryChoice, type RoomBrush, type RoomChoice, type SceneTool } from './SceneTools';
+import { SceneTools, type FogChoice, type MapLayerId, type MemoryChoice, type RoomBrush, type RoomChoice, type SceneTool } from './SceneTools';
 import { GridAlignment, type GridAlignmentState } from './GridAlignment';
 import { Measuring, type MeasureMode } from './Measuring';
 import { Pins, type PinNote } from './Pins';
@@ -82,6 +82,8 @@ export interface MapViewOptions {
   fogPictureUrl?(path: string): string;
   /** Quien mira lo hace como jugador: ve solo lo que ven sus tokens, y no ve las paredes dibujadas. Sin esto, como narrador. */
   playerView?(): boolean;
+  /** Si el narrador tiene a la vista esa capa de marcas. Sin esto, todas. Al cambiar, avisar con `refreshLayers`. */
+  layerShown?(layer: MapLayerId): boolean;
   /** Si quien mira puede editar paredes y luces. Sin esto, sí. */
   canEdit?(): boolean;
   /** Un aviso para quien usa el mapa, de los que dan las herramientas de Atlas. */
@@ -407,6 +409,7 @@ export class MapView {
       setTokensInteractive: (on) => tokens.setInteractive(on),
       bounds: () => map.worldRect && { width: map.worldRect.width, height: map.worldRect.height },
       playerView,
+      layerShown: (layer) => options.layerShown?.(layer) ?? true,
       atlas,
       drawing,
       tokenAt: (x, y) => tokens.hitTest(x, y),
@@ -533,6 +536,11 @@ export class MapView {
     });
     if (this.drawing) selection.setAnnotationHost(this.drawing.selectionHost);
     this.selection = selection;
+  }
+
+  /** Vuelve a leer qué capas de marcas tiene a la vista el narrador (`layerShown`). */
+  refreshLayers(): void {
+    this.tools.refresh();
   }
 
   /** Vuelve a leer quién puede mover cada token (cambió el rol de quien mira). */

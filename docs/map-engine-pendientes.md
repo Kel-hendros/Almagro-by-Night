@@ -304,3 +304,14 @@ Quedan fuera la bandeja de dados y las tiradas de tablas de Atlas.
 | **Las etiquetas se pierden al partir un muro para poner una ventana y al deshacer un borrado.** | Las piezas nuevas salen de `fromSegment` (`engine/atlasStore.ts`) sin copiar `tags`; al mover, editar, apagar y duplicar se conservan (`wallToRow` / `lightToRow` en `engine/sceneDb.ts`). |
 | **No se ven ni se editan desde la app.** Solo por MCP y por el `.babn`. | El dato ya viaja en `MapWall.tags` y `MapLight.tags`: falta un campo en el menú del muro y en el panel de la luz. |
 | **Fichas y chinchetas sin etiquetas.** | Mismo patrón: columna `tags text[]` y el filtro por etiqueta de `tools/map.ts`. |
+
+## Capas del narrador (marcas a la vista)
+
+Hecho el 23-12-2026, rama `feature/mapa-capas-narrador`. Botón "Capas" al final de la barra (tecla L): el botón prende o apaga todas las capas, su menú de a una. Hoy hay una sola, Luces. Oculta, las marcas de luz no se ven ni toman el puntero; las luces siguen iluminando. Con la herramienta de iluminación se ven siempre.
+
+- **Diferencia con Atlas, a propósito:** en Atlas las marcas de luz se ven siempre que la escena tiene iluminación. Con 100 luces tapan a los tokens.
+- Lo elegido se guarda en el navegador (`abn-map-layers`), aparte para "en juego" y para el resto de los estados. En juego arrancan ocultas.
+- Las marcas de ventana quedaron tenues (`WINDOW_ALPHA` en `windowIcons.ts`); no son una capa.
+- **Para sumar una capa** (POI, objetos por encima de los tokens de ABN-53): un id más en `MapLayerId` (`SceneTools.ts`) y en `MAP_LAYERS` (`features/map-scene/index.js`), una fila en el menú del catálogo, y que quien dibuja esa capa consulte `layerShown`. Los POI hoy no lo consultan.
+- Sin hacer: mostrar las marcas solo mientras se mantiene apretada una tecla.
+- Sin probar: el arranque oculto con el encuentro en juego, y que un jugador no vea cambios.

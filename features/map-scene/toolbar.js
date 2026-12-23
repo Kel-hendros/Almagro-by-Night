@@ -36,6 +36,8 @@
     /** Los botones de la barra principal y de los lados, para ponerlos al día: `{ spec, face }`. */
     const tools = [];
     const sides = [];
+    /** Las acciones de la barra que quedan prendidas o apagadas (`pressed` en el catálogo). */
+    const switches = [];
     let viewSwitch = null;
     /** El menú abierto: `{ tool, holder, trigger, panel, rows }`. */
     let openMenu = null;
@@ -311,6 +313,7 @@
         const content = node("div", "atlas-toolbar-item__content");
         const face = faceOf(tool, () => tool.action ? host.act(tool.id) : host.choose("tool", tool.id));
         if (!tool.action) tools.push({ spec: tool, face });
+        else if (tool.pressed) switches.push({ spec: tool, face });
         if (tool.menu) {
           const group = node("div", "atlas-tool-group");
           group.append(face.node, menuOf(tool));
@@ -492,6 +495,10 @@
         if (!spec.face) continue;
         const choice = shownChoice(spec);
         face.setFace(choice.icon, choice.faceLabel ?? choice.label);
+      }
+      for (const { spec, face } of switches) {
+        const on = !!host.value(spec.pressed);
+        face.update({ active: on, pressed: on });
       }
       // Una acción conectada puede no tener nada que hacer ahora (nada que deshacer).
       for (const { spec, face } of sides) face.update({ disabled: !spec.ready || host.enabled?.(spec.id) === false });

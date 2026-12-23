@@ -72,6 +72,9 @@ export interface FogChoice {
 
 export type SceneTool = 'move' | 'laser' | 'wall' | 'room' | 'light' | 'zone' | 'fog' | 'memory' | 'measure' | 'draw' | 'pin';
 
+/** Las capas de marcas que el narrador puede esconder. Hoy una sola; las próximas (POI, objetos altos) se suman acá. */
+export type MapLayerId = 'lights';
+
 export interface SceneToolsDeps {
   app: Application;
   viewport: Viewport;
@@ -91,6 +94,8 @@ export interface SceneToolsDeps {
   mapImage(): BucketMap | null;
   /** Quien mira lo hace como jugador. */
   playerView(): boolean;
+  /** Si el narrador tiene a la vista esa capa de marcas (`MapLayerId`). Oculta, no se ve ni toma el puntero. */
+  layerShown(layer: MapLayerId): boolean;
   /** Escape con la regla: deja la medición en curso. Devuelve si había una. */
   cancelMeasuring(): boolean;
   /** El token que hay en un punto del mapa, o ninguno. */
@@ -434,9 +439,12 @@ export class SceneTools {
     this.zones.view.visible = narrator && tool && this.zones.active;
     this.doors.view.visible = narrator && (tool || lighting.enabled);
     this.doors.playerView.visible = !narrator && !this.deps.canEdit();
-    this.lightMarkers.setSuppressed(!narrator);
-    this.rangeRings.setSuppressed(!narrator);
-    if (!narrator) this.lights.cancel();
+    // NUESTRO, no de Atlas: el narrador puede esconder las marcas de luz para que no tapen a los tokens.
+    // Las luces siguen iluminando, y con la herramienta de iluminación se ven siempre.
+    const lights = narrator && (tool || this.deps.layerShown('lights'));
+    this.lightMarkers.setSuppressed(!lights);
+    this.rangeRings.setSuppressed(!lights);
+    if (!lights) this.lights.cancel();
     this.editor.afterVisibilityChange();
     this.memory.afterVisibilityChange();
     this.rooms.afterVisibilityChange();

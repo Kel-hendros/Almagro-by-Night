@@ -500,6 +500,20 @@
         ready: true,
       },
       { id: "assets", icon: "library", label: "Recursos", key: "A", ready: true },
+      {
+        // NUESTRO, no de Atlas: qué marcas tiene a la vista el narrador. El botón las prende o apaga todas;
+        // el menú, de a una. Una capa nueva (POI, objetos altos) es una fila más acá y un id en `MAP_LAYERS`.
+        id: "layers",
+        icon: "layers",
+        label: "Capas",
+        key: "L",
+        tip: "Mostrar u ocultar las marcas del mapa. Ocultas, no se pueden tocar.",
+        action: true,
+        pressed: "layers.any",
+        ready: true,
+        menuLabel: "Capas a la vista",
+        menu: [{ rows: [{ toggle: "layers.lights", label: "Luces", ready: true }] }],
+      },
 
     ],
 

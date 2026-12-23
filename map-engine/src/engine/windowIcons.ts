@@ -7,6 +7,8 @@ import { wallList } from '../atlas/vision/wallList';
 
 // Mismo disco que las puertas de Atlas. El marco de cuatro paños se distingue también sin color.
 const WINDOW_COLOR = 0x5cead0;
+// Una ventana no se opera: su marca queda tenue para no competir con puertas y tokens.
+const WINDOW_ALPHA = 0.4;
 
 function isWindow(wall: { type: string; blocks?: string | undefined; passable?: boolean | undefined }): boolean {
   return wall.type === 'solid' && wall.blocks === 'movement' && !wall.passable;
@@ -33,6 +35,7 @@ export function playerOpenings(walls: SceneState['walls'], seen?: ReadonlySet<st
 
 export function drawWindowIcons(g: Graphics, state: DoorIconsState): void {
   g.clear();
+  g.alpha = WINDOW_ALPHA;
   const r = (state.grid?.size ?? 70) * BADGE_SHARE;
   const stroke = { width: r * 0.14, color: WINDOW_COLOR };
   const half = r * 0.48;
