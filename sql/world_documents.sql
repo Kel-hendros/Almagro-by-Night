@@ -1084,8 +1084,8 @@ grant execute on function public.world_set_map_mark(uuid, double precision, doub
 -- sus coordenadas. No se borra nada: cada punto queda enlazado a su ficha por
 -- linked_document_id, y por eso esto corre una sola vez por punto.
 -- Refugio, Sede e Interés pasan como subtipo. Amenaza y Aliado quedan anotados al final
--- del texto. Un punto público se comparte con quienes hoy están en la crónica; uno privado,
--- con los narradores, que ya lo veían. El pase no manda avisos.
+-- del texto. Un punto público queda abierto a toda la crónica (también para quien entre
+-- después); uno privado se comparte con los narradores, que ya lo veían. El pase no manda avisos.
 do $$
 declare
   p record;
@@ -1094,12 +1094,13 @@ begin
   if to_regclass('public.chronicle_territory_pois') is null then return; end if;
   perform set_config('world.silent', 'on', true);
   for p in select * from public.chronicle_territory_pois where linked_document_id is null order by created_at loop
-    insert into public.world_documents(chronicle_id, author_id, kind, title, body_markdown, subtype_id, created_at, updated_at)
+    insert into public.world_documents(chronicle_id, author_id, kind, title, body_markdown, subtype_id, created_at, updated_at, everyone)
     values (p.chronicle_id, p.created_by_player_id, 'place', left(btrim(p.title), 160),
       btrim(p.description || case p.kind
         when 'threat' then E'\n\n_Tipo anterior en el mapa: Amenaza._'
         when 'ally' then E'\n\n_Tipo anterior en el mapa: Aliado._' else '' end),
-      case when p.kind in ('haven', 'hq', 'interest') then p.kind end, p.created_at, p.updated_at)
+      case when p.kind in ('haven', 'hq', 'interest') then p.kind end, p.created_at, p.updated_at,
+      p.visibility = 'public')
     returning id into doc;
     if p.lat is not null and p.lng is not null then
       insert into public.world_map_marks(document_id, chronicle_id, lat, lng)
@@ -1111,7 +1112,7 @@ begin
         union select c.creator_id, 'narrator' from public.chronicles c where c.id = p.chronicle_id
       ) m
       where m.player_id is distinct from p.created_by_player_id
-        and (p.visibility = 'public' or m.role = 'narrator')
+        and p.visibility is distinct from 'public' and m.role = 'narrator'
       on conflict do nothing;
     update public.chronicle_territory_pois
       set linked_document_type = 'world', linked_document_id = doc where id = p.id;
