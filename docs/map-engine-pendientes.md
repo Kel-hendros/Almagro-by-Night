@@ -145,6 +145,14 @@ La distancia de ver sigue siendo «Distancia máxima». El narrador abre cualqui
 | **Sin probar con un jugador de verdad en la pantalla.** Se probó en «Ver como» y, aparte, la función con un jugador de prueba en la base local. | — |
 | ~~`open_map_pin_doc` nueva sin aplicar en producción.~~ Aplicada el 23 de diciembre de 2026. | — |
 
+### La ficha propia se ve a oscuras (23 de diciembre de 2026)
+
+Un jugador siempre ve sus fichas, también paradas donde no ve el mapa. Es lo que hace Atlas con
+`seenSpots` (`atlas/vision/perception.ts`): muestra solo la huella de la ficha, cortada por las
+paredes. Nuestro `Lighting.ts` no le pasaba esas huellas (`spots`) al motor de luz, así que la ficha
+quedaba tapada por la oscuridad. Vale igual en «Ver como». Probado en local con un personaje sin luz
+propia y luz ambiente 0, comparando con la versión anterior.
+
 ### «Llevar» el objeto de un POI (23 de diciembre de 2026)
 
 Un POI con ficha de **Objeto** tiene en el editor la casilla «Se puede llevar» (`takeable` en

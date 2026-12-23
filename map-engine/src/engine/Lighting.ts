@@ -7,6 +7,7 @@ import { ShroudBarriers } from './ShroudBarriers';
 import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
 import { pointInPolygon } from '../atlas/vision/visibility';
+import { seenSpots, type SeenSpot } from '../atlas/vision/perception';
 import type { Viewport } from 'pixi-viewport';
 import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
 import { MIN_SOFTNESS, worldTexel } from '../atlas/lighting/lightingConstants';
@@ -148,6 +149,8 @@ export class Lighting {
    * Con qué tokens ve quien mira como jugador (`ownPolicy` de Atlas): los suyos que ven y no están
    * ocultos. El mismo objeto siempre: Atlas guarda cuentas por política.
    */
+  /** Las huellas de las fichas propias que quedaron a oscuras; la misma lista mientras no cambien. */
+  private spots: { key: string; walls: unknown; list: SeenSpot[] } | null = null;
   private readonly playerPolicy: SightPolicy = ownPolicy((token) => this.mine(token), (token) => this.mine(token));
   /** La luz ambiente como la leen las reglas: la de la escena, con sus zonas si tiene; el mismo objeto mientras no cambien. */
   private ambient: { level: number; zones: SceneState['lightZones']; light: AmbientLight } | null = null;
@@ -372,6 +375,16 @@ export class Lighting {
       sight = { all: false, regions };
     }
 
+    // Como en Atlas (`seenSpots`): quien mira siempre ve sus fichas, también paradas a oscuras.
+    // Se muestra solo la huella de la ficha, cortada por las paredes, con la luz que haya ahí.
+    let spots: SeenSpot[] = [];
+    if (playerView && !sight.all) {
+      const found = seenSpots(sight, ambient, reaches, tokens, cellSize, walls, { policy });
+      const key = found.map(spot => `${spot.x},${spot.y},${spot.radius}`).join('|');
+      if (this.spots?.key !== key || this.spots.walls !== walls) this.spots = { key, walls, list: found };
+      spots = this.spots.list;
+    }
+
     const doors = playerView ? doorsInSight(segments, sight, ambient, reaches) : undefined;
     if (doors) this.deps.onDoors(doors);
     // Una ventana no es una puerta que se pueda pedir abrir. Solo se marca
@@ -407,6 +420,7 @@ export class Lighting {
       walls,
       lights,
       sight,
+      spots,
       sightRadius: cellSize * 0.5,
       cellSize,
       ambient: level,
