@@ -64,7 +64,8 @@
   // este navegador, aparte para armar la escena y para jugarla: en juego arrancan ocultas.
   const MAP_LAYERS = ["lights"];
   const LAYERS_KEY = "abn-map-layers";
-  const layerMode = () => (el("map-scene-status")?.value === "in_game" ? "game" : "design");
+  const inGame = () => el("map-scene-status")?.value === "in_game";
+  const layerMode = () => (inGame() ? "game" : "design");
   function storedLayers() {
     try { return JSON.parse(localStorage.getItem(LAYERS_KEY)) || {}; } catch { return {}; }
   }
@@ -1442,7 +1443,11 @@
     const opening = { view: null, scene: null, canPing: () => !alignment && !playerPreview };
     opening.view = await engine.MapView.create({
       container: canvas,
-      canMove: token => !playerPreview && !!opening.scene && opening.scene.canMove(token) && (opening.exploration?.canMove(token) ?? true),
+      // En «Ver como» solo se mira, salvo mientras se arma el encuentro: ahí el narrador mueve las fichas
+      // del jugador elegido para probar paredes y luces, con los mismos topes de pared que ese jugador.
+      canMove: token => playerPreview
+        ? !inGame() && !!opening.scene && !!opening.playerPreview?.controls(token)
+        : !!opening.scene && opening.scene.canMove(token) && (opening.exploration?.canMove(token) ?? true),
       canAskDoor: token => playerPreview ? !!opening.playerPreview?.controls(token)
         : !!opening.scene?.controlsToken(token) && (opening.exploration?.canAct(token.id) ?? true),
       limitDrag: (id, point) => opening.exploration?.limit(id, point),
@@ -1506,6 +1511,7 @@
           if (current !== opening) return;
           el("map-scene-status").value = scene.status;
           layersChanged();
+          opening.view.refreshPermissions();
           opening.updateTurns?.();
           el("map-scene-title").textContent = scene.name;
         },
@@ -1684,6 +1690,7 @@
         if (current === open) {
           setMessage("Estado guardado.");
           layersChanged();
+          open.view.refreshPermissions();
         }
       } catch (error) {
         if (current !== open) return;

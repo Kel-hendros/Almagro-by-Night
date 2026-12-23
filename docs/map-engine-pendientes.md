@@ -315,3 +315,13 @@ Hecho el 23-12-2026, rama `feature/mapa-capas-narrador`. Botón "Capas" al final
 - **Para sumar una capa** (POI, objetos por encima de los tokens de ABN-53): un id más en `MapLayerId` (`SceneTools.ts`) y en `MAP_LAYERS` (`features/map-scene/index.js`), una fila en el menú del catálogo, y que quien dibuja esa capa consulte `layerShown`. Los POI hoy no lo consultan.
 - Sin hacer: mostrar las marcas solo mientras se mantiene apretada una tecla.
 - Sin probar: el arranque oculto con el encuentro en juego, y que un jugador no vea cambios.
+
+## «Ver como» deja mover fuera de «En juego»
+
+Mientras el encuentro no está «En juego», el narrador en «Ver como» puede arrastrar las fichas del
+jugador elegido (y sus seguidores) para probar paredes, puertas a la vista y luces. El arrastre usa los
+topes de pared del jugador y guarda la posición de verdad, como si la moviera el narrador. «En juego»
+sigue igual que antes. El permiso está en `canMove` de `features/map-scene/index.js`.
+
+- No se hizo: pedir abrir una puerta desde «Ver como» (sigue apagado); para abrirla hay que volver al narrador.
+- No se probó: una ficha de seguidor, ni la «Vista general» sin personaje elegido.
