@@ -1278,7 +1278,7 @@ button.wd-face { cursor: pointer; }
 .wd-face .wd-avatar { width: 30px; height: 30px; font-size: .8rem; }
 .wd-face--everyone .wd-avatar { color: var(--wd-ink); }
 .wd-face--everyone .wd-avatar svg { width: 15px; height: 15px; }
-.wd-whole { justify-content: flex-start; text-align: left; }
+.wd-picker .wd-whole { justify-content: flex-start; height: auto; min-height: 54px; padding-block: 8px; gap: 12px; line-height: 1.35; text-align: left; }
 .wd-whole span { display: grid; gap: 2px; }
 .wd-whole small { color: var(--wd-muted); font: 500 .76rem/1.3 var(--wd-ui); letter-spacing: normal; text-transform: none; white-space: normal; }
 .wd-face--author .wd-avatar { border-color: var(--wd-accent); box-shadow: 0 0 0 1px var(--wd-accent); }
