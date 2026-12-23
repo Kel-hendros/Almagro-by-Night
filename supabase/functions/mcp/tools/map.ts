@@ -1,6 +1,6 @@
 // Herramientas del mapa de encuentros: ver una escena (con su imagen de fondo), crearla y editar
-// su grilla, su luz, sus muros y sus luces. Se escribe en las mismas tablas que la app
-// (map_scenes, map_walls, map_lights) con el token del usuario: valen los permisos del narrador.
+// su grilla, su luz, sus muros, sus luces y sus puntos de interés. Se escribe en las mismas tablas que la app
+// (map_scenes, map_walls, map_lights, map_pins) con el token del usuario: valen los permisos del narrador.
 import type { McpServer } from "npm:@modelcontextprotocol/server@^2.0.0";
 import { encodeBase64 } from "jsr:@std/encoding@^1/base64";
 import { z } from "npm:zod@^4.3.6";
@@ -68,6 +68,31 @@ const lightProps = {
 };
 
 type Dict = Record<string, unknown>;
+// Los íconos que ofrece el editor de POI de la app (sin las secuencias de números y letras).
+const POI_ICONS = [
+  "pin", "note", "treasure", "combat", "boss", "lore", "trap", "quest", "important", "npc", "secret", "clue",
+  "signpost", "street-sign", "route-sign", "traffic-light", "security-camera", "dome-camera", "alarm-panel", "safe",
+  "police", "ambulance", "fire-department", "military", "guard-booth",
+  "pentagram", "rag-doll", "candle", "altar", "phalanx", "cainite-ankh", "werewolf", "mage", "fae", "wraith",
+  "secret-door", "door", "stairs", "trapdoor", "pit", "lever", "cell", "throne", "statue", "coffin", "bed", "fireplace",
+  "cauldron", "barrel", "crate", "torch", "desk", "mirror",
+] as const;
+const POI_HELP =
+  "Un POI (punto de interés) es un punto del mapa con nombre, ícono y nota. Puede ubicar una ficha de Mundo (doc_id): el jugador que interactúa pasa a conocerla. " +
+  "Un jugador lo ve si está revelado (revealed), a la vista y dentro de reveal_meters; lo abre solo con su personaje al lado (1,5 m). " +
+  "En la nota (body, Markdown) se enlaza una ficha con [[doc:UUID|Título]].";
+const poiProps = {
+  name: z.string().trim().max(60).nullable().optional().describe("Nombre del POI; null lo quita"),
+  icon: z.enum(POI_ICONS).optional().describe("Ícono (por defecto, pin)"),
+  body: z.string().max(20000).optional().describe("La nota, en Markdown"),
+  show_name: z.boolean().optional().describe("El nombre se ve debajo del POI en el mapa"),
+  revealed: z.boolean().optional().describe("Los jugadores lo ven y pueden abrirlo"),
+  reveal_meters: z.number().positive().max(10000).nullable().optional()
+    .describe("Distancia máxima en metros a la que se ve; null: sin límite"),
+  doc_id: z.string().uuid().nullable().optional()
+    .describe("Ficha de Mundo que el POI ubica (de list_world, no una nota del Diario); null la desengancha"),
+};
+
 const defined = (o: Dict): Dict => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 /** Ancho y alto de una imagen leyendo solo su cabecera (PNG, JPEG o WebP). */
@@ -217,7 +242,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
           oculta: t.hidden || undefined,
           decorado: t.resource?.kind === "decor" || undefined,
         })),
-        chinchetas: pins.count ?? 0,
+        puntos_de_interes: `${pins.count ?? 0} (listalos con list_map_pois)`,
       });
     },
   );
@@ -542,6 +567,179 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
     ({ scene_id, ids }) => deleteRows("map_lights", "las luces", scene_id, ids),
   );
 
+  // ---------- Puntos de interés ----------
+
+  // La ficha tiene que ser de la crónica de la escena, no ser una nota y poder leerla quien la engancha.
+  const unknownDocs = async (chronicle: string, ids: (string | null | undefined)[]) => {
+    const wanted = [...new Set(ids.filter((id): id is string => !!id))];
+    if (!wanted.length) return { missing: [] as string[] };
+    const { data, error } = await supabase.from("world_documents").select("id")
+      .eq("chronicle_id", chronicle).neq("kind", "note").eq("is_archived", false).in("id", wanted);
+    if (error) return { error: dbFail("leer las fichas de Mundo", error) };
+    const found = new Set((data || []).map((d) => d.id));
+    return { missing: wanted.filter((id) => !found.has(id)) };
+  };
+
+  // Lo que la app guarda en `data` de un POI, a partir de lo que llega y de lo que ya tenía.
+  const poiData = (before: Dict, p: Dict): Dict => {
+    const data: Dict = { ...before };
+    const put = (key: string, value: unknown) => {
+      if (value === undefined) return;
+      if (value === null || value === false || value === "") delete data[key];
+      else data[key] = value;
+    };
+    put("name", p.name);
+    put("showName", p.show_name);
+    put("revealMeters", p.reveal_meters);
+    put("docId", p.doc_id);
+    if (p.icon !== undefined) {
+      data.icon = p.icon;
+      delete data.label;
+    }
+    data.icon ??= "pin";
+    return data;
+  };
+
+  server.registerTool(
+    "list_map_pois",
+    {
+      title: "Puntos de interés de una escena",
+      description:
+        "Lista los POI de una escena con su posición, nombre, ícono, nota, si están revelados y la ficha de Mundo que ubican. Solo el narrador. " +
+        POI_HELP + " " + UNITS_HELP,
+      inputSchema: z.object({ scene_id: sceneId }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ scene_id }) => {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+      const { data, error: failed } = await supabase.from("map_pins")
+        .select("id, x, y, shown_to_players, data, body").eq("scene_id", scene_id).order("created_at").limit(2000);
+      if (failed) return dbFail("leer los POI", failed);
+      // deno-lint-ignore no-explicit-any
+      const rows = (data || []) as any[];
+      const docIds = [...new Set(rows.map((r) => r.data?.docId).filter(Boolean))];
+      const titles = new Map<string, string>();
+      if (docIds.length) {
+        const docs = await supabase.from("world_documents").select("id, title").in("id", docIds);
+        if (docs.error) return dbFail("leer las fichas de Mundo", docs.error);
+        for (const d of docs.data || []) titles.set(d.id, d.title);
+      }
+      return ok(rows.map((r) => defined({
+        id: r.id,
+        x: r.x,
+        y: r.y,
+        name: r.data?.name,
+        icon: r.data?.icon ?? "pin",
+        show_name: r.data?.showName === true || undefined,
+        revealed: r.shown_to_players,
+        reveal_meters: r.shown_to_players ? r.data?.revealMeters ?? null : undefined,
+        doc_id: r.data?.docId,
+        doc_title: r.data?.docId ? titles.get(r.data.docId) ?? null : undefined,
+        body: r.body || undefined,
+      })));
+    },
+  );
+
+  server.registerTool(
+    "add_map_pois",
+    {
+      title: "Agregar puntos de interés",
+      description:
+        "Pone POI en una escena. Nacen ocultos para los jugadores salvo que mandes revealed. Solo el narrador. " +
+        POI_HELP + " " + UNITS_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        pois: z.array(z.object({ x: coord, y: coord, ...poiProps })).min(1).max(200),
+      }),
+      annotations: WRITES,
+    },
+    async ({ scene_id, pois }) => {
+      const { scene, error } = await narratorScene(scene_id);
+      if (error) return error;
+      const docs = await unknownDocs(scene.chronicle_id, pois.map((p) => p.doc_id));
+      if (docs.error) return docs.error;
+      if (docs.missing.length) return fail("Estas fichas no existen en la crónica o no las podés abrir: " + docs.missing.join(", "));
+      const { data, error: failed } = await supabase.from("map_pins").insert(pois.map((p) => ({
+        scene_id,
+        x: p.x,
+        y: p.y,
+        shown_to_players: p.revealed === true,
+        body: p.body ?? "",
+        data: poiData({}, p),
+      }))).select("id");
+      if (failed) return dbFail("agregar los POI", failed);
+      return ok({ creados: data?.length ?? 0, ids: (data || []).map((r) => r.id) });
+    },
+  );
+
+  server.registerTool(
+    "update_map_pois",
+    {
+      title: "Cambiar puntos de interés",
+      description:
+        "Cambia POI existentes de una escena (posición, nombre, ícono, nota, si se revelan, distancia, ficha de Mundo). Solo se tocan los campos que mandes. Solo el narrador. " +
+        POI_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        pois: z.array(z.object({
+          id: z.string().uuid().describe("ID del POI (de list_map_pois)"),
+          x: coord.optional(),
+          y: coord.optional(),
+          ...poiProps,
+        })).min(1).max(200),
+      }),
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    async ({ scene_id, pois }) => {
+      const { scene, error } = await narratorScene(scene_id);
+      if (error) return error;
+      const docs = await unknownDocs(scene.chronicle_id, pois.map((p) => p.doc_id));
+      if (docs.error) return docs.error;
+      if (docs.missing.length) return fail("Estas fichas no existen en la crónica o no las podés abrir: " + docs.missing.join(", "));
+      const current = await supabase.from("map_pins").select("id, data").eq("scene_id", scene_id).in("id", pois.map((p) => p.id));
+      if (current.error) return dbFail("leer los POI", current.error);
+      // deno-lint-ignore no-explicit-any
+      const before = new Map((current.data || []).map((r: any) => [r.id, r.data || {}]));
+      const results = await Promise.all(pois.map(({ id, ...p }) => {
+        if (!before.has(id)) return Promise.resolve({ id, found: false, empty: false, error: null });
+        if (!Object.keys(defined(p)).length) return Promise.resolve({ id, found: true, empty: true, error: null });
+        const patch = defined({
+          x: p.x,
+          y: p.y,
+          body: p.body,
+          shown_to_players: p.revealed,
+          data: poiData(before.get(id), p),
+        });
+        return supabase.from("map_pins").update(patch).eq("scene_id", scene_id).eq("id", id)
+          .then(({ error }) => ({ id, found: true, empty: false, error }));
+      }));
+      const failed = results.find((r) => r.error);
+      if (failed?.error) console.error("mcp: error al cambiar los POI:", failed.error.message);
+      return ok({
+        cambiados: results.filter((r) => r.found && !r.empty && !r.error).length,
+        sin_cambios: results.filter((r) => r.empty).map((r) => r.id),
+        no_encontrados: results.filter((r) => !r.found).map((r) => r.id),
+        con_error: results.filter((r) => r.error).map((r) => r.id),
+      });
+    },
+  );
+
+  server.registerTool(
+    "delete_map_pois",
+    {
+      title: "Borrar puntos de interés",
+      description:
+        "Borra POI de una escena por su ID, con su nota. No se puede deshacer desde acá. La ficha de Mundo enganchada no se toca. Solo el narrador.",
+      inputSchema: z.object({
+        scene_id: sceneId,
+        ids: z.array(z.string().uuid()).min(1).max(1000).describe("IDs de los POI (de list_map_pois o de add_map_pois)"),
+      }),
+      annotations: DELETES,
+    },
+    ({ scene_id, ids }) => deleteRows("map_pins", "los POI", scene_id, ids),
+  );
+
   // ---------- Etiquetas ----------
 
   server.registerTool(
@@ -714,7 +912,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
     });
   }
 
-  async function deleteRows(table: "map_walls" | "map_lights", what: string, scene_id: string, ids: string[]) {
+  async function deleteRows(table: "map_walls" | "map_lights" | "map_pins", what: string, scene_id: string, ids: string[]) {
     const { error } = await narratorScene(scene_id);
     if (error) return error;
     const { data, error: failed } = await supabase.from(table).delete().eq("scene_id", scene_id).in("id", ids).select("id");

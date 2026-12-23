@@ -223,6 +223,7 @@ las puertas secretas.
 | `update_map_scene` | Grilla, luz ambiente, iluminación dinámica y clima |
 | `add_map_walls` / `update_map_walls` / `delete_map_walls` | Muros y puertas. Se agregan por trazos de puntos |
 | `add_map_lights` / `update_map_lights` / `delete_map_lights` | Luces |
+| `list_map_pois` / `add_map_pois` / `update_map_pois` / `delete_map_pois` | Puntos de interés: nombre, ícono, nota, si se revelan y a qué distancia, y la ficha de Mundo que ubican (`doc_id`) |
 | `list_map_tags` | Etiquetas en uso en una escena y cuántas piezas tiene cada una |
 | `tag_map_items` | Suma o quita etiquetas a muros y luces sin tocar las demás |
 | `update_map_walls_by_tag` / `update_map_lights_by_tag` | El mismo cambio a todo lo que tenga ciertas etiquetas, o a todo menos algunas |
