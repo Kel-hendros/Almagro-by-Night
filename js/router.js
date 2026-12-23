@@ -412,6 +412,24 @@ const routes = {
 
 async function executeFragmentScriptsSequentially(contentEl) {
   const scripts = Array.from(contentEl.querySelectorAll("script"));
+  // Los scripts se ejecutan de a uno, en orden, pero se piden todos juntos: sin esto cada
+  // pantalla esperaba un viaje de red por archivo (25 en la Crónica, unos 7 segundos).
+  const preloads = scripts.filter((script) => script.src).map((script) => {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "script";
+    link.href = script.src;
+    document.head.appendChild(link);
+    return link;
+  });
+  try {
+    await runFragmentScripts(scripts);
+  } finally {
+    preloads.forEach((link) => link.remove());
+  }
+}
+
+async function runFragmentScripts(scripts) {
   for (const oldScript of scripts) {
     const newScript = document.createElement("script");
     Array.from(oldScript.attributes).forEach((attr) =>
