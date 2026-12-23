@@ -145,6 +145,34 @@ La distancia de ver sigue siendo «Distancia máxima». El narrador abre cualqui
 | **Sin probar con un jugador de verdad en la pantalla.** Se probó en «Ver como» y, aparte, la función con un jugador de prueba en la base local. | — |
 | ~~`open_map_pin_doc` nueva sin aplicar en producción.~~ Aplicada el 23 de diciembre de 2026. | — |
 
+### El tacto: percibir lo que se tiene pegado (23 de diciembre de 2026)
+
+Toda ficha que ve tiene además un sentido de tacto (`engine/touchSense.ts`), sin que nadie se lo
+cargue. Es un sentido de Atlas como cualquier otro (`SenseDefinition`): las paredes lo frenan, anda
+sin luz y muestra el mapa en blanco y negro. Con eso, en oscuridad total se ve un disco chico
+alrededor de la ficha, aparece el ícono de la puerta que se toca y se percibe a quien está pegado.
+Lo que se toca queda como explorado, igual que lo que se ve.
+
+Dos desviaciones de Atlas, a propósito:
+
+- **El alcance se cuenta desde el borde de la ficha**, no desde el centro: al alcance se le suma el
+  radio dibujado de la ficha, así el tamaño no lo cambia.
+- **A otra ficha se la percibe de borde a borde**: alcanza con que su borde más cercano esté a menos
+  del alcance del borde propio y sin pared en el medio (Atlas mira el centro). A esa ficha se le
+  muestra la huella entera, como a las fichas propias (`spots`). Vale solo para el tacto; la vista
+  normal sigue con la regla de Atlas.
+
+Probado en local como jugador, con luz ambiente 0 y un personaje sin luz propia: el disco en blanco
+y negro cortado por la pared, el ícono de una puerta a oscuras, un enemigo a 0,6 m de borde a borde
+(aparece) y a 0,9 m (no aparece).
+
+| Pendiente | Cómo quedó listo |
+|---|---|
+| La ficha percibida por tacto se ve como cualquier otra | El sentido ya es impreciso (`precise: false`); falta que la capa de fichas dibuje a las percibidas sin imagen ni letras. Hoy solo sabe mostrar u ocultar. |
+| Alcance según quién toca | Hoy es fijo: `TOUCH_METERS = 0,8`. Lo acordado: mortal 0,5 m, vampiro 0,8 m, Auspex encendido 1,3 m. `touchRules` arma el sentido por ficha, así que el dato entra ahí. Falta saber de dónde sale «mortal o vampiro» para un PNJ y si hay un estado de Auspex activo. |
+| Disciplinas como sentidos | Ojos de la Bestia y demás, cada una como un `SenseDefinition` propio sumado en `touchRules`. |
+| «Ver como» | Usa el mismo camino que la vista del jugador; no se probó en pantalla. |
+
 ### La ficha propia se ve a oscuras (23 de diciembre de 2026)
 
 Un jugador siempre ve sus fichas, también paradas donde no ve el mapa. Es lo que hace Atlas con

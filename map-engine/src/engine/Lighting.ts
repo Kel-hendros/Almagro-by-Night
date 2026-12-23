@@ -6,8 +6,10 @@ import { RevealedAreas } from './RevealedAreas';
 import { ShroudBarriers } from './ShroudBarriers';
 import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
-import { pointInPolygon } from '../atlas/vision/visibility';
+import { computeVisibility, pointInPolygon } from '../atlas/vision/visibility';
 import { seenSpots, type SeenSpot } from '../atlas/vision/perception';
+import { TOUCH_METERS, touchRules } from './touchSense';
+import { computeTokenPixelSize } from '../atlas/pixi/token-renderer/tokenSizing';
 import type { Viewport } from 'pixi-viewport';
 import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
 import { MIN_SOFTNESS, worldTexel } from '../atlas/lighting/lightingConstants';
@@ -355,7 +357,9 @@ export class Lighting {
     const lights = shadow ? [...emitters, ...shadow.darkness] : placed;
     const reaches = shadow ? [...ordinary, ...shadow.areas] : ordinary;
     const policy = playerView ? this.playerPolicy : GM_SIGHT_POLICY;
-    const eyes = sightSources(tokens, scale, bounds, undefined, policy);
+    // Toda ficha que ve tiene además tacto: percibe lo que tiene pegado aunque no haya luz.
+    const rules = touchRules(cellSize, state.grid.metersPerCell);
+    const eyes = sightSources(tokens, scale, bounds, rules, policy);
     // Cada origen aporta su propia visión. Un seguidor con ojos propios no hereda
     // la inmunidad del invocador, aunque los controle el mismo jugador.
     this.sightCache.useWalls(walls);
@@ -377,13 +381,7 @@ export class Lighting {
 
     // Como en Atlas (`seenSpots`): quien mira siempre ve sus fichas, también paradas a oscuras.
     // Se muestra solo la huella de la ficha, cortada por las paredes, con la luz que haya ahí.
-    let spots: SeenSpot[] = [];
-    if (playerView && !sight.all) {
-      const found = seenSpots(sight, ambient, reaches, tokens, cellSize, walls, { policy });
-      const key = found.map(spot => `${spot.x},${spot.y},${spot.radius}`).join('|');
-      if (this.spots?.key !== key || this.spots.walls !== walls) this.spots = { key, walls, list: found };
-      spots = this.spots.list;
-    }
+    const found: SeenSpot[] = playerView && !sight.all ? seenSpots(sight, ambient, reaches, tokens, cellSize, walls, { policy }) : [];
 
     const doors = playerView ? doorsInSight(segments, sight, ambient, reaches) : undefined;
     if (doors) this.deps.onDoors(doors);
@@ -406,11 +404,36 @@ export class Lighting {
     };
     const hidden = new Set<string>();
     if (playerView) {
-      for (const token of placedTokens(state.tokens, this.held)) {
-        if (token.hidden || (!isDecor(token) && !this.deps.seesFor(token) && !visible(token))) hidden.add(token.id);
+      // Desviación de Atlas a propósito: Atlas mira el centro de la otra ficha, así que el tamaño de
+      // una criatura cambiaba cuándo se la percibía. El tacto va de borde a borde: alcanza con que el
+      // borde más cercano de la otra ficha esté a su alcance y sin pared en el medio. A esa ficha se
+      // le muestra la huella entera (como `seenSpots`), no solo la parte que entra en el disco.
+      const radiusOf = (token: MapToken): number => computeTokenPixelSize(cellSize, token.size || 1) / 2;
+      const reach = TOUCH_METERS / state.grid.metersPerCell * cellSize;
+      const all = placedTokens(state.tokens, this.held);
+      const mine = sight.all ? [] : all.filter(t => !t.hidden && !isDecor(t) && this.deps.seesFor(t) && eyes.some(eye => eye.tokenId === t.id));
+      const touched = (token: MapToken): boolean => {
+        const radius = radiusOf(token);
+        return mine.some(eye => {
+          const dx = eye.x - token.x, dy = eye.y - token.y;
+          const far = Math.hypot(dx, dy);
+          if (far === 0 || far - radius - radiusOf(eye) > reach) return false;
+          const step = Math.min(radius, far) / far;
+          return visible({ x: token.x + dx * step, y: token.y + dy * step });
+        });
+      };
+      for (const token of all) {
+        if (token.hidden) { hidden.add(token.id); continue; }
+        if (isDecor(token) || this.deps.seesFor(token)) continue;
+        if (touched(token)) found.push({ x: token.x, y: token.y, radius: radiusOf(token), polygon: computeVisibility(token, radiusOf(token), walls, undefined, 'sight') });
+        else if (!visible(token)) hidden.add(token.id);
       }
     }
     this.hide(hidden);
+    // La misma lista mientras no cambien las huellas, para no rehacer el dibujo.
+    const spotsKey = found.map(spot => `${spot.x},${spot.y},${spot.radius}`).join('|');
+    if (this.spots?.key !== spotsKey || this.spots.walls !== walls) this.spots = { key: spotsKey, walls, list: found };
+    const spots = this.spots.list;
     if (playerView && !this.held.size) this.deps.onSight?.(visible, this.pinSight(state, sight, ambient, reaches));
 
     this.projection = { player: playerView, openings, visible, lights, level: point => lightLevelAt(point, ambient, reaches) };
