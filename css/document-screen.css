@@ -1018,7 +1018,8 @@ select.doc-form-input {
 .wd-toc ol {
   position: absolute;
   top: 30px;
-  right: -40px;
+  /* Anclado por la izquierda: al abrirse crece hacia la columna de datos, no sobre el texto. */
+  left: 10px;
   box-sizing: border-box;
   max-height: calc(var(--wd-available, 100dvh) - 90px);
   margin: 0;
