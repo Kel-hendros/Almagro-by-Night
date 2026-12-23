@@ -894,9 +894,8 @@ select.doc-form-input {
   --wd-gutter: clamp(16px, 3vw, 40px);
   --wd-edge: max(var(--wd-gutter), calc((100% - var(--wd-page)) / 2));
   --wd-side: 280px;
-  /* Pantalla completa: tapa también la barra lateral y la navegación inferior (z 1200). */
-  left: 0;
-  width: 100%;
+  /* Ocupa todo menos la barra lateral, que sigue a la vista para navegar. En pantallas
+     angostas no hay barra y tapa también la navegación inferior (z 1200). */
   padding: 0;
   z-index: 1201;
   background: var(--color-bg-base);
