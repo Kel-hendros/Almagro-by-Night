@@ -638,8 +638,9 @@
       const moving = id !== target || back;
       id = target;
       doc = next;
+      const kept = body.scrollTop;
       read(draft);
-      if (writing != null) editBody(writing);
+      if (writing != null) editBody(writing, { keep: kept });
       if (moving) body.scrollTop = scroll;
       if (posted) body.querySelector(".wd-thread .wd-comment")?.scrollIntoView({ block: "nearest" });
     }
@@ -938,9 +939,12 @@
       };
     }
 
-    // El contenido se escribe en el mismo lugar donde se lee.
-    function editBody(text = doc.body_markdown || "") {
+    // El contenido se escribe en el mismo lugar donde se lee: el editor ocupa todo el alto del
+    // texto (el único scroll es el de la página) y se abre en lo que se estaba leyendo.
+    function editBody(text = doc.body_markdown || "", { keep = null } = {}) {
       const story = body.querySelector(".wd-story");
+      const reading = body.getBoundingClientRect().top + 70;
+      const anchor = keep == null ? readingAnchor(text, reading) : null;
       body.onscroll = null;
       editing = true;
       story.innerHTML = `<form class="wd-inline">
@@ -960,27 +964,54 @@
       </form>`;
       const form = story.querySelector("form");
       const { content } = form.elements;
+      const grow = () => {
+        content.style.height = "auto";
+        content.style.height = content.scrollHeight + "px";
+      };
+      // Dónde cae, dentro del editor, el renglón que se estaba leyendo: se mide con el texto
+      // cortado ahí, antes de enlazar las menciones.
+      const start = anchor ? sourceOffset(text, anchor) : 0;
+      let above = 0;
+      if (start > 0) {
+        const look = getComputedStyle(content);
+        content.value = text.slice(0, start);
+        content.style.height = "auto";
+        above = content.scrollHeight - parseFloat(look.paddingBottom) - parseFloat(look.lineHeight);
+        content.value = text;
+      }
+      grow();
+      content.addEventListener("input", grow);
       mentions?.close();
       mentions = shared.worldMentions.attach(content, doc, doc.chronicle_id);
       bindEditor(form, mentions);
       isDirty = () => mentions.markdown() !== (doc.body_markdown || "");
+      // Al salir del editor, la lectura vuelve a donde estaba el cursor.
+      const leaveAt = () => sourceAnchor(content.value, content.selectionStart);
       form.querySelector("[data-cancel]").onclick = async () => {
         if (busy) return;
         if (isDirty() && !await shared.modal.confirm("Hay cambios sin guardar. ¿Descartarlos?", { confirmLabel: "Descartar" })) return;
-        if (!closed) read(getDraft());
+        if (closed) return;
+        const at = leaveAt();
+        read(getDraft());
+        showAnchor(at);
       };
       form.onsubmit = event => {
         event.preventDefault();
         const written = mentions.markdown();
+        const at = leaveAt();
         run(async () => {
           await service.save(doc, { title: doc.title, body: written, tags: null, subtypeId: doc.subtype_id || null });
           changed = true;
           editing = false;
           await refresh({ draft: getDraft() });
+          if (!closed) showAnchor(at);
         });
       };
       icons(story);
+      content.setSelectionRange(start, start);
       content.focus({ preventScroll: true });
+      if (keep != null) body.scrollTop = keep;
+      else if (start > 0) body.scrollTop += content.getBoundingClientRect().top + above - reading;
     }
 
     // Índice mínimo en el margen del texto: una rayita por título, más corta cuanto más
@@ -989,7 +1020,15 @@
       const story = body.querySelector(".wd-story");
       story?.querySelector(".wd-toc")?.remove();
       body.onscroll = null;
-      const heads = Array.from(story?.querySelectorAll("article.doc-markdown :is(h1, h2, h3)") || [])
+      if (!story) return;
+      // Al dejar atrás el comienzo del texto, «Editar» se achica a un lápiz que acompaña la lectura.
+      const pin = () => {
+        if (!story.isConnected) return;
+        story.classList.toggle("is-scrolled", story.getBoundingClientRect().top < body.getBoundingClientRect().top - 12);
+      };
+      body.onscroll = pin;
+      pin();
+      const heads = Array.from(story.querySelectorAll("article.doc-markdown :is(h1, h2, h3)"))
         .filter(head => head.textContent.trim());
       if (heads.length < 3) return;
       const top = Math.min(...heads.map(head => Number(head.tagName[1])));
@@ -1013,8 +1052,60 @@
         heads.forEach((head, i) => { if (head.getBoundingClientRect().top <= line) current = i; });
         links.forEach((link, i) => link.classList.toggle("is-current", i === current));
       };
-      body.onscroll = mark;
+      body.onscroll = () => { pin(); mark(); };
       mark();
+    }
+
+    // Para no perder el lugar al pasar de leer a escribir y volver: una posición se anota como
+    // «sección N, a tal fracción de su largo», que vale igual en el texto mostrado y en el Markdown.
+    const sectionHeads = () => Array.from(body.querySelectorAll(".wd-story article.doc-markdown > :is(h1, h2, h3)"));
+    function sectionStarts(text) {
+      const starts = [];
+      let at = 0, fenced = false;
+      for (const line of text.split("\n")) {
+        if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+        else if (!fenced && /^#{1,3}\s+\S/.test(line)) starts.push(at);
+        at += line.length + 1;
+      }
+      return starts;
+    }
+    const fraction = (value, start, end) => (end > start ? Math.min(1, Math.max(0, (value - start) / (end - start))) : 0);
+    // Qué se está leyendo a la altura `line` de la pantalla.
+    function readingAnchor(text, line) {
+      const article = body.querySelector(".wd-story article.doc-markdown");
+      if (!article) return null;
+      const heads = sectionHeads();
+      const tops = heads.length === sectionStarts(text).length ? heads.map(head => head.getBoundingClientRect().top) : [];
+      const box = article.getBoundingClientRect();
+      let index = -1;
+      tops.forEach((top, i) => { if (top <= line) index = i; });
+      return { index, ratio: fraction(line, index < 0 ? box.top : tops[index], tops[index + 1] ?? box.bottom) };
+    }
+    function sourceOffset(text, anchor) {
+      const starts = sectionStarts(text);
+      const usable = anchor.index < starts.length;
+      const start = usable && anchor.index >= 0 ? starts[anchor.index] : 0;
+      const end = usable ? starts[anchor.index + 1] ?? text.length : text.length;
+      const rough = Math.round(start + anchor.ratio * (end - start));
+      return rough <= 0 ? 0 : text.lastIndexOf("\n", rough - 1) + 1;
+    }
+    function sourceAnchor(text, offset) {
+      const starts = sectionStarts(text);
+      let index = -1;
+      starts.forEach((start, i) => { if (start <= offset) index = i; });
+      return { index, ratio: fraction(offset, index < 0 ? 0 : starts[index], starts[index + 1] ?? text.length) };
+    }
+    // Lleva la lectura al lugar anotado, a un tercio del alto de la pantalla.
+    function showAnchor(anchor) {
+      const article = body.querySelector(".wd-story article.doc-markdown");
+      if (!article || !anchor) return;
+      const heads = sectionHeads();
+      const usable = heads.length === sectionStarts(doc.body_markdown || "").length && anchor.index < heads.length;
+      const box = article.getBoundingClientRect();
+      const start = usable && anchor.index >= 0 ? heads[anchor.index].getBoundingClientRect().top : box.top;
+      const end = usable ? heads[anchor.index + 1]?.getBoundingClientRect().top ?? box.bottom : box.bottom;
+      const frame = body.getBoundingClientRect();
+      body.scrollTop += start + anchor.ratio * (end - start) - (frame.top + frame.height / 3);
     }
 
     function manageDocument() {

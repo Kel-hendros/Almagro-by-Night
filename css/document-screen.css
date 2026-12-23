@@ -1051,16 +1051,49 @@ select.doc-form-input {
 .wd-toc ol a:hover { background: var(--wd-selected); color: var(--wd-ink); }
 .wd-toc ol:is(:hover, :focus-within) a.is-current { color: var(--wd-ink); font-weight: 700; }
 .wd-story .doc-markdown :is(h1, h2, h3) { scroll-margin-top: 14px; }
-@container (max-width: 760px) { .wd-toc { display: none; } }
+@container (max-width: 760px) {
+  .wd-toc { display: none; }
+  .wd-story.is-scrolled .wd-story-tools .btn { transform: none; }
+}
 @media (hover: none) { .wd-toc { display: none; } }
 /* Cada parte de la ficha se cambia donde se ve. */
-.wd-story-tools { display: flex; justify-content: flex-end; margin: -14px 0 -12px; }
+.wd-story-tools { position: sticky; top: 8px; z-index: 3; display: flex; justify-content: flex-end; margin: -14px 0 -12px; }
+/* Con el texto ya scrolleado, «Editar» pasa al margen, sobre el índice, como un lápiz solo. */
+.wd-story-tools .btn { transition: transform .15s; }
+.wd-story.is-scrolled .wd-story-tools .btn {
+  transform: translateX(42px);
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 8px;
+  border-color: var(--wd-line);
+  background: var(--color-bg-surface);
+  color: var(--wd-ink);
+}
+.wd-story.is-scrolled .wd-story-tools .btn span { display: none; }
 .wd-story-tools .btn { gap: 6px; font: 600 .8rem/1.35 var(--wd-ui); letter-spacing: normal; text-transform: none; }
 .wd-story-tools svg { width: 14px; height: 14px; }
 .wd-inline { display: grid; gap: 12px; }
-.wd-inline .wd-editor { min-height: min(60vh, 520px); }
+/* El editor mide lo que mide el texto: se scrollea la página, no una caja. */
+.wd-inline .wd-editor { min-height: 0; overflow: visible; }
+.wd-inline .wd-editor textarea { flex: none; min-height: 240px; overflow: hidden; }
+.wd-inline .wd-editor article { flex: none; overflow: visible; }
+.wd-inline .wd-toolbar { position: sticky; top: 0; z-index: 2; background: var(--color-bg-surface); border-radius: 11px 11px 0 0; }
 .wd-inline .wd-editor:focus-within { border-color: var(--wd-accent); }
-.wd-inline-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.wd-inline-actions {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  justify-self: end;
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--wd-line);
+  border-radius: 12px;
+  background: var(--color-bg-surface);
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 18%, transparent);
+}
 .wd-inline-actions .btn { font: 600 .85rem/1.2 var(--wd-ui); letter-spacing: normal; gap: 6px; }
 .wd-inline-actions svg { width: 16px; height: 16px; }
 .wd-title-edit {
