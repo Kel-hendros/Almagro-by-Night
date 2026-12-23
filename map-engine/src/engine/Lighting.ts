@@ -8,7 +8,7 @@ import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
 import { computeVisibility, pointInPolygon } from '../atlas/vision/visibility';
 import { seenSpots, type SeenSpot } from '../atlas/vision/perception';
-import { TOUCH_METERS, touchRules } from './touchSense';
+import { touchMeters, touchRules } from './touchSense';
 import { computeTokenPixelSize } from '../atlas/pixi/token-renderer/tokenSizing';
 import type { Viewport } from 'pixi-viewport';
 import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
@@ -409,7 +409,7 @@ export class Lighting {
       // borde más cercano de la otra ficha esté a su alcance y sin pared en el medio. A esa ficha se
       // le muestra la huella entera (como `seenSpots`), no solo la parte que entra en el disco.
       const radiusOf = (token: MapToken): number => computeTokenPixelSize(cellSize, token.size || 1) / 2;
-      const reach = TOUCH_METERS / state.grid.metersPerCell * cellSize;
+      const reachOf = (token: MapToken): number => touchMeters(token.vision) / state.grid.metersPerCell * cellSize;
       const all = placedTokens(state.tokens, this.held);
       const mine = sight.all ? [] : all.filter(t => !t.hidden && !isDecor(t) && this.deps.seesFor(t) && eyes.some(eye => eye.tokenId === t.id));
       const touched = (token: MapToken): boolean => {
@@ -417,7 +417,7 @@ export class Lighting {
         return mine.some(eye => {
           const dx = eye.x - token.x, dy = eye.y - token.y;
           const far = Math.hypot(dx, dy);
-          if (far === 0 || far - radius - radiusOf(eye) > reach) return false;
+          if (far === 0 || far - radius - radiusOf(eye) > reachOf(eye)) return false;
           const step = Math.min(radius, far) / far;
           return visible({ x: token.x + dx * step, y: token.y + dy * step });
         });

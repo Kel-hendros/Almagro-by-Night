@@ -169,9 +169,8 @@ y negro cortado por la pared, el ícono de una puerta a oscuras, un enemigo a 0,
 | Pendiente | Cómo quedó listo |
 |---|---|
 | La ficha percibida por tacto se ve como cualquier otra | El sentido ya es impreciso (`precise: false`); falta que la capa de fichas dibuje a las percibidas sin imagen ni letras. Hoy solo sabe mostrar u ocultar. |
-| Alcance según quién toca | Hoy es fijo: `TOUCH_METERS = 0,8`. Lo acordado: mortal 0,5 m, vampiro 0,8 m, Auspex encendido 1,3 m. `touchRules` arma el sentido por ficha, así que el dato entra ahí. Falta saber de dónde sale «mortal o vampiro» para un PNJ y si hay un estado de Auspex activo. |
+| Alcance según quién toca | El narrador ya puede cargarlo a mano por ficha: «Tacto (m)» en la sección Sentidos de «Editar token» (se guarda en `vision.senses` como `abn-touch`, en metros desde el borde). Sin dato vale `TOUCH_METERS = 0,8`. Falta que ese valor por defecto salga solo: mortal 0,5 m, vampiro 0,8 m, Auspex encendido 1,3 m. El mapa hoy no sabe si una ficha es mortal o vampiro, ni si tiene Auspex activo; `touchMeters` es el lugar donde entra. |
 | Disciplinas como sentidos | Ojos de la Bestia y demás, cada una como un `SenseDefinition` propio sumado en `touchRules`. |
-| «Ver como» | Usa el mismo camino que la vista del jugador; no se probó en pantalla. |
 
 ### La ficha propia se ve a oscuras (23 de diciembre de 2026)
 

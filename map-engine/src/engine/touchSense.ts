@@ -1,6 +1,7 @@
 import { GENERIC_SENSES } from '../atlas/gameSystems/senses/generic';
 import { computeTokenPixelSize } from '../atlas/pixi/token-renderer/tokenSizing';
-import type { SenseDefinition } from '../atlas/types/senseTypes';
+import { parseTokenSenses } from '../atlas/gameSystems/senseValidation';
+import type { SenseDefinition, TokenSense } from '../atlas/types/senseTypes';
 import type { SightRules } from '../atlas/vision/sightRules';
 import { tokenSenses } from '../atlas/vision/tokenSenses';
 
@@ -23,8 +24,25 @@ export const TOUCH: SenseDefinition = {
   range: 'required',
 };
 
-/** Hasta dónde llega el tacto, en metros desde el borde de la ficha. */
+/** Hasta dónde llega el tacto de una ficha que no dice otra cosa, en metros desde su borde. */
 export const TOUCH_METERS = 0.8;
+
+/** El tacto que se le cargó a una ficha (`vision.senses`), en metros desde su borde; sin dato, no tiene uno propio. */
+export function ownTouch(vision: { senses?: unknown } | undefined): number | undefined {
+  return parseTokenSenses(vision?.senses)?.find((sense) => sense.id === TOUCH.id)?.range;
+}
+
+/** Hasta dónde llega el tacto de una ficha, en metros desde su borde: el suyo, o el de todas. */
+export function touchMeters(vision: { senses?: unknown } | undefined): number {
+  return ownTouch(vision) ?? TOUCH_METERS;
+}
+
+/** Los sentidos de una ficha con ese tacto propio, o sin él (`meters` sin dato); sin ninguno, sin lista. */
+export function withTouch(senses: unknown, meters: number | undefined): TokenSense[] | undefined {
+  const others = (parseTokenSenses(senses) ?? []).filter((sense) => sense.id !== TOUCH.id);
+  const next = meters === undefined ? others : [...others, { id: TOUCH.id, range: meters }];
+  return next.length ? next : undefined;
+}
 
 const DEFINITIONS: readonly SenseDefinition[] = [...GENERIC_SENSES, TOUCH];
 let cached: { cellSize: number; metersPerCell: number; rules: SightRules } | null = null;
@@ -43,8 +61,8 @@ export function touchRules(cellSize: number, metersPerCell: number): SightRules 
     ...base,
     visionOf: (token) => ({
       senses: [
-        ...tokenSenses(token.vision, base),
-        { id: TOUCH.id, range: radius(token.size) + TOUCH_METERS },
+        ...tokenSenses(token.vision, base).filter((sense) => sense.id !== TOUCH.id),
+        { id: TOUCH.id, range: radius(token.size) + touchMeters(token.vision) },
       ],
       ...(token.vision?.range !== undefined && { sightRange: token.vision.range }),
     }),

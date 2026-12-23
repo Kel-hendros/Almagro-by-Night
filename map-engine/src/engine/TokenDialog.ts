@@ -14,6 +14,7 @@ import type { AtlasStore } from './atlasStore';
 import { emissionFields, type LightPanelField } from './LightPanel';
 import { speedTokenOf } from './Movement';
 import { visionOf, type MapToken, type SceneStore, type TokenChanges } from './sceneStore';
+import { ownTouch, TOUCH_METERS, withTouch } from './touchSense';
 
 /** Un número que se escribe; vacío es lo que dice `placeholder` ("Ilimitado"). */
 export interface TokenDialogNumber {
@@ -76,7 +77,7 @@ interface Values {
   bodyHeight: string;
   eyeHeight: string;
   /** Como se escriben: en metros y en grados; vacío es sin límite, y todo alrededor. */
-  vision: { enabled: boolean; range: string; angle: string };
+  vision: { enabled: boolean; range: string; angle: string; touch: string };
   /** La luz se guarda aunque esté apagada, así volver a prenderla no pierde nada (`LightForm` de Atlas). */
   light: { on: boolean; emission: LightEmission };
 }
@@ -119,7 +120,7 @@ export class TokenDialogHost {
       elevation: numberText(token.elevation),
       bodyHeight: numberText(token.bodyHeight),
       eyeHeight: numberText(token.eyeHeight),
-      vision: { enabled: vision.enabled, range: numberText(vision.range), angle: numberText(vision.angle) },
+      vision: { enabled: vision.enabled, range: numberText(vision.range), angle: numberText(vision.angle), touch: numberText(ownTouch(vision)) },
       light: { on: token.light !== undefined, emission: token.light ?? emissionOf(defaultLightPreset(this.deps.atlas.lightPresets())) },
     };
     this.open = { tokenId, initial, values: initial };
@@ -217,7 +218,7 @@ export class TokenDialogHost {
     };
     const sight: TokenDialogSection = {
       id: 'vision',
-      title: t('vision.toggle'),
+      title: 'Sentidos',
       rows: [
         {
           type: 'switch', id: 'sees', label: t('vision.partyMember'), hint: t('vision.partyMemberHint'), value: vision.enabled,
@@ -236,6 +237,17 @@ export class TokenDialogHost {
             {
               id: 'angle', label: t('vision.angle'), text: vision.angle, placeholder: '360', resetLabel: t('vision.allAround'), hint: t('vision.angleHint'), min: 1, max: 360,
               typed: (angle: string) => this.set({ vision: { ...vision, angle } }),
+            },
+          ],
+        }, {
+          type: 'numbers' as const,
+          id: 'touch',
+          fields: [
+            {
+              id: 'touch', label: unit ? t('vision.withUnit', { label: 'Tacto', unit }) : 'Tacto', text: vision.touch,
+              placeholder: `Como todas: ${numberText(TOUCH_METERS).replace('.', ',')}`, resetLabel: 'Volver al de todas',
+              hint: 'Lo que percibe pegado a la ficha aunque no haya luz, desde su borde.', min: 0,
+              typed: (touch: string) => this.set({ vision: { ...vision, touch } }),
             },
           ],
         }] : []),
@@ -276,9 +288,11 @@ export class TokenDialogHost {
   }
 }
 
-/** La visión a guardar (`visionFromForm` de Atlas); los sentidos que el token ya tenga quedan como están. */
+/** La visión a guardar (`visionFromForm` de Atlas); los otros sentidos que el token ya tenga quedan como están. */
 function visionFromValues(form: Values['vision'], token: MapToken): TokenVision {
-  const { enabled: _enabled, range: _range, angle: _angle, ...senses } = token.vision ?? { enabled: false };
+  const { enabled: _enabled, range: _range, angle: _angle, senses: listed, ...rest } = token.vision ?? { enabled: false };
+  const list = withTouch(listed, positiveNumber(parseNumberText(form.touch)));
+  const senses = { ...rest, ...(list && { senses: list }) };
   const range = positiveNumber(parseNumberText(form.range));
   const angle = coneAngle(parseNumberText(form.angle));
   return { ...senses, enabled: form.enabled, ...(range !== undefined && { range }), ...(angle !== undefined && { angle }) };
