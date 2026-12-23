@@ -551,7 +551,6 @@
       if (closed || (editing && busy)) return;
       if (editing && isDirty() && !await shared.modal.confirm("Hay cambios sin guardar. ¿Descartarlos?", { confirmLabel: "Descartar" })) return;
       if (closed) return;
-      if (editing && doc) return read(getDraft());
       leave();
     }
     function unavailable() {
@@ -580,10 +579,10 @@
         await shared.modal.alert(link, { title: "Enlace de la ficha" });
         return;
       }
-      if (closed || id !== target || editing) return;
+      if (closed || id !== target) return;
       api.updateAction("link", { icon: "check", title: "Enlace copiado" });
       setTimeout(() => {
-        if (!closed && id === target && !editing) api.updateAction("link", { icon: "link", title: "Copiar enlace" });
+        if (!closed && id === target) api.updateAction("link", { icon: "link", title: "Copiar enlace" });
       }, 1600);
     }
     // El alto útil varía con el título y las etiquetas. Mantener el scroll del
@@ -626,6 +625,8 @@
       }
       next.src = await service.imageUrl(next.image_url);
       if (closed) return;
+      // Otra parte de la ficha se guardó mientras se escribía el contenido: el texto sigue ahí.
+      const writing = editing && doc && target === id && !back ? mentions?.markdown() : null;
       let scroll = 0;
       if (back) {
         const last = trail.pop();
@@ -638,6 +639,7 @@
       id = target;
       doc = next;
       read(draft);
+      if (writing != null) editBody(writing);
       if (moving) body.scrollTop = scroll;
       if (posted) body.querySelector(".wd-thread .wd-comment")?.scrollIntoView({ block: "nearest" });
     }
@@ -647,6 +649,7 @@
       if (target === id) return;
       // La URL cambia recién cuando la ficha se pudo abrir.
       run(async () => {
+        if (editing && isDirty() && !await shared.modal.confirm("Hay cambios sin guardar. ¿Descartarlos?", { confirmLabel: "Descartar" })) return;
         await refresh({ target });
         if (!closed) pushEntry(urlOf(target));
       });
@@ -658,31 +661,40 @@
       mentions = null;
       releasePreview();
       const owner = isAuthor(doc);
+      const canEdit = owner || doc.permission === "editor";
+      const shell = body.closest(".ds-shell");
       const actions = [{
         id: "link", kind: "icon", icon: "link", title: "Copiar enlace", ariaLabel: "Copiar enlace",
         className: "btn-icon--plain btn-icon--md", onClick: () => { void copyLink(); },
       }];
-      if (owner || doc.permission === "editor") actions.push({
-        id: "edit", label: "Editar", ariaLabel: "Editar", icon: "pencil", variant: "ghost", onClick: () => { if (!busy) edit(); },
-      });
       if (owner) actions.push({
         id: "more", kind: "icon", icon: "more-horizontal", title: "Más acciones", ariaLabel: "Más acciones",
         className: "btn-icon--plain btn-icon--md",
         onClick: () => { if (!busy) manageDocument(); },
       });
       api.setTitle(doc.title);
+      if (canEdit) bindTitle(shell.querySelector(".ds-title"));
       api.setSubtitle(kindLabel(doc) + (doc.is_archived ? " · Archivado" : ""));
       // Tipo y subtipo, cada uno con su ícono.
-      const subtitle = body.closest(".ds-shell").querySelector(".ds-subtitle");
+      const subtitle = shell.querySelector(".ds-subtitle");
       const part = (icon, label) => `<span class="wd-kind"><i data-lucide="${esc(icon)}" aria-hidden="true"></i>${esc(label)}</span>`;
       const sub = subtypeOf(doc);
-      subtitle.innerHTML = [
+      const separator = '<span class="wd-kind-sep" aria-hidden="true">·</span>';
+      const taxonomy = [
         part(kind(doc.kind)?.icon || "file", kind(doc.kind)?.label || "Documento"),
         sub && part(sub.icon, sub.label),
+      ].filter(Boolean).join(separator);
+      // El tipo queda fijo desde que se crea la ficha; el subtipo se elige desde acá.
+      subtitle.innerHTML = [
+        canEdit ? `<button type="button" class="wd-kind-edit" data-subtype-edit aria-haspopup="dialog"
+          title="Cambiar subtipo" aria-label="Cambiar subtipo">${taxonomy}<i data-lucide="chevron-down" aria-hidden="true"></i></button>` : taxonomy,
         doc.is_archived && '<span class="wd-kind">Archivado</span>',
-      ].filter(Boolean).join('<span class="wd-kind-sep" aria-hidden="true">·</span>');
+      ].filter(Boolean).join(separator);
       icons(subtitle);
+      const subtypeButton = subtitle.querySelector("[data-subtype-edit]");
+      if (subtypeButton) subtypeButton.onclick = () => { if (!busy) chooseSubtype(subtypeButton); };
       api.setTags(doc.tags);
+      if (canEdit && (doc.kind === "note" || doc.revelation_id)) bindTags(shell.querySelector(".ds-tags"));
       const writer = doc.people.find(p => p.id === doc.author_id)?.name;
       const touched = doc.updated_at && !Number.isNaN(Date.parse(doc.updated_at))
         ? "Editada el " + day.format(new Date(doc.updated_at)) : "";
@@ -692,13 +704,24 @@
       body.innerHTML = `<div class="wd-content${doc.title.length > 20 ? " wd-long-title" : ""}">
         <div class="wd-reading">
           <div class="wd-story">
+            ${canEdit ? `<div class="wd-story-tools"><button type="button" class="btn btn--ghost" data-edit-body>
+              <i data-lucide="pencil"></i><span>Editar</span></button></div>` : ""}
             <article class="doc-markdown"></article>
           </div>
           <section class="wd-related" aria-label="Relacionados"></section>
           <section class="wd-comments" aria-label="Comentarios"></section>
         </div>
         <aside class="wd-details" aria-label="Detalles del documento">
-          ${doc.src ? `<img class="wd-cover" src="${esc(doc.src)}" alt="${esc(doc.title)}">` : ""}
+          ${doc.src ? `<div class="wd-cover-wrap">
+            <img class="wd-cover" src="${esc(doc.src)}" alt="${esc(doc.title)}">
+            ${canEdit ? `<div class="wd-cover-tools">
+              <button type="button" class="btn btn--ghost" data-image-change><i data-lucide="replace"></i>Cambiar</button>
+              <button type="button" class="btn-icon btn-icon--plain btn-icon--md" data-image-clear title="Quitar imagen" aria-label="Quitar imagen">
+                <i data-lucide="trash-2"></i></button>
+            </div>` : ""}
+          </div>` : canEdit ? `<button type="button" class="wd-cover-add" data-image-change>
+            <i data-lucide="image-plus"></i><span>Agregar imagen</span></button>` : ""}
+          ${canEdit ? '<input type="file" data-image-file accept="image/png,image/jpeg,image/gif,image/avif,image/webp" hidden>' : ""}
           <section class="wd-location" aria-label="Ubicación" hidden></section>
           <section class="wd-people" aria-label="Participantes"></section>
           ${doc.organization ? `<section class="wd-saved" aria-label="En mi hoja">
@@ -711,6 +734,10 @@
       sizeObserver.disconnect();
       sizeObserver.observe(body);
       shared.imageLightbox.bind(body.querySelector(".wd-cover"));
+      if (canEdit) {
+        body.querySelector("[data-edit-body]").onclick = () => { if (!busy) editBody(); };
+        bindCover();
+      }
       const discussion = body.querySelector(".wd-comments");
       const article = body.querySelector(".doc-markdown");
       const related = body.querySelector(".wd-related");
@@ -800,6 +827,157 @@
         await refresh({ draft: commentId ? getDraft() : null, posted: !commentId });
       }), draft, navigate);
       icons(body);
+    }
+
+    // Guarda una sola parte de la ficha (nombre, contenido, imagen, subtipo o etiquetas);
+    // lo demás viaja tal como está.
+    function savePart(changes) {
+      return run(async () => {
+        await service.save(doc, {
+          title: doc.title, body: doc.body_markdown || "", tags: null, subtypeId: doc.subtype_id || null, ...changes,
+        });
+        changed = true;
+        await refresh({ draft: getDraft() });
+      });
+    }
+
+    function bindTitle(heading) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn-icon btn-icon--plain wd-title-edit";
+      button.title = "Cambiar nombre";
+      button.setAttribute("aria-label", "Cambiar nombre");
+      button.innerHTML = '<i data-lucide="pencil"></i>';
+      heading.append(button);
+      icons(heading);
+      button.onclick = () => {
+        if (busy) return;
+        heading.innerHTML = `<input class="wd-title-input" aria-label="Nombre" required
+          maxlength="${doc.revelation_id ? 120 : 160}" value="${esc(doc.title)}">`;
+        const input = heading.firstElementChild;
+        let done = false;
+        const restore = () => {
+          if (closed || !heading.contains(input)) return;
+          api.setTitle(doc.title);
+          bindTitle(heading);
+        };
+        const finish = save => {
+          if (done) return;
+          done = true;
+          const value = input.value.trim();
+          if (save && value && value !== doc.title) void savePart({ title: value }).then(restore);
+          else restore();
+        };
+        input.onkeydown = event => {
+          if (event.key === "Enter") finish(true);
+          if (event.key === "Escape") {
+            // Escape deja de escribir; no cierra la ficha.
+            event.stopPropagation();
+            finish(false);
+          }
+        };
+        input.onblur = () => finish(true);
+        input.focus();
+        input.select();
+      };
+    }
+
+    function chooseSubtype(anchor) {
+      const popup = body.querySelector(".wd-organize-picker");
+      showPicker(popup, anchor, "Subtipo", `<div class="wd-menu">${Object.entries(subtypes[doc.kind] || {}).map(([key, item]) => `
+        <button type="button" class="btn btn--ghost" data-subtype="${key}" aria-pressed="${key === doc.subtype_id}">
+          <i data-lucide="${item.icon}"></i><span>${item.label}</span></button>`).join("")}</div>`);
+      popup.querySelectorAll("[data-subtype]").forEach(option => {
+        option.onclick = () => {
+          popup.close();
+          // Elegir el que ya estaba lo quita.
+          void savePart({ subtypeId: option.dataset.subtype === doc.subtype_id ? null : option.dataset.subtype });
+        };
+      });
+    }
+
+    function bindTags(host) {
+      let composerOpen = false;
+      const container = document.createElement("div");
+      container.className = "doc-form-tag-editor";
+      host.replaceChildren(container);
+      host.classList.remove("hidden");
+      const draw = () => shared.tags.renderEditor({
+        container, tags: doc.tags || [], composerOpen, editable: true, displayMode: "title",
+        addButtonLabel: "+ Etiqueta", placeholder: "Nueva etiqueta",
+        onChange(values) {
+          composerOpen = false;
+          void savePart({ tags: shared.tags.dedupe(values) }).then(() => { if (!closed && container.isConnected) draw(); });
+        },
+        onComposerToggle(value) { composerOpen = value; draw(); },
+      });
+      draw();
+    }
+
+    function bindCover() {
+      const file = body.querySelector("[data-image-file]");
+      body.querySelector("[data-image-change]").onclick = () => { if (!busy) file.click(); };
+      file.onchange = () => {
+        const selected = file.files[0];
+        file.value = "";
+        if (!selected) return;
+        try {
+          service.validateImage(selected);
+        } catch (error) {
+          shared.modal.alert(error.message, { title: "Imagen principal" });
+          return;
+        }
+        void savePart({ file: selected });
+      };
+      const clear = body.querySelector("[data-image-clear]");
+      if (clear) clear.onclick = async () => {
+        if (busy || !await shared.modal.confirm("¿Quitar la imagen de esta ficha?", { confirmLabel: "Quitar" })) return;
+        void savePart({ removeImage: true });
+      };
+    }
+
+    // El contenido se escribe en el mismo lugar donde se lee.
+    function editBody(text = doc.body_markdown || "") {
+      const story = body.querySelector(".wd-story");
+      editing = true;
+      story.innerHTML = `<form class="wd-inline">
+        <div class="wd-editor">
+          <div class="wd-toolbar">
+            <div class="wd-tools" role="group" aria-label="Formato Markdown"></div>
+            <button type="button" class="btn btn--ghost" data-preview><i data-lucide="eye"></i>Vista previa</button>
+          </div>
+          <textarea name="content" rows="12" aria-label="Contenido" placeholder="Escribí acá…">${esc(text)}</textarea>
+          <article class="doc-markdown" hidden></article>
+          <div class="wd-editor-hint">Usá <kbd>[[</kbd> para mencionar otro documento</div>
+        </div>
+        <div class="wd-inline-actions">
+          <button type="button" class="btn btn--ghost" data-cancel>Cancelar</button>
+          <button type="submit" class="btn btn--primary"><i data-lucide="check"></i>Guardar</button>
+        </div>
+      </form>`;
+      const form = story.querySelector("form");
+      const { content } = form.elements;
+      mentions?.close();
+      mentions = shared.worldMentions.attach(content, doc, doc.chronicle_id);
+      bindEditor(form, mentions);
+      isDirty = () => mentions.markdown() !== (doc.body_markdown || "");
+      form.querySelector("[data-cancel]").onclick = async () => {
+        if (busy) return;
+        if (isDirty() && !await shared.modal.confirm("Hay cambios sin guardar. ¿Descartarlos?", { confirmLabel: "Descartar" })) return;
+        if (!closed) read(getDraft());
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        const written = mentions.markdown();
+        run(async () => {
+          await service.save(doc, { title: doc.title, body: written, tags: null, subtypeId: doc.subtype_id || null });
+          changed = true;
+          editing = false;
+          await refresh({ draft: getDraft() });
+        });
+      };
+      icons(story);
+      content.focus({ preventScroll: true });
     }
 
     function manageDocument() {
@@ -892,21 +1070,21 @@
       return () => ({ file: imageFile, removeImage });
     }
 
-    function edit() {
+    // Crear una ficha: el único momento en que nombre, tipo, imagen y contenido se cargan juntos.
+    function create() {
       editing = true;
       setMeta("");
       sizeObserver.disconnect();
-      const canChoose = !doc && initialKind !== "note";
+      const canChoose = initialKind !== "note";
       const choices = kinds.filter(k => k.key !== "note" && (k.key !== "knowledge" || canCreateKnowledge));
       // El filtro activo puede ser Conocimientos aunque el jugador solo pueda leerlos.
-      const type = canChoose ? choices.find(k => k.key === initialKind) || choices[0] : kind(doc?.kind || initialKind);
-      const tags = { values: doc?.tags || [], composerOpen: false };
+      const type = canChoose ? choices.find(k => k.key === initialKind) || choices[0] : kind(initialKind);
+      const tags = { values: [], composerOpen: false };
       api.setActions([]);
       api.setTags([]);
-      const saveLabel = doc ? "Guardar cambios" : canChoose ? "Crear documento" : "Crear nota";
-      api.setTitle(doc ? "Editar " + type.label : canChoose ? "Nuevo documento" : "Nueva nota",
-        canChoose ? "file-plus-2" : type.icon);
-      api.setSubtitle(doc ? "" : "Solo vos hasta que agregues participantes");
+      const saveLabel = canChoose ? "Crear documento" : "Crear nota";
+      api.setTitle(canChoose ? "Nuevo documento" : "Nueva nota", canChoose ? "file-plus-2" : type.icon);
+      api.setSubtitle("Solo vos hasta que agregues participantes");
       api.setFooterActions([
         { id: "cancel", label: "Cancelar", onClick: () => { void back(); } },
         { id: "save", label: saveLabel, icon: "check", variant: "primary", onClick: () => form.requestSubmit() },
@@ -920,16 +1098,16 @@
         </div>` : ""}
         <div class="wd-name-field">
           <label class="doc-form-group"><span class="doc-form-label">Nombre</span>
-            <input class="doc-form-input" name="title" required maxlength="${doc?.revelation_id ? 120 : 160}" value="${esc(doc?.title || "")}">
+            <input class="doc-form-input" name="title" required maxlength="160">
           </label>
-          ${type.key === "note" || doc?.revelation_id ? '<div class="doc-form-tag-editor"></div>' : ""}
+          ${type.key === "note" ? '<div class="doc-form-tag-editor"></div>' : ""}
         </div>
         <div class="wd-properties">
           <div class="doc-form-group wd-image-field">
             <div class="doc-form-label">Imagen principal</div>
             <div class="wd-upload">
               <input type="file" name="file" accept="image/png,image/jpeg,image/gif,image/avif,image/webp" hidden>
-              <img class="wd-thumb" alt="Imagen principal" ${doc?.src ? `src="${esc(doc.src)}"` : "hidden"}>
+              <img class="wd-thumb" alt="Imagen principal" hidden>
               <button type="button" class="btn btn--ghost" data-image></button>
               <button type="button" class="btn-icon btn-icon--plain btn-icon--md" data-clear title="Quitar imagen" aria-label="Quitar imagen">
                 <i data-lucide="trash-2"></i>
@@ -949,7 +1127,7 @@
               <div class="wd-tools" role="group" aria-label="Formato Markdown"></div>
               <button type="button" class="btn btn--ghost" data-preview><i data-lucide="eye"></i>Vista previa</button>
             </div>
-            <textarea id="wd-content-input" name="content" rows="6" placeholder="Escribí acá…">${esc(doc?.body_markdown || "")}</textarea>
+            <textarea id="wd-content-input" name="content" rows="6" placeholder="Escribí acá…"></textarea>
             <article class="doc-markdown" hidden></article>
             <div class="wd-editor-hint">Usá <kbd>[[</kbd> para mencionar otro documento</div>
           </div>
@@ -957,8 +1135,8 @@
       </form>`;
       const form = body.querySelector("form");
       const { title, content, subtype } = form.elements;
-      bindClassification(form, type, doc?.subtype_id);
-      mentions = shared.worldMentions.attach(content, doc, chronicleId);
+      bindClassification(form, type);
+      mentions = shared.worldMentions.attach(content, null, chronicleId);
       bindEditor(form, mentions);
       const imageValues = bindImage(form);
       const container = form.querySelector(".doc-form-tag-editor");
@@ -988,21 +1166,13 @@
               title: title.value.trim(), body: mentions.markdown(), ...imageValues(),
               tags: container ? tags.values : null, subtypeId: subtype.value || null,
             };
-            if (!doc) {
-              id = await service.create(chronicleId, form.elements.kind?.value || type.key,
-                values.title, values.body, tags.values, values.subtypeId);
-              changed = true;
-              // La entrada «nueva» del historial pasa a ser la de la ficha creada.
-              if (routeOf(global.location.hash)) global.history.replaceState(global.history.state, "", urlOf(id));
-              if (values.file) {
-                doc = await service.get(id);
-                await service.save(doc, values);
-              }
-            } else {
-              await service.save(doc, values);
-              changed = true;
-            }
-            await refresh({ draft: getDraft() });
+            id = await service.create(chronicleId, form.elements.kind?.value || type.key,
+              values.title, values.body, tags.values, values.subtypeId);
+            changed = true;
+            // La entrada «nueva» del historial pasa a ser la de la ficha creada.
+            if (routeOf(global.location.hash)) global.history.replaceState(global.history.state, "", urlOf(id));
+            if (values.file) await service.save(await service.get(id), values);
+            await refresh();
           } finally {
             if (!closed) api.updateFooterAction("save", { label: saveLabel, disabled: false });
           }
@@ -1013,7 +1183,7 @@
       if (!global.matchMedia("(pointer: coarse)").matches) title.focus({ preventScroll: true });
     }
     if (id) run(() => refresh());
-    else edit();
+    else create();
     return api;
   }
   shared.worldScreen = { open, handleRoute, ownsHash, kinds, kind, kindLabel, subtypeOf, documentIcon, showPicker };
