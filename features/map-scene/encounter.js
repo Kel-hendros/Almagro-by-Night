@@ -279,7 +279,8 @@
         }
         return true;
       } catch (err) {
-        if (!disposed) notify(err.code === "40001" ? "Cambió la iniciativa. Revisá el orden y volvé a intentar." :
+        if (!disposed) notify(err.message === "take_pending" ? "Antes de pasar el turno, respondé el pedido de llevar." :
+          err.code === "40001" ? "Cambió la iniciativa. Revisá el orden y volvé a intentar." :
           "No se pudo guardar la iniciativa.", true);
       } finally {
         busy = false;
@@ -498,9 +499,13 @@
       preview: () => preview, activeId: () => data?.activeInstanceId, roster: () => data?.instances || [] });
     const movement = opening.movement = ns.turnMovement.bind({ opening, panel, gm, notify, preview: () => preview });
     function apply(latest) { data = latest; participants.syncControl(data); render(); }
+    // Los avisos del Narrador (descubrimientos y pedidos de llevar) se apilan arriba del mapa.
+    const alerts = element("div", "map-alert-stack");
+    panel.before(alerts);
     const discovery = opening.discovery = ns.discovery.bind({
-      opening, panel, gm, element, notify, apply, combat: () => save("prepare"),
+      opening, panel, alerts, gm, element, notify, apply, combat: () => save("prepare"),
     });
+    const takes = opening.takes = ns.takes.bind({ opening, gm, alerts, element, notify, apply });
     const exploration = opening.exploration = ns.exploration.bind({
       opening, panel, gm, preview: () => preview, movement, notify,
       apply,
@@ -550,6 +555,7 @@
       magic.render(mapRows);
       const actor = source.get(activeRow?.extraActionSourceInstanceId || activeRow?.id);
       discovery.render(data);
+      takes.render(data);
       exploration.render(data, rows);
       if (!exploring) movement.render(data, activeRow, actor);
       activeRing.follow(activeRow?.token?.id, Object.values(actor?.conditions || {}).some(Boolean));
@@ -680,6 +686,9 @@
       stopSelection?.();
       discovery.stop();
       delete opening.discovery;
+      takes.stop();
+      delete opening.takes;
+      alerts.remove();
       exploration.stop();
       delete opening.exploration;
       movement.stop();

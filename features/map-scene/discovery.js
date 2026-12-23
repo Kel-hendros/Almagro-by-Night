@@ -2,13 +2,13 @@
 // canal del encuentro, incluso si tenía la iniciativa plegada o recarga la mesa.
 (function initDiscovery(global) {
   const ns = (global.ABNMapScene = global.ABNMapScene || {});
-  function bind({ opening, gm, panel, element, notify, apply, combat }) {
+  function bind({ opening, gm, panel, alerts, element, notify, apply, combat }) {
     const { scene, view } = opening;
     const pause = panel.querySelector("#map-turns-pause");
     const card = element("section", "explore-alert");
     card.setAttribute("aria-live", "polite");
     card.hidden = true;
-    panel.before(card);
+    alerts.append(card);
     let data, disposed = false, busy = false, retry, pending;
     const rules = () => Object.values(data?.discoveries || {});
     const action = (label, run, primary = false) => {

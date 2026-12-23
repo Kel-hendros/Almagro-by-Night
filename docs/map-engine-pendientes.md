@@ -140,11 +140,43 @@ La distancia de ver sigue siendo «Distancia máxima». El narrador abre cualqui
 
 | Falta | Cómo quedó listo |
 |---|---|
-| **«Llevar» un objeto.** Diseño acordado: el botón le aparece al jugador en un POI con ficha de Objeto; el pedido queda guardado en el encuentro y frena el paso de ronda (exploración) o el fin del turno (combate) hasta que el narrador aprueba o rechaza. Al aprobar, la Ubicación de la ficha pasa al personaje (`world_move`), se comparte solo con ese jugador y el POI sale del mapa. Dos pedidos por lo mismo: se aprueba uno y el otro se rechaza solo. No se anuncia quién se lo llevó. | Apoyarse en la pausa guardada de `map_combat.discovery` (`sql/map_discovery.sql`), no en el pedido de puerta, que es solo un aviso en vivo. |
 | **POI como capa** del botón Capas. | Sumar el id a `MAP_LAYERS` y a `MapLayerId`, como dice «Capas del narrador». |
 | **El alcance de 1,5 m solo lo mira la pantalla del jugador.** La base entrega la ficha a quien la pida desde un POI revelado, sin medir distancia; pasa lo mismo con «Distancia máxima». | Validarlo en `open_map_pin_doc` necesitaría la posición de la ficha y los muros en la base. |
 | **Sin probar con un jugador de verdad en la pantalla.** Se probó en «Ver como» y, aparte, la función con un jugador de prueba en la base local. | — |
-| **`open_map_pin_doc` nueva sin aplicar en producción.** Hasta aplicarla, a un jugador la ficha enganchada le dice que todavía no tiene acceso. | Es el bloque de esa función en `sql/world_documents.sql`. |
+| ~~`open_map_pin_doc` nueva sin aplicar en producción.~~ Aplicada el 23 de diciembre de 2026. | — |
+
+### «Llevar» el objeto de un POI (23 de diciembre de 2026)
+
+Un POI con ficha de **Objeto** tiene en el editor la casilla «Se puede llevar» (`takeable` en
+`map_pins.data`), apagada por defecto: es decisión del narrador, objeto por objeto. Con otra clase de
+ficha la casilla no aparece.
+
+Al jugador que abre ese POI (con su personaje al lado, como siempre) le aparece el botón «Llevar»,
+solo con el encuentro en juego. El pedido queda guardado en el encuentro (`takes` en `encounters.data`,
+por POI) y el narrador lo ve en una tarjeta arriba del mapa, con «Centrar», «Rechazar» y «Aprobar».
+Mientras haya un pedido sin responder:
+
+- En exploración la mesa queda en pausa (y «Continuar» no la levanta).
+- En combate no se puede salir del turno del personaje activo: avisa «Antes de pasar el turno, respondé
+  el pedido de llevar».
+
+Al aprobar, la ficha pasa a manos del personaje (`world_move`, que se la comparte a su jugador como
+lector), el POI sale del mapa y los demás pedidos por ese POI quedan rechazados. A cada jugador le
+llega solo su respuesta; no se anuncia quién se lo llevó. El jugador puede retirar su pedido.
+
+Todo está en `sql/map_pin_take.sql` (función `map_pin_take` y dos disparadores nuevos, sin tocar
+tablas), `features/map-scene/takes.js` y `pin-note.js`. Los avisos del narrador (descubrimientos y
+pedidos) ahora se apilan en `.map-alert-stack`.
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **`sql/map_pin_take.sql` sin aplicar en producción.** Hasta aplicarla, «Llevar» avisa que no se pudo enviar. | Es aditiva: funciones y disparadores nuevos. |
+| **Sin probar en pantalla: rechazar, retirar el pedido, dos jugadores pidiendo lo mismo y el bloqueo de turno en combate.** En pantalla se probó pedir, la pausa y aprobar, con un jugador y el narrador a la vez. El resto se probó contra la base local. | — |
+| **La base no mide si el personaje está al lado** al pedir: lo mira la pantalla, igual que al abrir el POI. El narrador aprueba cada pedido, así que no se entrega nada solo. | Ver la fila del alcance de 1,5 m más arriba. |
+| **Las respuestas (`takeResults`) viajan en el encuentro**, que leen todos los jugadores: la app no las muestra, pero no son secretas para quien mire los datos. | Para ocultarlas habría que sacarlas de `encounters.data` a una tabla con permisos por jugador. |
+| **Un jugador que recarga justo cuando le responden no ve el aviso.** La ficha le queda compartida igual y le llega la notificación de Mundo. | `answers()` en `takes.js` solo avisa las respuestas que llegan con la pantalla abierta. |
+| **En «Ver como» el botón «Llevar» se ve pero no envía.** | `offer()` en `takes.js` devuelve `preview`. |
+
 
 | Falta | Cómo quedó listo |
 |---|---|

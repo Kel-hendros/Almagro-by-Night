@@ -80,6 +80,7 @@ const POI_ICONS = [
 const POI_HELP =
   "Un POI (punto de interés) es un punto del mapa con nombre, ícono y nota. Puede ubicar una ficha de Mundo (doc_id): el jugador que interactúa pasa a conocerla. " +
   "Un jugador lo ve si está revelado (revealed), a la vista y dentro de reveal_meters; lo abre solo con su personaje al lado (1,5 m). " +
+  "Con takeable, ese jugador puede pedir llevarse el objeto: si el narrador aprueba, la ficha pasa a su personaje y el POI sale del mapa. " +
   "En la nota (body, Markdown) se enlaza una ficha con [[doc:UUID|Título]].";
 const poiProps = {
   name: z.string().trim().max(60).nullable().optional().describe("Nombre del POI; null lo quita"),
@@ -91,6 +92,8 @@ const poiProps = {
     .describe("Distancia máxima en metros a la que se ve; null: sin límite"),
   doc_id: z.string().uuid().nullable().optional()
     .describe("Ficha de Mundo que el POI ubica (de list_world, no una nota del Diario); null la desengancha"),
+  takeable: z.boolean().optional()
+    .describe("El jugador que está al lado puede pedir llevarse el objeto; el narrador aprueba cada pedido en la app. Solo con una ficha de tipo Objeto. Cambiar la ficha lo apaga"),
 };
 
 const defined = (o: Dict): Dict => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
@@ -572,12 +575,15 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
   // La ficha tiene que ser de la crónica de la escena, no ser una nota y poder leerla quien la engancha.
   const unknownDocs = async (chronicle: string, ids: (string | null | undefined)[]) => {
     const wanted = [...new Set(ids.filter((id): id is string => !!id))];
-    if (!wanted.length) return { missing: [] as string[] };
-    const { data, error } = await supabase.from("world_documents").select("id")
+    if (!wanted.length) return { missing: [] as string[], objects: new Set<string>() };
+    const { data, error } = await supabase.from("world_documents").select("id, kind")
       .eq("chronicle_id", chronicle).neq("kind", "note").eq("is_archived", false).in("id", wanted);
     if (error) return { error: dbFail("leer las fichas de Mundo", error) };
     const found = new Set((data || []).map((d) => d.id));
-    return { missing: wanted.filter((id) => !found.has(id)) };
+    return {
+      missing: wanted.filter((id) => !found.has(id)),
+      objects: new Set((data || []).filter((d) => d.kind === "object").map((d) => d.id)),
+    };
   };
 
   // Lo que la app guarda en `data` de un POI, a partir de lo que llega y de lo que ya tenía.
@@ -592,6 +598,10 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
     put("showName", p.show_name);
     put("revealMeters", p.reveal_meters);
     put("docId", p.doc_id);
+    // Llevar es de la ficha enganchada: sin ficha, o con otra, se apaga salvo que se pida de nuevo.
+    if (p.doc_id !== undefined && p.takeable === undefined) delete data.takeable;
+    put("takeable", p.takeable);
+    if (!data.docId) delete data.takeable;
     if (p.icon !== undefined) {
       data.icon = p.icon;
       delete data.label;
@@ -636,6 +646,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
         reveal_meters: r.shown_to_players ? r.data?.revealMeters ?? null : undefined,
         doc_id: r.data?.docId,
         doc_title: r.data?.docId ? titles.get(r.data.docId) ?? null : undefined,
+        takeable: (r.data?.takeable === true && !!r.data?.docId) || undefined,
         body: r.body || undefined,
       })));
     },
@@ -660,6 +671,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
       const docs = await unknownDocs(scene.chronicle_id, pois.map((p) => p.doc_id));
       if (docs.error) return docs.error;
       if (docs.missing.length) return fail("Estas fichas no existen en la crónica o no las podés abrir: " + docs.missing.join(", "));
+      if (pois.some((p) => p.takeable && !(p.doc_id && docs.objects.has(p.doc_id)))) return fail("Solo se puede llevar un POI con una ficha de tipo Objeto (takeable).");
       const { data, error: failed } = await supabase.from("map_pins").insert(pois.map((p) => ({
         scene_id,
         x: p.x,
@@ -678,7 +690,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
     {
       title: "Cambiar puntos de interés",
       description:
-        "Cambia POI existentes de una escena (posición, nombre, ícono, nota, si se revelan, distancia, ficha de Mundo). Solo se tocan los campos que mandes. Solo el narrador. " +
+        "Cambia POI existentes de una escena (posición, nombre, ícono, nota, si se revelan, distancia, ficha de Mundo, si se puede llevar). Solo se tocan los campos que mandes. Solo el narrador. " +
         POI_HELP,
       inputSchema: z.object({
         scene_id: sceneId,
@@ -701,6 +713,11 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
       if (current.error) return dbFail("leer los POI", current.error);
       // deno-lint-ignore no-explicit-any
       const before = new Map((current.data || []).map((r: any) => [r.id, r.data || {}]));
+      const taking = pois.filter((p) => p.takeable && before.has(p.id))
+        .map((p) => p.doc_id !== undefined ? p.doc_id : before.get(p.id).docId as string | undefined);
+      const kinds = await unknownDocs(scene.chronicle_id, taking);
+      if (kinds.error) return kinds.error;
+      if (taking.some((id) => !id || !kinds.objects.has(id))) return fail("Solo se puede llevar un POI con una ficha de tipo Objeto (takeable).");
       const results = await Promise.all(pois.map(({ id, ...p }) => {
         if (!before.has(id)) return Promise.resolve({ id, found: false, empty: false, error: null });
         if (!Object.keys(defined(p)).length) return Promise.resolve({ id, found: true, empty: true, error: null });

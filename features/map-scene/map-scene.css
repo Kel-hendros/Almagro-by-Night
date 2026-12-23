@@ -528,6 +528,17 @@ button.map-scene__menu-row:disabled {
     gap: 0.5rem;
 }
 
+.map-scene__pin-take {
+    margin-top: 0.5rem;
+}
+
+.map-scene__pin-take-state {
+    margin-right: auto;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+}
+
+.map-scene__pin-take[hidden],
 .map-scene__pin-doc-chosen[hidden],
 .map-scene__pin-doc .atlas-input[hidden] {
     display: none;
@@ -1519,19 +1530,23 @@ button.turn-person:hover {
 #map-turns-pause { width: 28px; height: 28px; padding: 5px; }
 #map-turns .turn-header #map-turns-pause svg { color: var(--color-accent); }
 #map-turns .turn-header:has(#map-turns-select:not([hidden])) { gap: 6px; padding: 8px 10px; }
-.explore-alert:not([hidden]) {
+.map-alert-stack {
     position: absolute;
     top: 14px;
     left: 50%;
     transform: translateX(-50%);
     z-index: 4;
     display: grid;
-    gap: 10px;
-    padding: 12px 14px;
+    gap: 8px;
     width: max-content;
     max-width: min(380px, 100% - 28px);
-    max-height: 45%;
+    max-height: 60%;
     overflow-y: auto;
+}
+.explore-alert:not([hidden]) {
+    display: grid;
+    gap: 10px;
+    padding: 12px 14px;
     border: 1px solid var(--color-border-strong);
     border-radius: 12px;
     background: var(--color-bg-surface);
@@ -1550,8 +1565,12 @@ button.turn-person:hover {
 .explore-alert-row button { flex: none; }
 .explore-alert-actions { justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
 .explore-alert .btn--sm { height: 32px; padding: 5px 9px; }
+.take-alert .explore-alert-row { flex-wrap: wrap; }
+.take-alert .explore-alert-row span { flex: 1 1 100%; }
+.take-alert .explore-alert-row .btn--primary { margin-left: auto; }
+.take-alert-hint { margin: 0; color: var(--color-text-muted); font-size: 13px; }
 @media (max-width: 1090px) {
-    .explore-alert:not([hidden]) { top: 72px; }
+    .map-alert-stack { top: 72px; }
 }
 #map-turns .explore-check { flex: 0 0 32px; }
 #map-turns .explore-check svg { width: 18px; height: 18px; }

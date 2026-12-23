@@ -38,6 +38,8 @@ export interface PinNoteValues {
   revealMeters: number | null;
   /** La ficha de Mundo que el POI ubica en el mapa, o ninguna. */
   docId: string | null;
+  /** El jugador puede pedir llevarse el objeto de la ficha. */
+  takeable: boolean;
 }
 
 /** La pantalla de una chincheta: su nota para leer, o la chincheta para editarla. La dibuja quien usa el motor. */
@@ -45,6 +47,8 @@ export interface PinNote extends PinNoteValues {
   mode: 'read' | 'edit';
   /** Cuál es, para quien abre los enlaces de su nota; null si todavía no está en el mapa. */
   id: string | null;
+  /** La ficha de quien mira que está al lado del POI, o ninguna (el narrador no necesita una). */
+  reacherTokenId: string | null;
   /** Quien mira puede editarla (el narrador). */
   canEdit: boolean;
   /** Todavía no está en el mapa: se pone al guardar. */
@@ -72,8 +76,8 @@ export interface PinsDeps {
   pinActions?(id: string): MapMenuEntry[];
   /** Lo que la niebla tapa: un jugador no ve la chincheta que está debajo. */
   fogCoverage(): FogCoverage | null;
-  /** Un personaje de quien mira está al lado del POI, sin nada que le corte el paso. */
-  reachesPin(pin: MapPin): boolean;
+  /** La ficha de quien mira que está al lado del POI, sin nada que le corte el paso; o ninguna. */
+  reachingToken(pin: MapPin): string | null;
   /** La pantalla de una chincheta a mostrar, o que ya no hay. */
   show(note: PinNote | null): void;
   requestRender(): void;
@@ -295,7 +299,7 @@ export class Pins {
     let nearest = reach * reach;
     for (const pin of Object.values(this.inSight)) {
       // Fuera de alcance el POI se ve, pero no responde: ni cursor ni clic.
-      if (fog.covers(pin) || !this.deps.reachesPin(pin)) continue;
+      if (fog.covers(pin) || !this.deps.reachingToken(pin)) continue;
       const distance = (pin.x - x) ** 2 + (pin.y - y) ** 2;
       if (distance <= nearest) {
         nearest = distance;
@@ -367,6 +371,7 @@ export class Pins {
       shown: pin?.readable === true,
       revealMeters: pin ? pin.revealMeters ?? null : 10,
       docId: typeof pin?.docId === 'string' ? pin.docId : null,
+      takeable: pin?.takeable === true && typeof pin.docId === 'string',
     };
   }
 
@@ -377,6 +382,7 @@ export class Pins {
       ...values,
       mode,
       id,
+      reacherTokenId: pin && !this.gm() ? this.deps.reachingToken(pin) : null,
       canEdit: this.gm(),
       isNew: id === null,
       maxName: MAX_PIN_NAME,
@@ -399,7 +405,7 @@ export class Pins {
 
   private read(id: string): void {
     const pin = this.deps.scene.getState().pins[id];
-    if (!pin || (!this.gm() && (!this.isVisible(id) || !this.deps.reachesPin(pin)))) return;
+    if (!pin || (!this.gm() && (!this.isVisible(id) || !this.deps.reachingToken(pin)))) return;
     this.open = id;
     this.deps.show(this.note('read', id));
   }
@@ -418,7 +424,7 @@ export class Pins {
     const icon = resolvePinIcon(values.icon);
     // Una chincheta de secuencia lleva el número o la letra que sigue; la que ya tenía uno de esa secuencia lo conserva.
     const label = !isPinLabelKind(icon) ? undefined : before?.icon === icon && before.label ? before.label : nextPinLabel(scene.pins, icon);
-    const { name: _name, label: _label, showName: _showName, readable: _readable, revealMeters: _meters, body: _body, docId: _doc, ...kept } = before ?? { id: crypto.randomUUID(), kind: 'pin' as const, x: at!.x, y: at!.y, notePath: '' };
+    const { name: _name, label: _label, showName: _showName, readable: _readable, revealMeters: _meters, body: _body, docId: _doc, takeable: _take, ...kept } = before ?? { id: crypto.randomUUID(), kind: 'pin' as const, x: at!.x, y: at!.y, notePath: '' };
     scene.putPin({
       ...kept,
       icon,
@@ -430,6 +436,7 @@ export class Pins {
         ? { revealMeters: values.revealMeters } : {}),
       ...(values.body.trim() && { body: values.body }),
       ...(values.docId && { docId: values.docId }),
+      ...(values.docId && values.takeable && { takeable: true as const }),
     });
     if (offered.has(icon)) this.nextIcon = icon;
     this.toolChanged();

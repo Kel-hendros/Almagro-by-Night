@@ -1490,7 +1490,7 @@
       onForgetExplored: forgetAll,
       onLightingSettings: (settings) => ns.lightingSettings.show(settings),
       // Los enlaces de la nota se buscan en la crónica de la escena.
-      onPinNote: (note) => ns.pinNote.show(note, opening.scene?.scene?.chronicleId ?? localStorage.getItem("currentChronicleId")),
+      onPinNote: (note) => ns.pinNote.show(note, opening.scene?.scene?.chronicleId ?? localStorage.getItem("currentChronicleId"), opening.takes),
     });
     try {
       opening.scene = await engine.openScene({

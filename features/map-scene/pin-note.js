@@ -164,7 +164,28 @@
     global.ABNShared?.revelationScreen?.showForPlayer?.({ revelationId: found });
   }
 
-  function buildRead(note) {
+  /** El pie de un POI que se puede llevar: pedirlo, o retirar el pedido que ya espera respuesta. */
+  function takeControls(offer) {
+    const close = () => drawn?.note.close();
+    if (offer.preview) {
+      return [button("btn btn--default btn--sm", "Llevar", () => void global.ABNShared?.modal?.alert?.(
+        "En «Ver como» no se envían pedidos: el botón es para el jugador.", { title: "Llevar" }))];
+    }
+    if (offer.asked) {
+      return [
+        element("span", "map-scene__pin-take-state", "Ya le pediste al Narrador llevártelo."),
+        button("btn btn--outline btn--sm", "Retirar el pedido", async () => { if (await offer.cancel()) close(); }),
+      ];
+    }
+    return [button("btn btn--default btn--sm", "Llevar", async (event) => {
+      const node = event.currentTarget;
+      node.disabled = true;
+      if (await offer.ask()) close();
+      else node.disabled = false;
+    })];
+  }
+
+  function buildRead(note, offer) {
     const modal = shell(note, note.name || "Punto de interés");
     modal.classList.add("map-scene__pin-modal--read");
     const body = element("div", "atlas-modal-body map-scene__pin-body");
@@ -190,7 +211,8 @@
     modal.append(body);
     const footer = element("div", "atlas-modal-footer");
     if (note.canEdit) footer.append(button("btn btn--outline btn--sm", "Editar", () => drawn?.note.edit()));
-    footer.append(button("btn btn--default btn--sm", "Cerrar", () => drawn?.note.close()));
+    footer.append(button(`btn btn--${offer ? "outline" : "default"} btn--sm`, "Cerrar", () => drawn?.note.close()));
+    if (offer) footer.append(...takeControls(offer));
     modal.append(footer);
     return modal;
   }
@@ -301,6 +323,8 @@
     label.htmlFor = search.id;
     const list = element("div", "map-scene__pin-doc-list");
     const hint = element("span", "atlas-edit-token__hint", "Opcional. Quien interactúe con el POI pasa a conocer esta ficha.");
+    // Solo un Objeto se puede levantar. El jugador lo pide y el Narrador aprueba cada pedido.
+    const take = element("div", "map-scene__pin-take");
     let options = null;
     const load = () => (options ??= linkOptions(chronicleId).catch(() => []));
     const pick = (doc) => {
@@ -329,6 +353,14 @@
       chosen.replaceChildren();
       chosen.hidden = !values.docId;
       search.hidden = !!values.docId;
+      if (!values.docId || (current && current.kind !== "object")) values.takeable = false;
+      take.hidden = current?.kind !== "object";
+      take.replaceChildren();
+      if (!take.hidden) {
+        take.append(switchRow("Se puede llevar", "Quien esté al lado ve el botón «Llevar». Vos aprobás o rechazás cada pedido.",
+          values.takeable, (value) => { values.takeable = value; }));
+        controls().drawIcons();
+      }
       if (values.docId) {
         chosen.append(
           element("span", "map-scene__pin-doc-name", current ? `${current.title} · ${KINDS[current.kind] || ""}` : "Una ficha que ya no podés abrir"),
@@ -350,7 +382,7 @@
       }
     }
     search.addEventListener("input", () => void draw());
-    node.append(label, chosen, search, list, hint);
+    node.append(label, chosen, search, list, hint, take);
     void draw();
     return node;
   }
@@ -420,7 +452,7 @@
   }
 
   /** Muestra la pantalla de un POI, o la saca con `null`. Los enlaces se buscan en la crónica `chronicleId`. */
-  function show(note, chronicleId) {
+  function show(note, chronicleId, takes) {
     const host = root();
     if (!host) return;
     if (!note) {
@@ -429,15 +461,16 @@
       host.replaceChildren();
       return;
     }
-    const values = { name: note.name, icon: note.icon, body: note.body, showName: note.showName, shown: note.shown, revealMeters: note.revealMeters ?? null, docId: note.docId ?? null };
+    const values = { name: note.name, icon: note.icon, body: note.body, showName: note.showName, shown: note.shown, revealMeters: note.revealMeters ?? null, docId: note.docId ?? null, takeable: !!note.takeable };
     drawn = { note, chronicleId, values };
-    // Un jugador que interactúa con un POI sin nota va directo a su ficha.
-    if (note.mode === "read" && !note.canEdit && note.docId && !note.body.trim()) {
+    const offer = note.mode === "read" ? takes?.offer(note) ?? null : null;
+    // Un jugador que interactúa con un POI sin nota va directo a su ficha, salvo que se la pueda llevar.
+    if (note.mode === "read" && !note.canEdit && note.docId && !note.body.trim() && !offer) {
       const open = drawn;
       void openLink(`doc:${note.docId}`).finally(() => { if (drawn === open) open.note.close(); });
       return;
     }
-    const modal = note.mode === "edit" ? buildEdit(note, values) : buildRead(note);
+    const modal = note.mode === "edit" ? buildEdit(note, values) : buildRead(note, offer);
     host.replaceChildren(modal);
     host.classList.remove("hidden");
     controls().drawIcons();

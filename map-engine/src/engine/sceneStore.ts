@@ -23,6 +23,8 @@ export interface MapPin extends NotePin {
   revealMeters?: number;
   /** La ficha de Mundo que este POI ubica en el mapa. Quien interactúa pasa a conocerla. */
   docId?: string;
+  /** El jugador puede pedir llevarse el objeto de la ficha. */
+  takeable?: boolean;
 }
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */

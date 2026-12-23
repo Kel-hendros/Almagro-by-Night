@@ -445,18 +445,18 @@ export class MapView {
       canEdit: options.canEdit ?? (() => true),
       pinActions: id => options.pinActions?.(id) ?? [],
       fogCoverage: () => tools.fog.getCommittedCoverage(),
-      reachesPin: (pin) => {
+      reachingToken: (pin) => {
         const state = store.getState();
         const reach = INTERACT_METERS * state.grid.size / state.grid.metersPerCell;
         const walls = blockingWalls(state);
-        return Object.values(state.tokens).some((token) => {
+        return Object.values(state.tokens).find((token) => {
           if (token.hidden || isDecor(token) || !controlsToken(token)) return false;
           const radius = Math.max(0.5, tokenDiameterInCells(token.size)) * state.grid.size / 2;
           if (Math.hypot(token.x - pin.x, token.y - pin.y) - radius > reach) return false;
           // El POI puede estar pegado a una pared: se mira la línea, sin el margen del cuerpo.
           const barriers = movementBarriers(walls, map.worldRect, token);
           return reaches({ ...barriers, gap: 0.01 }, token, pin);
-        });
+        })?.id ?? null;
       },
       show: (note) => options.onPinNote?.(note),
       requestRender: () => scheduler.requestRender(),
