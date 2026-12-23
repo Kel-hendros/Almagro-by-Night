@@ -94,6 +94,34 @@
     return prefix + path;
   }
 
+  // Imágenes del texto: los archivos de la carpeta de la ficha que no son la carta. En el
+  // Markdown se nombran `adjunto:archivo`, que solo vale dentro de esa ficha.
+  const folder = doc => "chronicle/" + doc.chronicle_id + "/" + doc.id;
+  async function files(doc) {
+    const store = global.supabase.storage.from(bucket);
+    const { data, error } = await store.list(folder(doc), { limit: 200, sortBy: { column: "created_at", order: "asc" } });
+    if (error) {
+      console.warn("No se pudieron leer los adjuntos", error);
+      return [];
+    }
+    const cover = doc.image_url?.startsWith(prefix) ? doc.image_url.split("/").pop() : "";
+    const rows = data.filter(row => row.id && row.name !== cover);
+    if (!rows.length) return [];
+    const { data: signed } = await store.createSignedUrls(rows.map(row => folder(doc) + "/" + row.name), 3600);
+    return rows.map((row, i) => ({ name: row.name, url: signed?.[i]?.signedUrl || "" }));
+  }
+
+  async function attach(doc, file) {
+    const path = (await upload(doc, file)).slice(prefix.length);
+    const { data } = await global.supabase.storage.from(bucket).createSignedUrl(path, 3600);
+    return { name: path.split("/").pop(), url: data?.signedUrl || "" };
+  }
+
+  async function detach(doc, name) {
+    const { data, error } = await global.supabase.storage.from(bucket).remove([folder(doc) + "/" + name]);
+    if (error || !data?.length) throw new Error("No se pudo borrar la imagen.");
+  }
+
   async function discard(ref) {
     if (!ref?.startsWith(prefix)) return;
     const { error } = await global.supabase.storage.from(bucket).remove([ref.slice(prefix.length)]);
@@ -119,11 +147,16 @@
     if (doc.image_url?.startsWith(prefix)) {
       await save(doc, { title: doc.title, body: doc.body_markdown, removeImage: true });
     }
+    const rest = await files(doc);
+    if (rest.length) {
+      const { error } = await global.supabase.storage.from(bucket).remove(rest.map(file => folder(doc) + "/" + file.name));
+      if (error) console.warn("No se pudieron retirar los adjuntos", error);
+    }
     await rpc("world_manage", { p_id: doc.id, p_action: "delete" });
   }
 
   root.worldService = {
-    available, list, imageUrl, validateImage, save, remove, mentionOptions,
+    available, list, imageUrl, validateImage, save, remove, mentionOptions, files, attach, detach,
     get: id => rpc("world_get", { p_id: id }),
     sheet: sheet => rpc("world_sheet", { p_sheet: sheet }),
     favorite: (id, sheet, category, add) => rpc("world_set_favorite", {

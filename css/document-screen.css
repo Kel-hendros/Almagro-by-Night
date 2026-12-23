@@ -1193,6 +1193,15 @@ select.doc-form-input {
   }
 }
 .wd-location { display: contents; }
+/* Adjuntos: las imágenes subidas para el texto, usadas o no. */
+.wd-files { display: grid; gap: 6px; padding: 10px 0 12px; border-top: 1px solid var(--wd-line); }
+.wd-files[hidden] { display: none; }
+.wd-file-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wd-file { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wd-file-thumb { flex: none; width: 44px; height: 44px; object-fit: cover; border: 1px solid var(--wd-line); border-radius: 6px; cursor: zoom-in; }
+.wd-file-note { flex: 1; min-width: 0; font: 500 .8rem/1.3 var(--wd-ui); color: var(--wd-muted); }
+.wd-file .btn-icon { color: var(--wd-muted); }
+.wd-file .btn-icon:hover { color: var(--wd-ink); background: var(--wd-selected); }
 .wd-place-row, .wd-people, .wd-saved {
   padding: 10px 0 12px;
   border-top: 1px solid var(--wd-line);

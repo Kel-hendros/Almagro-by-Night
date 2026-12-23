@@ -128,7 +128,17 @@
     }
   }
 
-  function bindEditor(form, mentions) {
+  // Pone una imagen adjunta en su propio renglón, donde está el cursor.
+  function insertPicture(input, name) {
+    const at = input.selectionStart;
+    const before = at > 0 && input.value[at - 1] !== "\n" ? "\n\n" : "";
+    const after = at < input.value.length && input.value[at] !== "\n" ? "\n\n" : "\n";
+    input.focus({ preventScroll: true });
+    input.setRangeText(before + "![](adjunto:" + name + ")" + after, at, at, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function bindEditor(form, mentions, pictures = text => text) {
     const { content } = form.elements;
     const tools = form.querySelector(".wd-tools");
     const preview = form.querySelector("article");
@@ -138,7 +148,7 @@
         title="${label}" aria-label="${label}"><i data-lucide="${icon}"></i></button>`).join("");
     tools.onclick = event => {
       const button = event.target.closest("button");
-      if (button) applyFormat(content, formats[button.dataset.format]);
+      if (button?.dataset.format) applyFormat(content, formats[button.dataset.format]);
     };
     toggle.onclick = () => {
       const viewing = preview.hidden;
@@ -146,7 +156,7 @@
       content.hidden = tools.hidden = viewing;
       toggle.innerHTML = viewing ? '<i data-lucide="pencil"></i>Editar' : '<i data-lucide="eye"></i>Vista previa';
       icons(toggle);
-      if (viewing) shared.worldLinks.renderText(preview, mentions.markdown(), mentions.options());
+      if (viewing) shared.worldLinks.renderText(preview, pictures(mentions.markdown()), mentions.options());
       else content.focus();
     };
   }
@@ -623,7 +633,7 @@
         unavailable();
         return;
       }
-      next.src = await service.imageUrl(next.image_url);
+      [next.src, next.files] = await Promise.all([service.imageUrl(next.image_url), service.files(next)]);
       if (closed) return;
       // Otra parte de la ficha se guardó mientras se escribía el contenido: el texto sigue ahí.
       const writing = editing && doc && target === id && !back ? mentions?.markdown() : null;
@@ -644,6 +654,61 @@
       if (moving) body.scrollTop = scroll;
       if (posted) body.querySelector(".wd-thread .wd-comment")?.scrollIntoView({ block: "nearest" });
     }
+    // Las imágenes adjuntas se nombran `adjunto:archivo` en el texto; para dibujarlas se cambia
+    // ese nombre por su enlace firmado. Las de enlace externo pasan tal cual.
+    const pictures = text => text.replace(/adjunto:([\w-]+\.[a-z0-9]+)/gi,
+      (ref, name) => doc.files?.find(file => file.name === name)?.url || ref);
+    const draftInput = () => body.querySelector(".wd-inline textarea");
+    const inText = name => (draftInput()?.value ?? doc.body_markdown ?? "").includes("adjunto:" + name);
+    function markFiles() {
+      for (const row of body.querySelectorAll(".wd-file")) {
+        row.querySelector(".wd-file-note").textContent = inText(row.dataset.name) ? "En el texto" : "Sin usar";
+      }
+    }
+    // Lista de adjuntos al pie de la columna de datos: solo para quien puede editar.
+    function renderFiles() {
+      const box = body.querySelector(".wd-files");
+      if (!box) return;
+      const files = doc.files || [];
+      box.hidden = !files.length;
+      const writing = Boolean(draftInput());
+      box.innerHTML = files.length ? `<div class="wd-label"><h3>Adjuntos</h3></div>
+        <ul class="wd-file-list">${files.map(file => `<li class="wd-file" data-name="${esc(file.name)}">
+          <img class="wd-file-thumb" src="${esc(file.url)}" alt="Imagen adjunta" loading="lazy">
+          <span class="wd-file-note"></span>
+          <button type="button" class="btn-icon btn-icon--plain btn-icon--md" data-file-copy
+            title="${writing ? "Insertar en el texto" : "Copiar para pegar en el texto"}"
+            aria-label="${writing ? "Insertar en el texto" : "Copiar para pegar en el texto"}">
+            <i data-lucide="${writing ? "corner-down-left" : "copy"}"></i></button>
+          <button type="button" class="btn-icon btn-icon--plain btn-icon--md" data-file-delete
+            title="Borrar archivo" aria-label="Borrar archivo"><i data-lucide="trash-2"></i></button>
+        </li>`).join("")}</ul>` : "";
+      box.querySelectorAll(".wd-file-thumb").forEach(shared.imageLightbox.bind);
+      markFiles();
+      icons(box);
+      box.onclick = async event => {
+        const name = event.target.closest(".wd-file")?.dataset.name;
+        const copy = event.target.closest("[data-file-copy]");
+        if (copy) {
+          const input = draftInput();
+          if (input) return insertPicture(input, name);
+          await navigator.clipboard.writeText("![](adjunto:" + name + ")");
+          copy.innerHTML = '<i data-lucide="check"></i>';
+          icons(copy);
+          setTimeout(() => { if (copy.isConnected) { copy.innerHTML = '<i data-lucide="copy"></i>'; icons(copy); } }, 1500);
+        } else if (event.target.closest("[data-file-delete]")) {
+          if (busy) return;
+          const warning = inText(name) ? "Esta imagen todavía está en el texto y ahí va a quedar un hueco. " : "";
+          if (!await shared.modal.confirm(warning + "¿Borrar el archivo? No se puede recuperar.", { confirmLabel: "Borrar" })) return;
+          run(async () => {
+            await service.detach(doc, name);
+            doc.files = doc.files.filter(file => file.name !== name);
+            renderFiles();
+          });
+        }
+      };
+    }
+
     function navigate(event, target) {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
@@ -729,12 +794,14 @@
             <div class="wd-label"><h3>En mi hoja</h3></div>
             <button type="button" data-action-id="favorite" aria-label="Guardar como" aria-haspopup="dialog"></button>
           </section>` : ""}
+          ${canEdit ? '<section class="wd-files" aria-label="Adjuntos" hidden></section>' : ""}
         </aside>
         ${owner ? '<dialog class="app-popover wd-picker wd-manage" aria-label="Más acciones"></dialog>' : ""}
       </div>`;
       sizeObserver.disconnect();
       sizeObserver.observe(body);
       shared.imageLightbox.bind(body.querySelector(".wd-cover"));
+      renderFiles();
       if (canEdit) {
         body.querySelector("[data-edit-body]").onclick = () => { if (!busy) editBody(); };
         bindCover();
@@ -791,7 +858,7 @@
           }
         },
       });
-      const mentioned = shared.worldLinks.renderText(article, doc.body_markdown, doc.link_options || [], navigate);
+      const mentioned = shared.worldLinks.renderText(article, pictures(doc.body_markdown || ""), doc.link_options || [], navigate);
       outline();
       const changeLink = (other, link) => run(async () => {
         await service.link(id, other, link);
@@ -802,7 +869,7 @@
           return refresh({ draft: getDraft() });
         }
         doc.link_options = next.link_options;
-        const mentions = shared.worldLinks.renderText(article, doc.body_markdown, doc.link_options, navigate);
+        const mentions = shared.worldLinks.renderText(article, pictures(doc.body_markdown || ""), doc.link_options, navigate);
         outline();
         shared.worldLinks.render(related, doc, mentions, navigate, changeLink);
       });
@@ -955,7 +1022,8 @@
           </div>
           <textarea name="content" rows="12" aria-label="Contenido" placeholder="Escribí acá…">${esc(text)}</textarea>
           <article class="doc-markdown" hidden></article>
-          <div class="wd-editor-hint">Usá <kbd>[[</kbd> para mencionar otro documento</div>
+          <div class="wd-editor-hint">Usá <kbd>[[</kbd> para mencionar otro documento · Pegá o arrastrá una imagen</div>
+          <input type="file" data-picture-file accept="image/png,image/jpeg,image/gif,image/avif,image/webp" multiple hidden>
         </div>
         <div class="wd-inline-actions">
           <button type="button" class="btn btn--ghost" data-cancel>Cancelar</button>
@@ -986,7 +1054,42 @@
       content.addEventListener("input", grow);
       mentions?.close();
       mentions = shared.worldMentions.attach(content, doc, doc.chronicle_id);
-      bindEditor(form, mentions);
+      bindEditor(form, mentions, pictures);
+      // Imágenes en el texto: se suben al momento y quedan en Adjuntos aunque no se guarde.
+      const addPictures = list => {
+        const images = Array.from(list || []).filter(file => file.type.startsWith("image/"));
+        if (!images.length) return;
+        run(async () => {
+          for (const file of images) {
+            const added = await service.attach(doc, file);
+            doc.files = [...(doc.files || []), added];
+            insertPicture(content, added.name);
+          }
+          renderFiles();
+        });
+      };
+      const picker = form.querySelector("[data-picture-file]");
+      form.querySelector(".wd-tools").insertAdjacentHTML("beforeend", `<button type="button"
+        class="btn-icon btn-icon--plain btn-icon--md" data-picture title="Insertar imagen" aria-label="Insertar imagen">
+        <i data-lucide="image-plus"></i></button>`);
+      form.querySelector("[data-picture]").onclick = () => picker.click();
+      picker.onchange = () => { addPictures(picker.files); picker.value = ""; };
+      content.addEventListener("paste", event => {
+        const data = event.clipboardData;
+        if (!data?.files.length || data.getData("text/plain")) return;
+        event.preventDefault();
+        addPictures(data.files);
+      });
+      content.addEventListener("dragover", event => {
+        if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+      });
+      content.addEventListener("drop", event => {
+        if (!event.dataTransfer?.files.length) return;
+        event.preventDefault();
+        addPictures(event.dataTransfer.files);
+      });
+      content.addEventListener("input", markFiles);
+      renderFiles();
       isDirty = () => mentions.markdown() !== (doc.body_markdown || "");
       // Al salir del editor, la lectura vuelve a donde estaba el cursor.
       const leaveAt = () => sourceAnchor(content.value, content.selectionStart);
