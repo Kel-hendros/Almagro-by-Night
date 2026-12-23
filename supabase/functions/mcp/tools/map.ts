@@ -1,6 +1,6 @@
 // Herramientas del mapa de encuentros: ver una escena (con su imagen de fondo), crearla y editar
-// su grilla, su luz, sus muros, sus luces y sus puntos de interés. Se escribe en las mismas tablas que la app
-// (map_scenes, map_walls, map_lights, map_pins) con el token del usuario: valen los permisos del narrador.
+// su grilla, su luz, sus muros, sus luces, sus puntos de interés y sus fichas. Se escribe en las mismas tablas que la app
+// (map_scenes, map_walls, map_lights, map_pins, map_tokens) con el token del usuario: valen los permisos del narrador.
 import type { McpServer } from "npm:@modelcontextprotocol/server@^2.0.0";
 import { encodeBase64 } from "jsr:@std/encoding@^1/base64";
 import { z } from "npm:zod@^4.3.6";
@@ -95,6 +95,16 @@ const poiProps = {
   takeable: z.boolean().optional()
     .describe("El jugador que está al lado puede pedir llevarse el objeto; el narrador aprueba cada pedido en la app. Solo con una ficha de tipo Objeto. Cambiar la ficha lo apaga"),
 };
+
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/).describe("Color del anillo, #rrggbb");
+const tokenProps = {
+  size: z.number().min(0.25).max(20).optional().describe("Tamaño en casillas (1 es una persona)"),
+  color: hexColor.optional(),
+  hidden: z.boolean().optional().describe("Oculta: solo la ve el narrador"),
+  rotation: z.number().min(0).max(359).optional().describe("Hacia dónde mira, en grados"),
+  show_nameplate: z.boolean().optional().describe("Muestra el nombre debajo de la ficha"),
+};
+const ENEMY_COLOR = 0xb0413e;
 
 const defined = (o: Dict): Dict => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
@@ -198,7 +208,7 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
         supabase.from("map_lights").select(
           "id, x, y, bright, dim, color, intensity, animation, kind, hidden, rotation, angle, inner_angle, elevation, darkness, tags",
         ).eq("scene_id", scene_id).limit(2000),
-        supabase.from("map_tokens").select("id, name, x, y, size, hidden, resource").eq("scene_id", scene_id).limit(2000),
+        supabase.from("map_tokens").select("id, name, x, y, size, hidden, resource, character_sheet_id").eq("scene_id", scene_id).limit(2000),
         supabase.from("map_pins").select("id", { count: "exact", head: true }).eq("scene_id", scene_id),
       ]);
       const failed = walls.error || lights.error || tokens.error || pins.error;
@@ -244,6 +254,8 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
           tamano: t.size,
           oculta: t.hidden || undefined,
           decorado: t.resource?.kind === "decor" || undefined,
+          personaje: t.character_sheet_id ? true : undefined,
+          salud: t.resource?.kind === "archetype" ? `${t.resource.health ?? "?"}/${t.resource.maxHealth ?? "?"}` : undefined,
         })),
         puntos_de_interes: `${pins.count ?? 0} (listalos con list_map_pois)`,
       });
@@ -910,7 +922,141 @@ export function registerMapTools(server: McpServer, { supabase, userId }: ToolCo
     return ok({ cambiados: data?.length ?? 0, ids: (data || []).map((r) => r.id) });
   }
 
-  async function updateRows(table: "map_walls" | "map_lights", what: string, scene_id: string, items: (Dict & { id: string })[]) {
+  // ---------- Fichas ----------
+
+  server.registerTool(
+    "list_map_archetypes",
+    {
+      title: "Listar arquetipos de PNJ",
+      description:
+        "Lista los arquetipos de PNJ que el narrador puede poner en un mapa (los propios y los del sistema), con su salud y sus etiquetas. El ID sirve para add_map_tokens.",
+      inputSchema: z.object({
+        search: z.string().trim().max(60).optional().describe("Parte del nombre"),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ search }) => {
+      let query = supabase.from("templates").select("id, name, data, is_system").eq("type", "npc").order("name").limit(500);
+      if (search) query = query.ilike("name", `%${search.replace(/[%_\\]/g, "\\$&")}%`);
+      const { data, error } = await query;
+      if (error) return dbFail("leer los arquetipos", error);
+      // deno-lint-ignore no-explicit-any
+      return ok((data || []).map((t: any) => defined({
+        id: t.id,
+        nombre: t.name,
+        salud: Number(t.data?.maxHealth) || 7,
+        etiquetas: Array.isArray(t.data?.tags) && t.data.tags.length ? t.data.tags : undefined,
+        del_sistema: t.is_system || undefined,
+      })));
+    },
+  );
+
+  server.registerTool(
+    "add_map_tokens",
+    {
+      title: "Agregar fichas de PNJ",
+      description:
+        "Pone fichas de PNJ en una escena; entran solas como participantes de su encuentro. Con archetype_id la ficha copia los rasgos y la salud de ese arquetipo (list_map_archetypes); sin él, se arma con los rasgos que mandes en traits. Si el nombre ya existe en la escena se le agrega un número. x e y son el centro de la ficha. Solo el narrador. " +
+        UNITS_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        tokens: z.array(z.object({
+          x: coord,
+          y: coord,
+          name: z.string().trim().min(1).max(80).optional().describe("Nombre; si falta, el del arquetipo"),
+          archetype_id: z.string().uuid().optional().describe("ID del arquetipo (de list_map_archetypes)"),
+          max_health: z.number().int().min(1).max(50).optional().describe("Niveles de salud; por defecto los del arquetipo o 7"),
+          traits: z.record(z.string().trim().min(1).max(40), z.number().int().min(0).max(10)).optional()
+            .describe('Rasgos por nombre, del 0 al 10: {"Fuerza":4,"Destreza":3,"Pelea":3,"Potencia":2}. Pisan los del arquetipo'),
+          ...tokenProps,
+        }).refine((t) => t.name || t.archetype_id, { message: "Hace falta name o archetype_id" })).min(1).max(50),
+      }),
+      annotations: WRITES,
+    },
+    async ({ scene_id, tokens }) => {
+      const { error } = await narratorScene(scene_id);
+      if (error) return error;
+      const ids = [...new Set(tokens.map((t) => t.archetype_id).filter(Boolean))] as string[];
+      // deno-lint-ignore no-explicit-any
+      const archetypes = new Map<string, any>();
+      if (ids.length) {
+        const found = await supabase.from("templates").select("id, name, data").eq("type", "npc").in("id", ids);
+        if (found.error) return dbFail("leer los arquetipos", found.error);
+        for (const row of found.data || []) archetypes.set(row.id, row);
+        const missing = ids.filter((id) => !archetypes.has(id));
+        if (missing.length) return fail("No encontré estos arquetipos: " + missing.join(", "));
+      }
+      const present = await supabase.from("map_tokens").select("name").eq("scene_id", scene_id).limit(5000);
+      if (present.error) return dbFail("leer las fichas", present.error);
+      const names = new Set((present.data || []).map((t) => t.name));
+      const rows = tokens.map((t) => {
+        const archetype = t.archetype_id ? archetypes.get(t.archetype_id) : null;
+        const base = t.name || archetype.name;
+        // Como la app: los arquetipos van numerados; un nombre propio solo si se repite.
+        let name = base;
+        if (names.has(name) || (!t.name && archetype)) {
+          let n = 1;
+          while (names.has(base + " " + n)) n++;
+          name = base + " " + n;
+        }
+        names.add(name);
+        // deno-lint-ignore no-explicit-any
+        const groups: any[] = Array.isArray(archetype?.data?.groups) ? structuredClone(archetype.data.groups) : [];
+        const extra: Dict[] = [];
+        for (const [trait, value] of Object.entries(t.traits || {})) {
+          // deno-lint-ignore no-explicit-any
+          const field = groups.flatMap((g) => g.fields || []).find((f: any) => f?.name?.toLowerCase() === trait.toLowerCase());
+          if (field) field.value = value;
+          else extra.push({ name: trait, value });
+        }
+        if (extra.length) groups.push({ name: "Otros", fields: extra });
+        const maxHealth = t.max_health ?? (Number(archetype?.data?.maxHealth) || 7);
+        return defined({
+          scene_id,
+          name,
+          x: t.x,
+          y: t.y,
+          size: t.size,
+          color: t.color ? parseInt(t.color.slice(1), 16) : ENEMY_COLOR,
+          hidden: t.hidden,
+          rotation: t.rotation,
+          show_nameplate: t.show_nameplate,
+          resource: { kind: "archetype", maxHealth, health: maxHealth, groups },
+        });
+      });
+      const { data, error: failed } = await supabase.from("map_tokens").insert(rows, { defaultToNull: false }).select("id, name");
+      if (failed) return dbFail("guardar las fichas", failed);
+      return ok({ creadas: data?.length ?? 0, fichas: (data || []).map((r) => ({ id: r.id, nombre: r.name })) });
+    },
+  );
+
+  server.registerTool(
+    "update_map_tokens",
+    {
+      title: "Mover y cambiar fichas",
+      description:
+        "Mueve fichas de una escena o les cambia el nombre, el tamaño, el color, hacia dónde miran o si están ocultas. Solo se tocan los campos que mandes. El movimiento es directo: no gasta el movimiento del turno ni frena en los muros. Solo el narrador. " +
+        UNITS_HELP,
+      inputSchema: z.object({
+        scene_id: sceneId,
+        tokens: z.array(z.object({
+          id: z.string().uuid().describe("ID de la ficha (de get_map_scene o de add_map_tokens)"),
+          x: coord.optional(),
+          y: coord.optional(),
+          name: z.string().trim().min(1).max(80).optional(),
+          ...tokenProps,
+        })).min(1).max(100),
+      }),
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    ({ scene_id, tokens }) =>
+      updateRows("map_tokens", "las fichas", scene_id, tokens.map(({ color, ...t }) => ({
+        ...t,
+        color: color ? parseInt(color.slice(1), 16) : undefined,
+      }))),
+  );
+
+  async function updateRows(table: "map_walls" | "map_lights" | "map_tokens", what: string, scene_id: string, items: (Dict & { id: string })[]) {
     const { error } = await narratorScene(scene_id);
     if (error) return error;
     const results = await Promise.all(items.map(({ id, ...fields }) => {
