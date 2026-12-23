@@ -168,6 +168,15 @@
     const modal = shell(note, note.name || "Punto de interés");
     modal.classList.add("map-scene__pin-modal--read");
     const body = element("div", "atlas-modal-body map-scene__pin-body");
+    if (note.docId) {
+      // El título llega solo si quien mira ya conoce la ficha; si no, se entera al abrirla.
+      const doc = element("div", "map-scene__pin-doc-open");
+      const open = button("btn btn--outline btn--sm doc-wikilink", "Ver la ficha", () => void openLink(`doc:${note.docId}`));
+      open.dataset.pinLink = `doc:${note.docId}`;
+      doc.append(open);
+      body.append(doc);
+      void refreshTitles(doc);
+    }
     if (note.body.trim()) {
       const text = element("div", "doc-markdown map-scene__pin-text");
       text.innerHTML = noteHtml(note.body);
@@ -177,7 +186,7 @@
       });
       body.append(text);
       void refreshTitles(text);
-    } else body.append(element("p", "map-scene__pin-empty", "Este POI no tiene nota."));
+    } else if (!note.docId) body.append(element("p", "map-scene__pin-empty", "Este POI no tiene nota."));
     modal.append(body);
     const footer = element("div", "atlas-modal-footer");
     if (note.canEdit) footer.append(button("btn btn--outline btn--sm", "Editar", () => drawn?.note.edit()));
@@ -274,6 +283,78 @@
     return row;
   }
 
+  const KINDS = { npc: "PNJ", place: "Lugar", object: "Objeto", group: "Grupo", knowledge: "Conocimiento" };
+
+  /**
+   * La ficha de Mundo que el POI ubica en el mapa. Se busca entre las que el narrador puede
+   * leer, o se crea ahí mismo un Objeto con el nombre escrito. El POI toma su nombre si no tenía.
+   */
+  function docField(values, name, chronicleId) {
+    const node = element("div", "atlas-edit-token__field map-scene__pin-doc");
+    const label = element("label", "atlas-edit-token__label", "Ficha de Mundo");
+    const chosen = element("div", "map-scene__pin-doc-chosen");
+    const search = element("input", "atlas-input");
+    search.id = nextId();
+    search.type = "search";
+    search.autocomplete = "off";
+    search.placeholder = "Buscar una ficha…";
+    label.htmlFor = search.id;
+    const list = element("div", "map-scene__pin-doc-list");
+    const hint = element("span", "atlas-edit-token__hint", "Opcional. Quien interactúe con el POI pasa a conocer esta ficha.");
+    let options = null;
+    const load = () => (options ??= linkOptions(chronicleId).catch(() => []));
+    const pick = (doc) => {
+      values.docId = doc.id;
+      if (!name.value.trim()) {
+        name.value = doc.title.slice(0, name.maxLength);
+        values.name = name.value;
+      }
+      search.value = "";
+      void draw();
+    };
+    async function create(title) {
+      const { data, error } = await global.supabase.rpc("world_create", { p_chronicle_id: chronicleId, p_kind: "object", p_title: title });
+      if (error || !data) {
+        void global.ABNShared?.modal?.alert?.("No se pudo crear la ficha.", { title: "Ficha de Mundo" });
+        return;
+      }
+      const doc = { id: data, kind: "object", title };
+      (await load()).push(doc);
+      if (node.isConnected) pick(doc);
+    }
+    async function draw() {
+      const all = await load();
+      if (!node.isConnected) return;
+      const current = values.docId && all.find((doc) => doc.id === values.docId);
+      chosen.replaceChildren();
+      chosen.hidden = !values.docId;
+      search.hidden = !!values.docId;
+      if (values.docId) {
+        chosen.append(
+          element("span", "map-scene__pin-doc-name", current ? `${current.title} · ${KINDS[current.kind] || ""}` : "Una ficha que ya no podés abrir"),
+          button("btn btn--ghost btn--sm", "Quitar", () => { values.docId = null; void draw(); }),
+        );
+      }
+      const query = search.value.trim().toLowerCase();
+      list.replaceChildren();
+      if (values.docId || !query) return;
+      const found = all.filter((doc) => doc.title.toLowerCase().includes(query)).slice(0, 8);
+      for (const doc of found) {
+        const row = button("map-scene__pin-doc-option", "", () => pick(doc));
+        row.append(element("span", "", doc.title), element("span", "atlas-edit-token__hint", KINDS[doc.kind] || ""));
+        list.append(row);
+      }
+      if (!all.some((doc) => doc.title.toLowerCase() === query)) {
+        const title = search.value.trim();
+        list.append(button("map-scene__pin-doc-option map-scene__pin-doc-option--new", `Crear el objeto «${title}»`, () => void create(title)));
+      }
+    }
+    search.addEventListener("input", () => void draw());
+    node.append(label, chosen, search, list, hint);
+    void draw();
+    return node;
+  }
+
   function saveEdit() {
     if (!drawn || drawn.note.mode !== "edit") return;
     const distance = root().querySelector(".map-scene__pin-range input");
@@ -300,6 +381,8 @@
     text.value = values.body;
     text.placeholder = "Lo que hay acá, lo que se encuentra, lo que pasa…";
     text.addEventListener("input", () => { values.body = text.value; });
+    const chronicleId = drawn?.chronicleId;
+    if (worldOn && chronicleId) left.append(docField(values, name, chronicleId));
     left.append(
       field("Nombre", name),
       field("Nota", text, worldOn
@@ -307,7 +390,6 @@
         : "Para enlazar una revelación, escribí su título entre corchetes dobles: [[Carta de Zarlanga]]."),
     );
     // El mismo autocompletado de Mundo. Se engancha con el campo ya dentro de su fila.
-    const chronicleId = drawn?.chronicleId;
     if (worldOn && chronicleId && global.ABNShared?.worldMentions) {
       drawn.mentions = global.ABNShared.worldMentions.attach(text, null, chronicleId, () => linkOptions(chronicleId));
     }
@@ -347,8 +429,14 @@
       host.replaceChildren();
       return;
     }
-    const values = { name: note.name, icon: note.icon, body: note.body, showName: note.showName, shown: note.shown, revealMeters: note.revealMeters ?? null };
+    const values = { name: note.name, icon: note.icon, body: note.body, showName: note.showName, shown: note.shown, revealMeters: note.revealMeters ?? null, docId: note.docId ?? null };
     drawn = { note, chronicleId, values };
+    // Un jugador que interactúa con un POI sin nota va directo a su ficha.
+    if (note.mode === "read" && !note.canEdit && note.docId && !note.body.trim()) {
+      const open = drawn;
+      void openLink(`doc:${note.docId}`).finally(() => { if (drawn === open) open.note.close(); });
+      return;
+    }
     const modal = note.mode === "edit" ? buildEdit(note, values) : buildRead(note);
     host.replaceChildren(modal);
     host.classList.remove("hidden");

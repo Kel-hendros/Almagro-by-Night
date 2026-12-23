@@ -845,16 +845,17 @@ grant execute on function public.open_map_pin_link(uuid, text) to authenticated;
 -- revelada cuya nota nombra ese ID lo suma como lector. La ficha tiene que ser de la
 -- misma crónica, no ser una nota, y tener a un narrador o al creador de la crónica
 -- como autor o participante: es quien pudo elegirla al escribir la nota.
+-- Vale igual para la ficha que el POI ubica en el mapa (`data.docId`), aunque la nota no la nombre.
 create or replace function public.open_map_pin_doc(p_pin_id uuid, p_doc_id uuid)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   actor uuid := public.ent_my_player_id();
-  v_scene uuid; v_chronicle uuid; v_shown boolean; v_body text; v_role text;
+  v_scene uuid; v_chronicle uuid; v_shown boolean; v_body text; v_role text; v_linked text;
   d public.world_documents;
 begin
   if actor is null or p_doc_id is null then return null; end if;
-  select p.scene_id, p.shown_to_players, lower(p.body), s.chronicle_id
-    into v_scene, v_shown, v_body, v_chronicle
+  select p.scene_id, p.shown_to_players, lower(p.body), s.chronicle_id, lower(p.data->>'docId')
+    into v_scene, v_shown, v_body, v_chronicle, v_linked
     from public.map_pins p join public.map_scenes s on s.id = p.scene_id
     where p.id = p_pin_id;
   if v_scene is null then return null; end if;
@@ -866,7 +867,7 @@ begin
   if d.id is null then return null; end if;
   if public.world_access(d.id) is not null then return d.id; end if;
   if v_role = 'narrator' or d.is_archived or not coalesce(v_shown, false)
-    or strpos(v_body, '[[doc:' || p_doc_id::text || '|') = 0 then
+    or (strpos(v_body, '[[doc:' || p_doc_id::text || '|') = 0 and v_linked is distinct from p_doc_id::text) then
     return null;
   end if;
   if not exists(

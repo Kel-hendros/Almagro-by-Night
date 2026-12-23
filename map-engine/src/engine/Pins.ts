@@ -36,6 +36,8 @@ export interface PinNoteValues {
   /** Los jugadores la ven en el mapa y pueden leer su nota. */
   shown: boolean;
   revealMeters: number | null;
+  /** La ficha de Mundo que el POI ubica en el mapa, o ninguna. */
+  docId: string | null;
 }
 
 /** La pantalla de una chincheta: su nota para leer, o la chincheta para editarla. La dibuja quien usa el motor. */
@@ -70,6 +72,8 @@ export interface PinsDeps {
   pinActions?(id: string): MapMenuEntry[];
   /** Lo que la niebla tapa: un jugador no ve la chincheta que está debajo. */
   fogCoverage(): FogCoverage | null;
+  /** Un personaje de quien mira está al lado del POI, sin nada que le corte el paso. */
+  reachesPin(pin: MapPin): boolean;
   /** La pantalla de una chincheta a mostrar, o que ya no hay. */
   show(note: PinNote | null): void;
   requestRender(): void;
@@ -290,7 +294,8 @@ export class Pins {
     let found: string | null = null;
     let nearest = reach * reach;
     for (const pin of Object.values(this.inSight)) {
-      if (fog.covers(pin)) continue;
+      // Fuera de alcance el POI se ve, pero no responde: ni cursor ni clic.
+      if (fog.covers(pin) || !this.deps.reachesPin(pin)) continue;
       const distance = (pin.x - x) ** 2 + (pin.y - y) ** 2;
       if (distance <= nearest) {
         nearest = distance;
@@ -361,6 +366,7 @@ export class Pins {
       showName: pin?.showName === true,
       shown: pin?.readable === true,
       revealMeters: pin ? pin.revealMeters ?? null : 10,
+      docId: typeof pin?.docId === 'string' ? pin.docId : null,
     };
   }
 
@@ -392,7 +398,8 @@ export class Pins {
   }
 
   private read(id: string): void {
-    if (!this.deps.scene.getState().pins[id] || (!this.gm() && !this.isVisible(id))) return;
+    const pin = this.deps.scene.getState().pins[id];
+    if (!pin || (!this.gm() && (!this.isVisible(id) || !this.deps.reachesPin(pin)))) return;
     this.open = id;
     this.deps.show(this.note('read', id));
   }
@@ -411,7 +418,7 @@ export class Pins {
     const icon = resolvePinIcon(values.icon);
     // Una chincheta de secuencia lleva el número o la letra que sigue; la que ya tenía uno de esa secuencia lo conserva.
     const label = !isPinLabelKind(icon) ? undefined : before?.icon === icon && before.label ? before.label : nextPinLabel(scene.pins, icon);
-    const { name: _name, label: _label, showName: _showName, readable: _readable, revealMeters: _meters, body: _body, ...kept } = before ?? { id: crypto.randomUUID(), kind: 'pin' as const, x: at!.x, y: at!.y, notePath: '' };
+    const { name: _name, label: _label, showName: _showName, readable: _readable, revealMeters: _meters, body: _body, docId: _doc, ...kept } = before ?? { id: crypto.randomUUID(), kind: 'pin' as const, x: at!.x, y: at!.y, notePath: '' };
     scene.putPin({
       ...kept,
       icon,
@@ -422,6 +429,7 @@ export class Pins {
       ...(values.revealMeters && values.revealMeters > 0 && Number.isFinite(values.revealMeters)
         ? { revealMeters: values.revealMeters } : {}),
       ...(values.body.trim() && { body: values.body }),
+      ...(values.docId && { docId: values.docId }),
     });
     if (offered.has(icon)) this.nextIcon = icon;
     this.toolChanged();

@@ -14,7 +14,7 @@ import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
 import { installBrowserHost } from './host';
 import { MapImage } from './MapImage';
 import { createSceneStore, squareGrid, type MapToken, type SceneStore, type TokenChanges, type TokenCopy } from './sceneStore';
-import { blockingWalls, isDecor } from './decor';
+import { blockingWalls, isDecor, movementBarriers } from './decor';
 import { TokenClipboard } from './TokenClipboard';
 import { TokenDialogHost, type TokenDialog } from './TokenDialog';
 import { BADGE_SHARE } from '../atlas/pixi/lighting/DoorIcons';
@@ -26,7 +26,8 @@ import { LightZonePanelHost } from './LightZonePanel';
 import { MeasurePanelHost } from './MeasurePanel';
 import { LightingSettingsHost, type LightingSettings } from './LightingSettings';
 import { dropPosition, explorationLeg, movementLimits, travelLeg } from './tokenMovement';
-import type { Point } from '../atlas/online/movement/wallCollision';
+import { reaches, type Point } from '../atlas/online/movement/wallCollision';
+import { tokenDiameterInCells } from '../atlas/pixi/token-renderer/tokenSizing';
 import { heightChipText } from '../atlas/measure/tokenHeight';
 import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
@@ -56,6 +57,8 @@ import { EventEmitter } from '../atlas/utils/typedEmitter';
 
 /** Celdas por lado del mundo vacío de una escena sin imagen. */
 const EMPTY_WORLD_CELLS = { columns: 30, rows: 20 };
+/** Un jugador abre un POI solo con un personaje al lado: a esta distancia del borde de su ficha. */
+const INTERACT_METERS = 1.5;
 
 export interface MapViewOptions {
   /** El elemento que la vista llena; su tamaño es el de la vista. */
@@ -442,6 +445,19 @@ export class MapView {
       canEdit: options.canEdit ?? (() => true),
       pinActions: id => options.pinActions?.(id) ?? [],
       fogCoverage: () => tools.fog.getCommittedCoverage(),
+      reachesPin: (pin) => {
+        const state = store.getState();
+        const reach = INTERACT_METERS * state.grid.size / state.grid.metersPerCell;
+        const walls = blockingWalls(state);
+        return Object.values(state.tokens).some((token) => {
+          if (token.hidden || isDecor(token) || !controlsToken(token)) return false;
+          const radius = Math.max(0.5, tokenDiameterInCells(token.size)) * state.grid.size / 2;
+          if (Math.hypot(token.x - pin.x, token.y - pin.y) - radius > reach) return false;
+          // El POI puede estar pegado a una pared: se mira la línea, sin el margen del cuerpo.
+          const barriers = movementBarriers(walls, map.worldRect, token);
+          return reaches({ ...barriers, gap: 0.01 }, token, pin);
+        });
+      },
       show: (note) => options.onPinNote?.(note),
       requestRender: () => scheduler.requestRender(),
     });

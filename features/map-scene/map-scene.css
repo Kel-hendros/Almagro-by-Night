@@ -517,6 +517,51 @@ button.map-scene__menu-row:disabled {
     background: color-mix(in srgb, var(--theme-accent, currentColor) 18%, transparent);
 }
 
+.map-scene__pin-doc-open {
+    margin-bottom: 0.75rem;
+}
+
+.map-scene__pin-doc-chosen {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.map-scene__pin-doc-chosen[hidden],
+.map-scene__pin-doc .atlas-input[hidden] {
+    display: none;
+}
+
+.map-scene__pin-doc-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.map-scene__pin-doc-option {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border: 0;
+    border-radius: 0.375rem;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.map-scene__pin-doc-option:hover,
+.map-scene__pin-doc-option:focus-visible {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.map-scene__pin-doc-option--new {
+    opacity: 0.8;
+}
+
 .map-scene__pin-range[hidden] {
     display: none;
 }

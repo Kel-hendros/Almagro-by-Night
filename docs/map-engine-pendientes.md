@@ -121,6 +121,31 @@ fichas con el mismo título no se confunden. La lista ofrece las fichas que quie
 Diario. El enlace por ID lo abre `open_map_pin_doc`. Los enlaces escritos a mano siguen buscando por título.
 Al abrir una ficha la nota del POI se cierra, porque la ficha se dibuja en una capa por debajo.
 
+### POI con ficha de Mundo (23 de diciembre de 2026)
+
+Decisión de Gabriel: un POI no es una ficha, es su ubicación en el mapa. No hay tipos de POI: es
+siempre un punto con nombre, ícono y nota, y puede llevar enganchada **una ficha de Mundo**
+(`docId` en `map_pins.data`). En el editor, «Ficha de Mundo» busca entre las fichas que el narrador
+puede leer o crea ahí mismo un Objeto con el nombre escrito; el POI toma el nombre de la ficha si no
+tenía uno. Las fichas no tienen ícono propio: el del POI se elige como siempre.
+
+Quien interactúa con el POI pasa a conocer la ficha, solo esa persona (`open_map_pin_doc`, que ahora
+acepta también la ficha enganchada aunque la nota no la nombre). Un jugador que abre un POI sin nota
+va directo a la ficha; con nota, ve la nota y el botón de la ficha.
+
+Un jugador abre un POI solo con un personaje suyo **al lado**: a 1,5 m o menos medidos desde el borde
+de su ficha (`INTERACT_METERS` en `MapView.ts`) y sin una pared, ventana o puerta cerrada que corte el
+paso entre los dos. Fuera de ese alcance el POI se ve pero no responde, sin aviso (pedido de Gabriel).
+La distancia de ver sigue siendo «Distancia máxima». El narrador abre cualquiera desde donde sea.
+
+| Falta | Cómo quedó listo |
+|---|---|
+| **«Llevar» un objeto.** Diseño acordado: el botón le aparece al jugador en un POI con ficha de Objeto; el pedido queda guardado en el encuentro y frena el paso de ronda (exploración) o el fin del turno (combate) hasta que el narrador aprueba o rechaza. Al aprobar, la Ubicación de la ficha pasa al personaje (`world_move`), se comparte solo con ese jugador y el POI sale del mapa. Dos pedidos por lo mismo: se aprueba uno y el otro se rechaza solo. No se anuncia quién se lo llevó. | Apoyarse en la pausa guardada de `map_combat.discovery` (`sql/map_discovery.sql`), no en el pedido de puerta, que es solo un aviso en vivo. |
+| **POI como capa** del botón Capas. | Sumar el id a `MAP_LAYERS` y a `MapLayerId`, como dice «Capas del narrador». |
+| **El alcance de 1,5 m solo lo mira la pantalla del jugador.** La base entrega la ficha a quien la pida desde un POI revelado, sin medir distancia; pasa lo mismo con «Distancia máxima». | Validarlo en `open_map_pin_doc` necesitaría la posición de la ficha y los muros en la base. |
+| **Sin probar con un jugador de verdad en la pantalla.** Se probó en «Ver como» y, aparte, la función con un jugador de prueba en la base local. | — |
+| **`open_map_pin_doc` nueva sin aplicar en producción.** Hasta aplicarla, a un jugador la ficha enganchada le dice que todavía no tiene acceso. | Es el bloque de esa función en `sql/world_documents.sql`. |
+
 | Falta | Cómo quedó listo |
 |---|---|
 | **Sin probar: un enlace que sí encuentra su revelación.** La crónica de prueba no tiene revelaciones. | `openLink` en `pin-note.js` busca en `revelations` por título (sin distinguir mayúsculas) y abre con `ABNShared.revelationScreen.showForPlayer`. Probado solo el aviso de que no existe. |
