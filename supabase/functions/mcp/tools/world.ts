@@ -24,6 +24,8 @@ const documentId = z.string().uuid().describe("ID de la ficha (de list_world)");
 const kind = z.enum(KINDS).describe(
   "Tipo de ficha: npc (PNJ), place (lugar), object (objeto), group (grupo), knowledge (conocimiento), note (nota)",
 );
+const LINK_HELP =
+  "Para nombrar otra ficha dentro del texto escribí [[doc:ID|Nombre]] con su ID (de list_world): queda como enlace y sigue andando si la ficha cambia de nombre. [[Nombre]] solo enlaza si hay una única ficha con ese título exacto. Nombrar una ficha en el texto no la relaciona: para que aparezca en «Relacionados» usá además link_world_documents.";
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
 const NOT_FOUND = "No se encontró esa ficha (o no tenés acceso).";
 
@@ -92,7 +94,7 @@ export function registerWorldTools(server: McpServer, { supabase, userId }: Tool
     {
       title: "Ficha de Mundo",
       description:
-        "Devuelve una ficha de Mundo completa: texto, etiquetas, dónde está, qué tiene adentro, relacionados, quién la ve y comentarios. Sirve también para notas y revelaciones, con su mismo ID.",
+        "Devuelve una ficha de Mundo completa (en el texto, [[doc:ID|Nombre]] es un enlace a otra ficha): texto, etiquetas, dónde está, qué tiene adentro, relacionados, quién la ve y comentarios. Sirve también para notas y revelaciones, con su mismo ID.",
       inputSchema: z.object({ document_id: documentId }),
       annotations: { readOnlyHint: true },
     },
@@ -180,13 +182,13 @@ export function registerWorldTools(server: McpServer, { supabase, userId }: Tool
       title: "Crear ficha de Mundo",
       description:
         "Crea una ficha de Mundo en una crónica. Queda privada de quien la crea hasta que se comparta con share_world_document. Pedí confirmación al usuario antes de usarla. " +
-        SUBTYPE_HELP,
+        LINK_HELP + " " + SUBTYPE_HELP,
       inputSchema: z.object({
         chronicle_id: chronicleId,
         kind,
         title: z.string().trim().min(1).max(160).describe("Título de la ficha"),
         body: z.string().max(100000).default("").describe(
-          "Texto (markdown). Acepta imágenes por enlace: ![descripción](https://...)",
+          "Texto (markdown). Enlaces a otras fichas: [[doc:ID|Nombre]]. Imágenes por enlace: ![descripción](https://...)",
         ),
         subtype: z.string().trim().max(40).optional().describe("Subtipo (opcional)"),
         tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]).describe(
@@ -220,11 +222,11 @@ export function registerWorldTools(server: McpServer, { supabase, userId }: Tool
       title: "Editar ficha de Mundo",
       description:
         "Cambia el título, el texto, el subtipo o las etiquetas de una ficha (solo lo que se indique; el resto queda igual). Hace falta ser autor o editor. El tipo de ficha no se puede cambiar. Pedí confirmación al usuario antes de usarla. " +
-        SUBTYPE_HELP,
+        LINK_HELP + " " + SUBTYPE_HELP,
       inputSchema: z.object({
         document_id: documentId,
         title: z.string().trim().min(1).max(160).optional().describe("Título nuevo"),
-        body: z.string().max(100000).optional().describe("Texto nuevo completo (markdown); reemplaza al anterior"),
+        body: z.string().max(100000).optional().describe("Texto nuevo completo (markdown); reemplaza al anterior. Enlaces a otras fichas: [[doc:ID|Nombre]]"),
         subtype: z.string().trim().max(40).nullable().optional().describe("Subtipo nuevo, o null para quitarlo"),
         tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().describe(
           "Etiquetas nuevas (reemplazan a las anteriores)",

@@ -202,7 +202,7 @@ export function registerDocumentTools(server: McpServer, { supabase, userId }: T
     {
       title: "Crear nota",
       description:
-        "Crea una nota personal tuya en una crónica (cualquier participante). Pedí confirmación al usuario antes de usarla.",
+        "Crea una nota personal tuya en una crónica (cualquier participante). Para nombrar una ficha de Mundo dentro del texto escribí [[doc:ID|Nombre]] con su ID (de list_world). Pedí confirmación al usuario antes de usarla.",
       inputSchema: z.object({
         chronicle_id: chronicleId,
         title: z.string().trim().min(1).max(160).describe("Título de la nota"),
