@@ -9,7 +9,7 @@
   ];
   const icons = {
     toggleObfuscation: "venetian-mask", toggleCondition: "feather",
-    night_shroud: "eclipse", silence_sphere: "volume-x", summonTentacles: "waves",
+    night_shroud: "eclipse", silence_sphere: "volume-x", summonTentacles: "waves", toggleSense: "eye",
   };
 
   function bind({ opening, panel, notify, gm, participants, numberBadge, preview, roster, activeId }) {
@@ -79,7 +79,8 @@
           const diameter = kind === "night_shroud";
           const current = count ? Object.values(tokens()).filter((t) => t.resource?.summonedBy === item.id).length
             : diameter ? effects.night_shroud : kind === "silence_sphere" ? effects.silence_sphere
-            : kind === "toggleObfuscation" ? effects.obfuscateActive : item.conditions?.[action.condition];
+            : kind === "toggleObfuscation" ? effects.obfuscateActive
+            : kind === "toggleSense" ? effects.senses?.[action.sense] : item.conditions?.[action.condition];
           // Se puede retirar una invocación o un área aunque luego cambie la ficha.
           // Volando también se quita desde Estados, incluso sin la disciplina Vuelo.
           if (!known.has(power) && (!current || kind === "toggleCondition")) continue;
@@ -211,6 +212,11 @@
         marker(row, grid, tracking);
       }
       shrouds.render();
+      // Los sentidos encendidos por un poder, por ficha: el motor los suma a los que la ficha ya tiene.
+      view.setSenses(roster().flatMap((row) => {
+        const on = Object.entries(row.effects?.senses || {}).filter(([, value]) => value).map(([id]) => id);
+        return on.length && row.mapTokenId && !row.isExtraAction && !row.extraActionSourceInstanceId ? [[row.mapTokenId, on]] : [];
+      }));
       view.setFlyingTokens?.(flying);
       for (const [id, mark] of marks) if (!keep.has(id)) { mark.remove(); marks.delete(id); }
       if (tracking) refreshSilence();

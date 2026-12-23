@@ -2,6 +2,7 @@
   const FALLBACK_DISCIPLINE_NAMES_BY_ID = {
     2: ["animalismo", "animalism"],
     3: ["auspex"],
+    32: ["protean", "proteismo", "proteísmo"],
     5: ["celeridad", "celerity"],
     9: ["dominacion", "dominación", "dominate"],
     10: ["extinción", "quietus"],
@@ -78,6 +79,23 @@
       disciplineName: "Vuelo",
       minLevel: 1,
       mapAction: { type: "toggleCondition", activation: "toggle", condition: "flying" },
+    },
+    // Sentidos que se encienden: el id es el del sentido en el motor del mapa (`v20Senses.ts`).
+    {
+      id: "power_auspex_heightened_senses",
+      label: "Sentidos aumentados",
+      disciplineId: 3,
+      disciplineName: "Auspex",
+      minLevel: 1,
+      mapAction: { type: "toggleSense", activation: "toggle", sense: "v20-heightened-senses" },
+    },
+    {
+      id: "power_protean_eyes_of_the_beast",
+      label: "Ojos de la Bestia",
+      disciplineId: 32,
+      disciplineName: "Protean",
+      minLevel: 1,
+      mapAction: { type: "toggleSense", activation: "toggle", sense: "v20-eyes-of-the-beast" },
     },
   ];
 
@@ -228,7 +246,8 @@
 
   function resolveAvailablePowers({ tokenId, state }) {
     const availableDisciplines = collectAvailableDisciplines({ tokenId, state });
-    return powersOf(availableDisciplines);
+    // El encuentro viejo no tiene sentidos: esos poderes son solo del mapa nuevo.
+    return powersOf(availableDisciplines).filter((power) => power.mapAction.type !== "toggleSense");
   }
 
   function powersOf(availableDisciplines) {

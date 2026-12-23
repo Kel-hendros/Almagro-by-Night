@@ -186,11 +186,27 @@ Probado en local como narrador: el diálogo, guardar Sentidos aumentados y Visi�
 5 m, y en «Ver como» el disco gris de 5 m con un enemigo adentro. Ojos de la Bestia no se probó en
 pantalla (hace falta una zona en penumbra).
 
+#### Sentidos que se encienden con una disciplina
+
+En el menú de la ficha, «Poderes» suma dos que se prenden y apagan como Ofuscación o el Manto:
+**Sentidos aumentados** (Auspex 1) y **Ojos de la Bestia** (Protean 1). Aparecen solo si el
+personaje tiene la disciplina en ese nivel; el narrador puede encenderlos igual. Quedan en los
+efectos del participante (`effects.senses`, por id de sentido), la pantalla se los pasa al motor
+(`view.setSenses`) y el motor los suma a los que la ficha ya tiene mientras duren.
+
+`sql/map_senses.sql` vuelve a definir `actor_levels`, `follower_powers` y `change_map_trait` de
+`map_magic.sql` con eso sumado. No cambia tablas ni datos. **Hay que aplicarlo en producción antes
+de subir el código**: sin eso, el poder aparece en el menú y falla al tocarlo.
+
+Probado en local como narrador: el poder aparece con Auspex 1 y no aparece Ojos de la Bestia sin
+Protean; al encenderlo, en «Ver como» el disco crece y se percibe a un enemigo a 1,1 m; al
+apagarlo vuelve al tacto. No se probó como jugador, ni Ojos de la Bestia en pantalla.
+
 | Pendiente | Cómo quedó listo |
 |---|---|
 | La ficha percibida por tacto se ve como cualquier otra | Los sentidos de tacto ya son imprecisos (`precise: false`); falta que la capa de fichas dibuje a las percibidas sin imagen ni letras. Hoy solo sabe mostrar u ocultar. |
 | Sentidos según quién es la ficha | Hoy se cargan a mano por ficha. Falta que una ficha nazca con los de su personaje o arquetipo (mortal: tacto 0,5 m; vampiro: 0,8 m). Los arquetipos (`templates`) hoy no dicen qué son: hay que sumarles sus sentidos. Los PJ tienen generación y disciplinas en la hoja. |
-| Sentidos temporales por disciplina | Encender Auspex u Ojos de la Bestia debería sumarle el sentido a la ficha mientras dure. Los efectos de cada participante del encuentro (`effects`, como el manto) son el lugar; `sensesOfToken` es donde se suman. |
+| Más sentidos por disciplina | Hoy hay dos (ver abajo). Otro se suma en tres lugares: el sentido en `V20_SENSES`, el poder en `MAP_POWERS` con `mapAction.type: "toggleSense"`, y su caso en `change_map_trait` (`sql/map_senses.sql`). |
 
 ### La ficha propia se ve a oscuras (23 de diciembre de 2026)
 

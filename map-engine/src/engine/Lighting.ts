@@ -8,7 +8,7 @@ import { lightLevelAt } from '../atlas/vision/lightLevels';
 import { LightReaches } from '../atlas/vision/lightReaches';
 import { computeVisibility, pointInPolygon } from '../atlas/vision/visibility';
 import { seenSpots, type SeenSpot } from '../atlas/vision/perception';
-import { edgeReach, v20Rules } from './v20Senses';
+import { edgeReach, NO_LIT_SENSES, v20Rules, type LitSenses } from './v20Senses';
 import { computeTokenPixelSize } from '../atlas/pixi/token-renderer/tokenSizing';
 import type { Viewport } from 'pixi-viewport';
 import type { UnlitGrid } from '../atlas/grid/gridLightingMark';
@@ -152,6 +152,8 @@ export class Lighting {
    * ocultos. El mismo objeto siempre: Atlas guarda cuentas por política.
    */
   /** Las huellas de las fichas propias que quedaron a oscuras; la misma lista mientras no cambien. */
+  private lit: LitSenses = NO_LIT_SENSES;
+  private litKey = '';
   private spots: { key: string; walls: unknown; list: SeenSpot[] } | null = null;
   private readonly playerPolicy: SightPolicy = ownPolicy((token) => this.mine(token), (token) => this.mine(token));
   /** La luz ambiente como la leen las reglas: la de la escena, con sus zonas si tiene; el mismo objeto mientras no cambien. */
@@ -174,6 +176,15 @@ export class Lighting {
 
   // Las fuentes del encuentro usan el motor de Atlas sin entrar en el historial
   // de luces permanentes ni en el editor del narrador.
+  /** Los sentidos que cada ficha tiene encendidos por un poder, mientras dure (`[id de ficha, ids de sentido]`). */
+  setSenses(lit: ReadonlyArray<readonly [string, readonly string[]]>): void {
+    const key = lit.map(([id, senses]) => `${id}=${senses.join(',')}`).sort().join('|');
+    if (key === this.litKey) return;
+    this.litKey = key;
+    this.lit = lit.length ? new Map(lit) : NO_LIT_SENSES;
+    this.dirty = true;
+  }
+
   setShrouds(lights: readonly ShroudLight[]): void {
     if (lights.length === this.shrouds.length && lights.every((light, i) => {
       const old = this.shrouds[i]!;
@@ -358,7 +369,7 @@ export class Lighting {
     const reaches = shadow ? [...ordinary, ...shadow.areas] : ordinary;
     const policy = playerView ? this.playerPolicy : GM_SIGHT_POLICY;
     // Los sentidos son los de V20; toda ficha que ve tiene además tacto.
-    const rules = v20Rules(cellSize, state.grid.metersPerCell);
+    const rules = v20Rules(cellSize, state.grid.metersPerCell, this.lit);
     const eyes = sightSources(tokens, scale, bounds, rules, policy);
     // Cada origen aporta su propia visión. Un seguidor con ojos propios no hereda
     // la inmunidad del invocador, aunque los controle el mismo jugador.
@@ -409,7 +420,7 @@ export class Lighting {
       // borde más cercano de la otra ficha esté a su alcance y sin pared en el medio. A esa ficha se
       // le muestra la huella entera (como `seenSpots`), no solo la parte que entra en el disco.
       const radiusOf = (token: MapToken): number => computeTokenPixelSize(cellSize, token.size || 1) / 2;
-      const reachOf = (token: MapToken): number => edgeReach(token.vision) / state.grid.metersPerCell * cellSize;
+      const reachOf = (token: MapToken): number => edgeReach(token.vision, this.lit.get(token.id)) / state.grid.metersPerCell * cellSize;
       const all = placedTokens(state.tokens, this.held);
       const mine = sight.all ? [] : all.filter(t => !t.hidden && !isDecor(t) && this.deps.seesFor(t) && eyes.some(eye => eye.tokenId === t.id));
       const touched = (token: MapToken): boolean => {

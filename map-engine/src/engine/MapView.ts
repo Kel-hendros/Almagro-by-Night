@@ -1057,6 +1057,11 @@ export class MapView {
     return () => { this.markerUpdates.delete(update); this.app.ticker.remove(flat); };
   }
 
+  /** Los sentidos encendidos por un poder, por ficha (`Lighting.setSenses`). */
+  setSenses(lit: ReadonlyArray<readonly [string, readonly string[]]>): void {
+    this.lighting.setSenses(lit);
+  }
+
   setShrouds(lights: readonly ShroudLight[]): void {
     this.lighting.setShrouds(lights);
   }
