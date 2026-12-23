@@ -221,7 +221,7 @@ export function registerWorldTools(server: McpServer, { supabase, userId }: Tool
     {
       title: "Editar ficha de Mundo",
       description:
-        "Cambia el título, el texto, el subtipo o las etiquetas de una ficha (solo lo que se indique; el resto queda igual). Hace falta ser autor o editor. El tipo se cambia con change_world_document_kind. Pedí confirmación al usuario antes de usarla. " +
+        "Cambia el título, el texto, el subtipo o las etiquetas de una ficha (solo lo que se indique; el resto queda igual). Hace falta ser autor o editor. El tipo de ficha no se puede cambiar. Pedí confirmación al usuario antes de usarla. " +
         LINK_HELP + " " + SUBTYPE_HELP,
       inputSchema: z.object({
         document_id: documentId,
@@ -256,45 +256,6 @@ export function registerWorldTools(server: McpServer, { supabase, userId }: Tool
       });
       if (error) return rpcFail("guardar la ficha", error);
       return ok({ id: document_id, titulo: title ?? doc.title });
-    },
-  );
-
-  server.registerTool(
-    "change_world_document_kind",
-    {
-      title: "Cambiar el tipo de una ficha",
-      description:
-        "Cambia el tipo de una ficha de Mundo (por ejemplo, un conocimiento que en realidad es un objeto o un grupo). Conserva texto, imagen, comentarios, relacionados y quién la ve; el subtipo se borra porque depende del tipo. Solo el autor. No sirve para notas, ni para convertir algo en nota. Pedí confirmación al usuario antes de usarla.",
-      inputSchema: z.object({
-        document_id: documentId,
-        kind: z.enum(["npc", "place", "object", "group", "knowledge"]).describe(
-          "Tipo nuevo: npc (PNJ), place (lugar), object (objeto), group (grupo), knowledge (conocimiento)",
-        ),
-        subtype: z.string().trim().max(40).optional().describe("Subtipo del tipo nuevo (opcional)"),
-      }),
-      annotations: { ...WRITES, idempotentHint: true },
-    },
-    async ({ document_id, kind, subtype }) => {
-      if (subtype && !SUBTYPES[kind].includes(subtype)) {
-        return fail(`Subtipo no válido para ${kind}. Opciones: ${SUBTYPES[kind].join(", ")}.`);
-      }
-      const { error } = await supabase.rpc("world_set_kind", { p_id: document_id, p_kind: kind });
-      if (error) return rpcFail("cambiar el tipo", error);
-      if (subtype) {
-        const { doc, error: readError } = await read(document_id);
-        if (readError || !doc) return rpcFail("leer la ficha", readError);
-        const saved = await supabase.rpc("world_save", {
-          p_id: document_id,
-          p_expected: doc.updated_at,
-          p_title: doc.title,
-          p_body: doc.body_markdown,
-          p_image: doc.image_url ?? null,
-          p_tags: null,
-          p_subtype_id: subtype,
-        });
-        if (saved.error) return rpcFail("guardar el subtipo", saved.error);
-      }
-      return ok({ document_id, tipo: kind, subtipo: subtype ?? null });
     },
   );
 
