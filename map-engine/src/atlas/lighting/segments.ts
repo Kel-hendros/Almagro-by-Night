@@ -32,12 +32,14 @@ export function concerns(wall: WallSegment, channel: WallChannel): boolean {
 }
 
 /** What the parts of a wall that is cut up keep of it (a door placed in it, and what is left on either side): its chain, its direction, what it blocks, limited or not, and the side a room's floor lies on. */
-export function keptByParts(wall: WallSegment): Pick<WallSegment, 'chainId' | 'direction' | 'blocks' | 'passable' | 'limited' | 'floor'> {
+export function keptByParts(wall: WallSegment): Pick<WallSegment, 'chainId' | 'direction' | 'blocks' | 'passable' | 'elevation' | 'wallHeight' | 'limited' | 'floor'> {
   return {
     ...(wall.chainId !== undefined && { chainId: wall.chainId }),
     ...(wall.direction !== undefined && { direction: wall.direction }),
     ...(wall.blocks !== undefined && { blocks: wall.blocks }),
     ...(wall.passable && { passable: true }),
+    ...(wall.elevation !== undefined && { elevation: wall.elevation }),
+    ...(wall.wallHeight !== undefined && { wallHeight: wall.wallHeight }),
     ...(wall.limited === true && { limited: true }),
     ...(wall.floor !== undefined && { floor: wall.floor }),
   };
@@ -85,7 +87,7 @@ function splitAnew(walls: readonly WallSegment[], channel?: WallChannel): Blocki
   for (const wall of walls) {
     if (blocksNothing(wall) || (channel && !concerns(wall, channel))) continue;
     if (wall.limited) limited.push(wall);
-    else if (wall.direction) oneWay.push(wall);
+    else if (wall.direction || (channel === 'light' && (wall.elevation !== undefined || wall.wallHeight !== undefined))) oneWay.push(wall);
     else twoWay.push(segOf(wall));
   }
   return { twoWay, oneWay, limited };

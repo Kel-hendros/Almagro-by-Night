@@ -1,3 +1,4 @@
+import { circleBox } from './portraitFrames';
 import { CanvasSource, Circle, Container, Sprite, Graphics, Text, Texture, type FederatedPointerEvent, type Ticker } from 'pixi.js';
 import { AnimatedPortrait, ARM, ARM_SHEET } from './animatedPortrait';
 import { flightShadow, TokenFlight } from './tokenFlight';
@@ -39,6 +40,7 @@ export interface TokenLayerDeps {
   /** Algo cambió fuera de un cuadro (llegó una imagen): hay que volver a dibujar. */
   requestRender(): void;
   canEdit(): boolean;
+  snapOnDrop(): boolean;
   bounds(): MapSize | null;
   /** Si quien mira puede mover este token. */
   canMove(token: MapToken): boolean;
@@ -89,13 +91,15 @@ export interface TokenSelection {
   ids(): readonly string[];
   set(ids: string[]): void;
   /** Si un clic suma a lo elegido en vez de reemplazarlo (`picksMore` de Atlas). */
-  more(event: FederatedPointerEvent): boolean;
+  more(event: { shiftKey: boolean }): boolean;
 }
 
 /** Un arrastre de tokens con el puntero, como lo lleva Atlas (`InteractionController`). */
 interface Drag {
   /** El token apretado: es el que sigue el puntero. */
   id: string;
+  /** Pixi escucha el documento incluso con el puntero capturado en la otra cámara. */
+  projected: boolean;
   grabX: number;
   grabY: number;
   /** Los que se llevan juntos, y dónde estaba cada uno al empezar. */
@@ -129,6 +133,7 @@ interface TokenView {
   /** El cartel de su altura, si no está en el piso. */
   chip?: HeightChip;
   animation?: AnimatedPortrait;
+  cropped?: Texture;
 }
 
 /** El nombre de un token debajo de él, como lo dibuja Atlas (`TokenUIRenderer`): un cartel redondeado contra su borde de abajo. */
@@ -195,6 +200,30 @@ export class TokenLayer {
   private readonly factory: SpriteFactory;
   /** Retratos por dirección: la textura, o null si no se pudo cargar. */
   private readonly portraits = new Map<string, Texture | null>();
+  private medallions = false;
+
+  /** El medallón 3D reemplaza el retrato plano. Atlas conserva los eventos y carteles. */
+  useMedallions(on: boolean): void {
+    this.medallions = on;
+    for (const view of this.views.values()) this.syncPortrait(view);
+    this.deps.requestRender();
+  }
+
+  private syncPortrait(view: TokenView): void {
+    const group = view.group;
+    if (!group) return;
+    for (const part of group.children) {
+      if (['tokenRing','tokenRingShadow','glassOverlay','tokenArtDisc','tokenSprite'].includes(part.label)) {
+        part.renderable = !this.medallions;
+      }
+    }
+    const radius = getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2;
+    view.root.hitArea = new Circle(0, 0, radius);
+    const plate = view.root.getChildByLabel('nameplate');
+    if (plate) plate.y = this.medallions ? radius + NAMEPLATE_HEIGHT * plate.scale.y : group.tokenSize / 2;
+    this.placeChip(view);
+  }
+
   private readonly portraitLoads = new Set<string>();
   private readonly initialsArts = new Map<string, Texture>();
   private destroyed = false;
@@ -216,7 +245,10 @@ export class TokenLayer {
     // El anillo es una imagen: hasta que carga, Atlas dibuja uno liso.
     this.factory.setTokenRingTextureReadyCallback(() => {
       for (const view of this.views.values()) {
-        if (view.group) this.factory.createTokenRing(view.group, hexColor(view.drawn.color));
+        if (view.group) {
+          this.factory.createTokenRing(view.group, hexColor(view.drawn.color));
+          if (this.medallions) this.syncPortrait(view);
+        }
       }
       deps.requestRender();
     });
@@ -265,7 +297,7 @@ export class TokenLayer {
     if (!view?.root.visible || !view.group || isDecor(view.drawn)) return null;
     const { x, y } = view.root;
     const radius = getTokenRingOuterDiameter(view.group.tokenSize, view.group.strokeWidth) / 2;
-    return { x, y, radius, lift: view.flight?.lift ?? 0 };
+    return { x, y, radius: radius, lift: view.flight?.lift ?? 0 };
   }
 
   /** El dibujo de cada token, por id: lo que la selección de Atlas mira y enmarca. */
@@ -287,7 +319,8 @@ export class TokenLayer {
 
   decorAt(x: number, y: number): string | null {
     const cell = this.deps.store.getState().grid.size;
-    for (const { drawn, root } of [...this.views.values()].reverse()) {
+    const views = [...this.views.values()].reverse().sort((a,b) => b.root.zIndex - a.root.zIndex);
+    for (const { drawn, root } of views) {
       if (root.visible && isDecor(drawn) && containsPoint(drawn, cell, x, y, root)) return drawn.id;
     }
     return null;
@@ -352,13 +385,18 @@ export class TokenLayer {
         this.views.set(token.id, created);
         continue;
       }
+      const oldFrame = view.drawn.portraitFrames?.circle, nextFrame = token.portraitFrames?.circle;
       const sameLook = view.drawn.resource === token.resource && view.drawn.name === token.name && view.drawn.size === token.size
+        && oldFrame?.x === nextFrame?.x && oldFrame?.y === nextFrame?.y && oldFrame?.zoom === nextFrame?.zoom
         && view.drawn.color === token.color && view.drawn.imageUrl === token.imageUrl && view.drawnGridSize === gridSize
         && !view.drawn.hidden === !token.hidden && !view.drawn.showNameplate === !token.showNameplate;
       if (!sameLook) this.draw(view, token, gridSize);
       else if (view.drawn.rotation !== token.rotation || view.drawn.elevation !== token.elevation) this.dress(view, token);
+      // Un cambio de luz, de atributos o de otra ficha no confirma ni cancela
+      // el recorrido propuesto. Al rechazarlo, endRemoteDrag restaura el origen.
+      const moved = view.drawn.x !== token.x || view.drawn.y !== token.y;
       view.drawn = token;
-      if (!this.remoteDrags.has(token.id) && !this.dragging?.starts.has(token.id)) view.target = { x: token.x, y: token.y };
+      if (moved && !this.remoteDrags.has(token.id) && !this.dragging?.starts.has(token.id)) view.target = { x: token.x, y: token.y };
     }
   }
 
@@ -367,8 +405,9 @@ export class TokenLayer {
     root.position.set(token.x, token.y);
     root.on('pointerdown', (event) => this.startDrag(token.id, event));
     root.on('globalpointermove', (event) => this.moveDrag(token.id, event));
-    root.on('pointerup', () => this.endDrag(token.id));
-    root.on('pointerupoutside', () => this.endDrag(token.id));
+    const release = () => { if (!this.dragging?.projected) this.endDrag(token.id); };
+    root.on('pointerup', release);
+    root.on('pointerupoutside', release);
     const view: TokenView = { root, drawn: token, drawnGridSize: gridSize, ground: { x: token.x, y: token.y }, target: { x: token.x, y: token.y }, group: null, drawing: 0 };
     this.draw(view, token, gridSize);
     this.container.addChild(root);
@@ -392,7 +431,8 @@ export class TokenLayer {
       view.root.addChild(sprite);
       view.root.hitArea = decorHitArea(token, gridSize);
       view.root.rotation = angle;
-      view.root.zIndex = -1;
+      // Mantener las piezas sobre sus muebles aun si se recarga la mesa en otro orden.
+      view.root.zIndex = -1 + Math.atan(token.resource.layer ?? 0) / Math.PI;
       this.deps.requestRender();
       return;
     }
@@ -403,23 +443,36 @@ export class TokenLayer {
     const art = this.artOf(token);
     const animation = token.imageUrl === ARM && this.portraits.get(ARM) === art
       ? new AnimatedPortrait(art, token.id) : null;
-    const texture = animation?.texture ?? art;
+    let cropped: Texture | undefined;
+    const frame = token.portraitFrames?.circle;
+    if (!animation && frame && token.imageUrl && this.portraits.get(token.imageUrl) === art) {
+      const { x, y, width: side } = circleBox(art.width, art.height, frame);
+      const size = Math.min(768, Math.ceil(side));
+      const target = textureCanvas(size, size);
+      if (target) {
+        target.context.drawImage(art.source.resource, x-side/2, y-side/2, side, side, 0, 0, size, size);
+        cropped = new Texture({ source: new CanvasSource({ resource: target.canvas, autoGenerateMipmaps: true }) });
+      }
+    }
+    const texture = animation?.texture ?? cropped ?? art;
     void this.factory.createTokenSprite(entity, texture, heldArt(texture)).then((group) => {
       if (this.destroyed || drawing !== view.drawing || view.root.destroyed) {
         this.factory.destroyTokenSprite(group);
         animation?.texture.destroy(false);
+        cropped?.destroy(true);
         return;
       }
       this.clearView(view);
       view.group = group;
       if (animation) view.animation = animation;
+      if (cropped) view.cropped = cropped;
       view.root.addChild(group);
       // Un token oculto lo ve solo el narrador: a medias y con el ojo tachado, como en Atlas.
       group.alpha = token.hidden ? HIDDEN_TOKEN_ALPHA : 1;
       this.hiddenIcon.update(group, !!token.hidden);
       if (token.showNameplate && token.name.trim()) view.root.addChild(nameplate(token.name.trim(), group.tokenSize));
       // El grupo de Atlas no atiende al puntero: el token se agarra de todo su círculo, anillo incluido.
-      view.root.hitArea = new Circle(0, 0, getTokenRingOuterDiameter(group.tokenSize, group.strokeWidth) / 2);
+      this.syncPortrait(view);
       this.dress(view, view.drawn);
       this.deps.onShownChange?.();
     });
@@ -467,6 +520,8 @@ export class TokenLayer {
     view.group = null;
     view.animation?.texture.destroy(false);
     delete view.animation;
+    view.cropped?.destroy(true);
+    delete view.cropped;
   }
 
   /** El retrato del token si ya cargó; si no, sus iniciales, y el retrato se pide. */
@@ -511,11 +566,26 @@ export class TokenLayer {
 
   private startDrag(id: string, event: FederatedPointerEvent): void {
     const view = this.views.get(id);
-    if (!view || event.button !== 0 || !this.deps.canMove(view.drawn)) return;
-    // El mapa no se desplaza mientras se lleva un token.
+    if (event.button !== 0 || this.dragging || !view || !this.deps.canMove(view.drawn)) return;
     event.stopPropagation();
+    this.beginDrag(id, view, this.deps.viewport.toWorld(event.global), event, false);
+  }
+
+  /** El arrastre en perspectiva parte de la base de la ficha, aunque se agarre por la cara. */
+  grabProjected(id: string, event: PointerEvent) {
+    const view = this.views.get(id);
+    if (event.button !== 0 || this.dragging || !view?.root.visible || !this.deps.canMove(view.drawn)) return;
+    const origin = this.deps.canEdit() ? view.ground : view.drawn;
+    this.beginDrag(id, view, origin, event, true);
+    return {
+      move: (point: { x: number; y: number }, alt: boolean) => this.moveTo(id, point, alt),
+      release: () => this.endDrag(id),
+      cancel: () => this.cancelDrag(id),
+    };
+  }
+
+  private beginDrag(id: string, view: TokenView, world: { x: number; y: number }, event: { shiftKey: boolean }, projected: boolean): void {
     this.deps.viewport.plugins.pause('drag');
-    const world = this.deps.viewport.toWorld(event.global);
     // Qué se lleva y qué pasa con lo elegido, como en Atlas (`prepareInteraction`).
     const decor = isDecor(view.drawn);
     if (decor) this.deps.selection?.set([]);
@@ -546,7 +616,7 @@ export class TokenLayer {
     }
     const grabbed = starts.get(id)!;
     this.dragging = {
-      id, grabX: world.x - grabbed.x, grabY: world.y - grabbed.y, starts, moved: false, selectsOnRelease, deselectsOnRelease: leaves,
+      id, projected, grabX: world.x - grabbed.x, grabY: world.y - grabbed.y, starts, moved: false, selectsOnRelease, deselectsOnRelease: leaves,
       // Con Mayús, arrastrar gira lo que se lleva en vez de moverlo (`turnsOnDrag` de Atlas).
       turns: event.shiftKey && !!this.deps.turning?.allowed(),
     };
@@ -558,33 +628,37 @@ export class TokenLayer {
   }
 
   private moveDrag(id: string, event: FederatedPointerEvent): void {
+    if (this.dragging?.id === id && !this.dragging.projected) this.moveTo(id, this.deps.viewport.toWorld(event.global), event.altKey);
+  }
+
+  private moveTo(id: string, world: { x: number; y: number }, alt: boolean): void {
     const drag = this.dragging;
     if (drag?.id !== id) return;
     const view = this.views.get(id);
     const start = drag.starts.get(id);
     if (!view || !start) return;
-    const world = this.deps.viewport.toWorld(event.global);
     const x = world.x - drag.grabX;
     const y = world.y - drag.grabY;
     const first = !drag.moved;
     if (first) {
       const scale = this.deps.viewport.scale.x || 1;
-      if (Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
+      // Sala ya aplicó el umbral en píxeles de su cámara. El zoom cenital no interviene.
+      if (!drag.projected && Math.hypot(x - start.x, y - start.y) * scale < DRAG_THRESHOLD_PX) return;
       drag.moved = true;
       if (drag.turns) this.beginTurn(drag);
       else if (!isDecor(view.drawn)) this.deps.ruler?.begin(id, start);
     }
     if (drag.turn) {
-      this.turnTo(drag.turn, world, event.altKey);
+      this.turnTo(drag.turn, world, alt);
       return;
     }
-    const limits = this.movementLimits();
     const dx = x - start.x;
     const dy = y - start.y;
     for (const [each, from] of drag.starts) {
       const other = this.views.get(each);
       if (!other) continue;
       // La visión, la regla y el arrastre remoto reciben solo el punto alcanzado.
+      const limits = this.movementLimits(other.drawn);
       const target = dragPosition(limits, first ? from : other.target, { x: from.x + dx, y: from.y + dy });
       const limited = !this.deps.canEdit() && each === drag.id ? this.deps.limitDrag?.(each, target) : undefined;
       if (each === drag.id) drag.limitedDrop = limited?.drop;
@@ -598,8 +672,34 @@ export class TokenLayer {
     this.deps.onShownChange?.();
   }
 
-  private movementLimits() {
-    return movementLimits(this.deps.canEdit(), blockingWalls(this.deps.store.getState()), this.deps.bounds());
+  private movementLimits(token: MapToken) {
+    return movementLimits(this.deps.canEdit(), blockingWalls(this.deps.store.getState()), this.deps.bounds(), token);
+  }
+
+  private cancelDrag(id: string): void {
+    const drag = this.dragging;
+    if (drag?.id !== id) return;
+    this.dragging = null;
+    this.deps.viewport.plugins.resume('drag');
+    this.deps.ruler?.end();
+    if (drag.turn) {
+      for (const mark of drag.turn.marks) mark.destroy();
+      for (const [key, rotation] of drag.turn.before) this.deps.store.getState().patchToken(key, { rotation });
+    }
+    for (const key of drag.starts.keys()) {
+      const view = this.views.get(key);
+      if (!view) continue;
+      const { x, y } = view.drawn;
+      view.target = { x, y };
+      this.place(view, x, y);
+      this.permissions(view, view.drawn);
+      if (drag.moved && !drag.turn) {
+        this.deps.onDrag(key, x, y);
+        this.deps.onCancelDrag(key);
+      }
+    }
+    this.deps.onShownChange?.();
+    this.deps.requestRender();
   }
 
   private endDrag(id: string): void {
@@ -625,15 +725,15 @@ export class TokenLayer {
       if (drag.turn) this.endTurn(drag.turn);
       return;
     }
-    const limits = this.movementLimits();
     // moveToken dispara sync() de inmediato y restablece los destinos de los demás.
     // Primero resolver el ajuste de todo el grupo, luego publicar una sola vez.
     const positions: TokenPosition[] = [];
     for (const each of drag.starts.keys()) {
       const other = this.views.get(each);
       if (!other) continue;
+      const limits = this.movementLimits(other.drawn);
       const snapped = each === drag.id && drag.limitedDrop ? drag.limitedDrop
-        : isDecor(other.drawn) ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
+        : isDecor(other.drawn) || !this.deps.snapOnDrop() ? other.target : dropPosition(limits, other.target, other.drawn.size, this.deps.grid);
       other.target = snapped;
       positions.push({ id: each, x: snapped.x, y: snapped.y });
     }

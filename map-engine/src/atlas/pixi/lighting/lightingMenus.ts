@@ -20,6 +20,7 @@ export interface LightingMenuContext {
   lightAt: (worldX: number, worldY: number) => string | null;
   duplicateLight(lightId: string): void;
   blockingMenu(ids: string[]): ContextMenuEntry;
+  heightMenu(ids: string[]): ContextMenuEntry;
 }
 
 /**
@@ -148,7 +149,7 @@ export function showWallMenu(context: LightingMenuContext, worldX: number, world
     children: [direction(t('wall.blockBoth'), undefined), direction(t('wall.allowLeft'), 'left'), direction(t('wall.allowRight'), 'right')],
   });
 
-  entries.push(context.blockingMenu(selected));
+  entries.push(context.blockingMenu(selected), context.heightMenu(selected));
   // A hedge or a low wall: on while every selected wall is limited, and then takes it from all of them.
   if (LIMITED_WALLS) {
     const allLimited = selected.every((id) => readWall(allWalls[id])?.limited);

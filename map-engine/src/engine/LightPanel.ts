@@ -368,6 +368,13 @@ export class LightPanelHost {
       direction: { degrees: light.rotation ?? 0, set: (rotation) => patch({ rotation }) },
       settled: () => this.makeWay(light.id),
     });
+    const elevation = light.elevation ?? 0;
+    fields.splice(1, 0, {
+      id: 'elevation', section: fields[0]!.section, type: 'slider', label: 'Elevación',
+      value: elevation, display: elevation.toLocaleString('es-AR') + ' m', disabled: false,
+      min: Math.min(-5, elevation), max: Math.max(10, elevation), step: .1,
+      set: (value) => patch({ elevation: value || undefined }),
+    });
     // Cuándo alumbra va al final; en una luz común, antes de "Eclipsa a otras".
     if (light.emission.darkness) return [...fields, shines(1)];
     return [...fields.slice(0, -1), shines(2), fields[fields.length - 1]!];
@@ -394,7 +401,7 @@ export class LightPanelHost {
     const side = this.side;
     const map = canvas.getBoundingClientRect();
     const at = viewport.toScreen(light.x, light.y);
-    const anchor = { x: map.left + at.x, y: map.top + at.y };
+    const anchor = { x: map.left + at.x, y: map.top + at.y * map.height / viewport.screenHeight };
     const handlesOf = (cone: VisionCone | undefined): { x: number; y: number }[] =>
       ringHandlePoints({ center: anchor, radius: { bright: bright * zoom, dim: dim * zoom }, ...(cone && { cone }) }, 1);
     const input = {

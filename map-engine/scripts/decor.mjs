@@ -53,6 +53,23 @@ try {
   state().putToken({ id: 'pj', name: 'PJ', ...start, size: 1, color: 1 });
   assert.equal(walls(), cached);
   assert(containsPoint(car(), 50, 280, 150));
+  // Una pieza importada no cambia hasta el primer clic. Desde ahí el giro
+  // avanza hacia la marca siguiente en la dirección elegida.
+  for (const [initial, label, up, down] of [
+    [6.87549, '7°', 15, 0], [-11.4592, '349°', 0, 345], [359.99, '0°', 15, 345],
+    [345, '345°', 0, 330], [-90, '270°', 285, 255], [720, '0°', 15, 345],
+  ]) {
+    state().patchToken('car', { rotation: initial });
+    const rotation = menu()[0].children()[1].stepper;
+    assert.equal(rotation.value, label);
+    assert.equal(car().rotation, initial);
+    rotation.onIncrement();
+    assert.equal(car().rotation, up);
+    state().patchToken('car', { rotation: initial });
+    rotation.onDecrement();
+    assert.equal(car().rotation, down);
+  }
+  state().patchToken('car', { rotation: 0 });
   const [width, turn] = menu()[0].children();
   for (let i = 0; i < 6; i++) turn.stepper.onIncrement();
   assert.equal(car().rotation, 90);

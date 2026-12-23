@@ -294,6 +294,18 @@ html.embed-mode .mesa-head:has(#map-scene-status.hidden) {
     pointer-events: auto;
 }
 
+/* El submenú se vuelve a colocar en cada clic. Reservar el espacio del valor
+   mantiene ambos botones debajo del puntero al cambiar la cantidad de cifras. */
+.map-scene__ctx .atlas-ctx-stepper__value {
+    width: 7ch;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.map-scene__ctx:has(.atlas-ctx-stepper) {
+    max-width: min(320px, 100vw - 16px);
+}
+
 .map-scene__ctx .atlas-ctx-item[hidden] {
     display: none;
 }
@@ -2276,6 +2288,8 @@ button.turn-person:hover {
     user-select: none;
     animation: ping-life 2.8s both;
 }
+.map-ping.is-spatial .map-ping-ankh,
+.map-ping.is-spatial .map-ping-halo { display: none; }
 .map-ping-halo, .map-ping-halo::before, .map-ping-halo::after {
     content: "";
     position: absolute;
@@ -2353,4 +2367,149 @@ button.turn-person:hover {
     .map-ping, .map-ping-ankh, .map-ping-halo::before, .map-ping-halo::after { animation: none; }
     .map-ping-halo::before { inset: 15px; }
     .map-ping-halo::after { opacity: .45; }
+}
+
+.map-scene__canvas .mesa-volume,
+.mesa-volume-loading {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.mesa-volume-loading {
+    display: grid;
+    place-items: center;
+    color: var(--color-text-secondary);
+    background: var(--color-bg-surface);
+    z-index: 2;
+}
+.mesa-volume:is([data-camera="room"], [data-camera="first"]) {
+    z-index: 1;
+    touch-action: none;
+    cursor: default;
+}
+.mesa-volume[data-camera="plan"] { pointer-events: none; }
+.mesa-volume + canvas { position: relative; }
+#map-scene-canvas.is-free-camera #map-scene-toolbar {
+    display: none;
+}
+.mesa-openings, .mesa-rulers, .mesa-rulers svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: hidden;
+}
+.mesa-openings { z-index: 2; }
+.mesa-openings [data-opening]:not([data-request]) { opacity: .74; }
+.mesa-rulers {
+    z-index: 2;
+    font: 600 13px var(--app-font-body);
+}
+.mesa-rulers path {
+    fill: none;
+    stroke: var(--interactive-accent, var(--color-accent));
+    stroke-width: 3px;
+    filter: drop-shadow(0 1px 1px var(--color-bg-surface));
+}
+.mesa-rulers circle {
+    fill: var(--interactive-accent, var(--color-accent));
+    stroke: var(--color-text-primary);
+    stroke-width: 1.5px;
+}
+.mesa-rulers :is(strong, small) {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 6px;
+    background: var(--color-bg-surface);
+    color: var(--color-text-primary);
+    padding: 3px 7px;
+    white-space: nowrap;
+}
+
+/* Encuadres del editor de fichas. El arco mantiene la misma escala hasta 2,18 m. */
+.token-portraits__pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.token-portraits__item {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+}
+.token-portraits canvas {
+    width: 100%;
+    max-width: 196px;
+    justify-self: center;
+    border-radius: 8px;
+    background: radial-gradient(ellipse at 50% 40%, #293533, #101719 82%);
+    box-shadow: inset 0 0 0 1px var(--color-border-subtle);
+}
+.token-portraits canvas.is-draggable { cursor: grab; touch-action: none; }
+.token-portraits canvas.is-draggable:active { cursor: grabbing; }
+.token-portraits__controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.token-portraits__controls input[type=range] {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+    accent-color: var(--color-accent);
+}
+.token-portraits__controls output {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.token-portraits__controls .btn { width: 26px; height: 26px; }
+
+/* El panel 3D pasa del arco al disco con la cámara. */
+.mesa-token {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    pointer-events: none;
+    box-sizing: border-box;
+}
+.mesa-token.is-hidden-token > span:not(:empty) {
+    border-style: dashed;
+    color: var(--color-text-secondary);
+}
+.mesa-token > span:not(:empty) {
+    position: absolute;
+    top: calc(100% + 9px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 7px;
+    max-width: 180px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font: 600 12px/1.3 var(--app-font-body);
+    background: color-mix(in srgb, var(--color-bg-base) 92%, transparent);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 8px;
+    box-shadow: 0 1px 4px #0008;
+}
+/* En la mesa 3D solo queda la flecha de turno junto a los estados. */
+.map-scene__canvas:has(.mesa-volume[data-ready]) .turn-spotlight { display: none; }
+.map-scene__canvas:has(.mesa-volume[data-ready]) .turn-marker {
+    border: 0;
+    box-shadow: none;
+    transform: translate(-50%, -50%);
+}
+.map-scene__canvas:has(.mesa-volume[data-ready]) .turn-marker.has-badges::before { top: -36px; }
+.map-traits.is-spatial { z-index: 3; }
+.map-traits.is-spatial .map-traits__badges { bottom: calc(var(--half-height) + 4px); }
+.map-traits.is-spatial :is(.map-silence-badge, .token-serial) { top: calc(var(--half-height) * .76); }
+.map-traits.is-spatial .map-traits__area,
+.map-scene__canvas:has(.mesa-volume:is([data-camera="room"], [data-camera="first"])) .travel-area {
+    display: none;
 }

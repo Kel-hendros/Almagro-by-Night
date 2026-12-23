@@ -3,10 +3,11 @@ import './locale';
 import { Application } from 'pixi.js';
 import { Viewport } from 'pixi-viewport';
 import { GridSystem } from '../atlas/grid/GridSystem';
-import { RenderScheduler } from '../atlas/pixi/RenderScheduler';
+import { addBeforeRender, RenderScheduler } from '../atlas/pixi/RenderScheduler';
+import { MouseDrag } from '../atlas/pixi/input/MouseDrag';
 import { SmoothDecelerate } from '../atlas/pixi/SmoothDecelerate';
 import { SmoothWheelZoom } from '../atlas/pixi/SmoothWheelZoom';
-import { fitMapRect, refitZoomRange } from '../atlas/pixi/fitMapRect';
+import { fitMapRect, mapFit, refitZoomRange } from '../atlas/pixi/fitMapRect';
 import { DragRuler } from '../atlas/pixi/token-renderer/DragRuler';
 import { DragRulerView } from '../atlas/pixi/token-renderer/DragRulerView';
 import { MAX_ZOOM, MIN_ZOOM } from '../atlas/pixi/zoomRange';
@@ -26,6 +27,7 @@ import { MeasurePanelHost } from './MeasurePanel';
 import { LightingSettingsHost, type LightingSettings } from './LightingSettings';
 import { dropPosition, explorationLeg, movementLimits, travelLeg } from './tokenMovement';
 import type { Point } from '../atlas/online/movement/wallCollision';
+import { heightChipText } from '../atlas/measure/tokenHeight';
 import { followTokensWithMeasures } from '../atlas/measure/measureFollowers';
 import { atlasGrid, createAtlasStore, type AtlasStore, type MapMenuEntry } from './atlasStore';
 import { resolveMeasurementSettings } from '../atlas/grid/measurementFormat';
@@ -116,6 +118,17 @@ export interface MapViewOptions {
   onTokenDialog?(dialog: TokenDialog | null): void;
 }
 
+// En perspectiva la silueta de una ficha deja de ser un círculo. Las distancias
+// de reglas siguen usando su centro en el plano, incluso fuera de la cámara.
+type FloorRange =
+  | { kind: 'silence'; tokenId: string; radius: number }
+  | { kind: 'travel'; tokenId: string; x: number; y: number; radius: number; free: number };
+
+interface TokenMarker {
+  x: number; y: number; radius: number; halfHeight: number; topX: number; bottomX: number;
+  caption: boolean; groundX: number; groundY: number;
+}
+
 /** La vista de un mapa de encuentro: fondo, grilla y tokens sobre un lienzo WebGL. */
 export class MapView {
   readonly store: SceneStore;
@@ -140,6 +153,14 @@ export class MapView {
   private drawing: Drawing | null = null;
   private pins: Pins | null = null;
   private laser: Laser | null = null;
+  private floorBounds: { x: number; y: number; width: number; height: number } | undefined;
+  private readonly floorRanges = new Set<() => FloorRange | null>();
+  private readonly tokenCues = { turn: '', hover: '', picked: '' };
+  private markerPositions: ReadonlyMap<string, TokenMarker> | null = null;
+  private readonly markerUpdates = new Set<() => void>();
+  private stopProjection: (() => void) | undefined;
+  private isPlayerView = () => false;
+  private ownsToken: (token: MapToken) => boolean = () => false;
   private fogOpacity = DEFAULT_GM_FOG_OPACITY;
 
   private constructor(
@@ -154,7 +175,7 @@ export class MapView {
     private readonly measuring: Measuring,
     private readonly atlas: AtlasStore,
     store: SceneStore,
-    container: HTMLElement,
+    private readonly container: HTMLElement,
   ) {
     this.store = store;
     this.resizeObserver = new ResizeObserver(() => this.resize(container.clientWidth, container.clientHeight));
@@ -174,6 +195,7 @@ export class MapView {
       width,
       height,
       backgroundColor: 0x0e0d10,
+      backgroundAlpha: 0, // WebGL debe admitir transparencia al componer sobre un mapa GLB.
       antialias: true,
       // La iluminación lee lo dibujado debajo de ella, y en WebGL eso pide dibujar a través de un buffer intermedio.
       useBackBuffer: true,
@@ -182,6 +204,7 @@ export class MapView {
       powerPreference: 'high-performance',
       accessibilityOptions: { activateOnTab: false },
     });
+    app.renderer.background.alpha = 1;
     container.appendChild(app.canvas);
     app.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     // Desde acá el lienzo se redibuja solo cuando algo cambió, no en cada cuadro.
@@ -197,7 +220,9 @@ export class MapView {
     });
     viewport.enableRenderGroup();
     app.stage.addChild(viewport);
-    viewport.drag({ mouseButtons: 'all' }).pinch();
+    // Para ambos roles y todas las herramientas el izquierdo queda libre para interactuar.
+    viewport.plugins.add('drag', new MouseDrag(viewport, { mouseButtons: 'right', pressDrag: true }));
+    viewport.pinch();
     viewport.clampZoom({ minScale: MIN_ZOOM, maxScale: MAX_ZOOM });
     viewport.plugins.add('decelerate', new SmoothDecelerate(viewport));
     viewport.plugins.add('wheel', new SmoothWheelZoom(
@@ -233,6 +258,7 @@ export class MapView {
       requestRender: () => scheduler.requestRender(),
       canEdit: options.canEdit ?? (() => true),
       bounds: () => map.worldRect,
+      snapOnDrop: () => atlas.store.getState().toolSwitches.selectSnap,
       canMove: (token) => isDecor(token)
         ? (options.canEdit?.() ?? true) && !options.playerView?.() && !token.resource.locked
         : (options.canMove?.(token) ?? true),
@@ -439,6 +465,8 @@ export class MapView {
     }
     ruler.current = new DragRuler(new TurnRulerView(viewport, tokens.container), grid, atlas.store, atlas.measurement, () => true, () => dragDistance.on, atlas.movement);
     const view = new MapView(app, scheduler, viewport, map, grid, tokens, lighting, tools, measuring.current, atlas, store, container);
+    view.isPlayerView = playerView;
+    view.ownsToken = controlsToken;
     view.dragRuler = ruler.current;
     view.drawing = drawing;
     view.pins = pins;
@@ -943,12 +971,40 @@ export class MapView {
     return true;
   }
 
+  /** La pantalla determina qué radios corresponden al rol y al turno actuales. */
+  trackFloorRange(read: () => FloorRange | null): () => void {
+    this.floorRanges.add(read);
+    return () => { this.floorRanges.delete(read); };
+  }
+
+  /** Señales locales de la interfaz. No modifican la ficha ni las luces de la escena. */
+  setTokenCue(kind: 'turn' | 'hover' | 'picked', id?: string | null): void {
+    this.tokenCues[kind] = id ?? '';
+  }
+
+  projectTokenMarkers(positions: ReadonlyMap<string, TokenMarker> | null): void {
+    if (!positions && !this.markerPositions) return;
+    this.markerPositions = positions;
+    for (const update of this.markerUpdates) update();
+  }
+
   /** Un aura puede seguir en pantalla aunque su centro ya esté fuera. El margen en
    * píxeles de mundo no revela tokens ocultos ni fuera del campo de visión. */
-  followToken(id: string, place: (x: number, y: number, radius: number, scale: number, lift: number) => void,
+  followToken(id: string, place: (x: number, y: number, radius: number, scale: number, lift: number, marker?: TokenMarker) => void,
     areaRadius = 0): () => void {
     let lastX = NaN, lastY = NaN, lastRadius = NaN, lastLift = NaN;
+    let previous: TokenMarker | null | undefined = null;
     const update = () => {
+      if (this.markerPositions) {
+        const marker = this.markerPositions.get(id);
+        if (marker === previous && Number.isNaN(lastRadius)) return;
+        previous = marker;
+        lastRadius = NaN;
+        if (marker) place(marker.x, marker.y, marker.radius, 1, 0, marker);
+        else place(0, 0, 0, 1, 0);
+        return;
+      }
+      previous = null;
       const token = this.tokens.visibleToken(id);
       if (!token) {
         if (lastRadius !== 0) place(0, 0, 0, this.viewport.scale.x, 0);
@@ -970,9 +1026,11 @@ export class MapView {
       lastRadius = r;
       place(x, y, r, this.viewport.scale.x, lift);
     };
+    const flat = () => { if (!this.markerPositions) update(); };
     update();
-    this.app.ticker.add(update);
-    return () => { this.app.ticker.remove(update); };
+    this.markerUpdates.add(update);
+    this.app.ticker.add(flat);
+    return () => { this.markerUpdates.delete(update); this.app.ticker.remove(flat); };
   }
 
   setShrouds(lights: readonly ShroudLight[]): void {
@@ -1001,11 +1059,11 @@ export class MapView {
   }
 
   /** Durante el arrastre medir hasta la misma casilla que se confirmaría al soltar. */
-  travelLeg(path: Point[], point: Point, previewSize?: number, remaining?: number) {
+  travelLeg(path: Point[], point: Point, previewSize?: number, remaining?: number, tokenId?: string) {
     const state = this.store.getState();
     const { size, metersPerCell } = state.grid;
-    const limits = movementLimits(this.canEdit(), blockingWalls(state), this.map.worldRect);
-    const end = previewSize === undefined ? point : dropPosition(limits, point, previewSize, this.grid);
+    const limits = movementLimits(this.canEdit(), blockingWalls(state), this.map.worldRect, tokenId ? state.tokens[tokenId] : undefined);
+    const end = previewSize === undefined || !this.selectSnap ? point : dropPosition(limits, point, previewSize, this.grid);
     if (remaining !== undefined) return explorationLeg(limits, path, point, end, metersPerCell / size, remaining);
     return travelLeg(limits, path, point, end, metersPerCell / size);
   }
@@ -1058,9 +1116,20 @@ export class MapView {
     this.scheduler.requestRender();
   }
 
+  /** Mantener el punto de mira al volver del tablero en perspectiva. */
+  centerFloor(x: number, y: number): void {
+    this.viewport.moveCenter(x, y);
+    this.scheduler.requestRender();
+  }
+
   /** Encuadra el mapa entero. */
   fit(): void {
-    if (this.map.worldRect) fitMapRect(this.viewport, this.map.worldRect);
+    const rect = this.map.worldRect;
+    if (this.floorBounds) {
+      const fit = mapFit(this.viewport, this.floorBounds);
+      this.viewport.setZoom(fit.scale);
+      this.viewport.moveCenter(fit.x, fit.y);
+    } else if (rect) fitMapRect(this.viewport, rect);
     this.measuring.zoomed();
   }
 
@@ -1145,6 +1214,7 @@ export class MapView {
   }
 
   destroy(): void {
+    this.stopProjection?.();
     this.resizeObserver.disconnect();
     this.endGridAlignment();
     this.lightPanel?.destroy();
@@ -1171,6 +1241,90 @@ export class MapView {
     // El visor se va antes que la aplicación: al destruirse suelta su paso del reloj, que la aplicación destruye primero.
     this.viewport.destroy({ children: true });
     this.app.destroy({ removeView: true }, { children: true });
+  }
+
+  /** El visor aporta el blanco y las coordenadas. Atlas resuelve permisos, movimiento y acciones. */
+  grabToken(id: string, event: PointerEvent) {
+    if (this.tool !== 'move') return;
+    return this.tokens.grabProjected(id, event);
+  }
+
+  useDoor(id: string): void {
+    this.tools.useDoor(id);
+  }
+
+  showTokenMenu(id: string, event: PointerEvent): void {
+    if (this.tool === 'move' && this.tokens.visibleToken(id)) this.tools.tokenMenu(id)(event);
+  }
+
+  projectMeasure(event: PointerEvent, point: { x: number; y: number }): void {
+    if (this.tool === 'measure') this.measuring.projectPointer(event, point);
+  }
+
+  cancelProjectedMeasure(): void {
+    this.measuring.cancelProjected();
+  }
+
+  spatialRulers() {
+    return this.measuring.spatialRulers();
+  }
+
+  /** La ortográfica usa exactamente el plano interactivo de Atlas. */
+  projectFloor(draw?: (frame: ReturnType<MapView['projectionFrame']>) => void,
+    bounds?: { x: number; y: number; width: number; height: number }): void {
+    this.stopProjection?.();
+    this.projectTokenMarkers(null);
+    this.tokens.useMedallions(!!draw);
+    this.floorBounds = bounds;
+    if (bounds) this.fit();
+    this.app.renderer.background.color = draw ? 0 : 0x0e0d10;
+    this.app.renderer.background.alpha = draw ? 0 : 1;
+    this.map.layer.visible = !draw;
+    this.grid.setEnabled(!draw);
+    this.lighting.useSpatialMap(!!draw);
+    this.weather?.useSpatialMap(!!draw);
+    if (draw) {
+      const stop = addBeforeRender(this.app, () => {
+        this.showFlatHighlights(false);
+        draw(this.projectionFrame());
+      }, 2);
+      this.stopProjection = () => { stop(); this.showFlatHighlights(true); };
+    } else this.stopProjection = undefined;
+    this.scheduler.requestRender();
+  }
+
+  // Los retratos 3D ya indican la selección en su material, incluso en cenital.
+  // Conservar el recuadro de grupo, el lazo y las marcas de dibujos y objetos.
+  private showFlatHighlights(flat: boolean): void {
+    if (!this.selection) return;
+    const ids = this.atlas.store.getState().selectedIds;
+    if (!ids.length) return;
+    const layer = this.viewport.getChildByLabel('selectionHighlights');
+    if (!layer) return;
+    const { tokens } = this.store.getState();
+    const show = flat || ids.some(id => !tokens[id] || isDecor(tokens[id]));
+    for (const child of layer.children) {
+      if (child.label === 'selectionHighlight') child.renderable = show;
+    }
+  }
+
+  private projectionFrame() {
+    const state = this.store.getState();
+    const player = this.isPlayerView();
+    const snapshot = this.lighting.projection;
+    const fog = player ? this.tools.fog.getCommittedCoverage() : null;
+    const visible = (x: number, y: number) => !player ||
+      (!!snapshot?.player && snapshot.visible({ x, y }) && !fog?.covers({ x, y }));
+    return {
+      gridOpacity: this.grid.getOptions().alpha ?? state.grid.alpha,
+      ranges: this.floorRanges, tokenCues: this.tokenCues,
+      doorsInReach: this.tools.doorsInReach, badgeShare: BADGE_SHARE,
+      state, player, snapshot, fog, visible, owns: this.ownsToken, bounds: this.map.worldRect,
+      center: this.viewport.center, zoom: this.viewport.scale.x,
+      width: this.app.screen.width, height: this.app.screen.height,
+      heightLabel: (token: MapToken) => heightChipText(token, this.atlas.measurement()),
+      tokenAt: (id: string) => this.tokens.visibleToken(id),
+    };
   }
 
   private resize(width: number, height: number): void {

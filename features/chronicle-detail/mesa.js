@@ -119,6 +119,24 @@
     let allEncounters = [];
     let currentFilter = "active";
 
+    const importBtn = document.getElementById("cd-mesa-import");
+    const scenarioFile = document.getElementById("cd-mesa-scenario-file");
+    if (importBtn && scenarioFile) {
+      importBtn.classList.remove("hidden");
+      importBtn.onclick = () => scenarioFile.click();
+      scenarioFile.onchange = async () => {
+        const file = scenarioFile.files[0];
+        scenarioFile.value = "";
+        if (!file) return;
+        try {
+          const { showImport } = await import("./scenario/dialog.js");
+          if (importBtn.isConnected) await showImport(file, config, openEncounter);
+        } catch (error) {
+          console.error("Importar escenario", error);
+          await global.ABNShared.modal.alert("No se pudo abrir el importador de escenarios.");
+        }
+      };
+    }
     createBtn.classList.remove("hidden");
     filtersWrap.classList.remove("hidden");
 

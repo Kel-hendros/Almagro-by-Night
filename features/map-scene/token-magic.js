@@ -153,10 +153,11 @@
       anchor.append(badges);
       const mark = { key, visible: false };
       marks.set(id, mark);
-      let range = 0;
+      let range = 0, stopFloor;
       if (silent) {
         const action = global.AEEncounterPowers.getPowerById("power_quietus_silence_sphere").mapAction;
         range = action.radiusMeters * grid.size / grid.metersPerCell;
+        stopFloor = view.trackFloorRange?.(() => ({ kind: "silence", tokenId: id, radius: action.radiusMeters }));
         const ring = document.createElement("span");
         ring.className = "map-traits__area is-silent";
         ring.setAttribute("aria-hidden", "true");
@@ -177,23 +178,26 @@
       }
       if (row.serial) anchor.append(numberBadge(row.token, row.serial));
       panel.before(anchor);
-      const unfollow = view.followToken(id, (x, y, radius, scale, lift = 0) => {
+      const unfollow = view.followToken(id, (x, y, radius, scale, lift = 0, marker) => {
         anchor.hidden = !radius;
         if (tracking) {
-          mark.visible = !!radius;
-          mark.x = x;
-          mark.y = y + lift;
+          // En perspectiva los píxeles de pantalla ya no miden distancias.
+          mark.visible = !!marker || !!radius;
+          mark.x = marker?.groundX ?? x;
+          mark.y = marker?.groundY ?? y + lift;
           mark.range = range * scale;
           if (silent) refreshSilence();
           else updateSilence(mark);
         }
         if (!radius) return;
+        anchor.classList.toggle("is-spatial", !!marker);
+        anchor.style.setProperty("--half-height", (marker?.halfHeight ?? radius) + "px");
         anchor.style.transform = "translate(" + x + "px," + y + "px)";
         if (silent) anchor.style.setProperty("--flight-lift", lift + "px");
         anchor.style.setProperty("--scale", String(scale));
         anchor.style.setProperty("--radius", radius + "px");
       }, range);
-      mark.remove = () => { spheres.delete(mark); unfollow(); anchor.remove(); };
+      mark.remove = () => { spheres.delete(mark); stopFloor?.(); unfollow(); anchor.remove(); };
     }
     function render(rows) {
       const keep = new Set(), flying = new Set();

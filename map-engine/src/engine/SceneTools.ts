@@ -1,11 +1,11 @@
 import { takenByDrawing, type Drawing } from './Drawing';
-import { MouseDrag } from '../atlas/pixi/input/MouseDrag';
 import { Graphics, type Application, type Container, type FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import { DEFAULT_FOG_EDGE } from '../atlas/fog/fogEdge';
 import type { FogShape } from '../atlas/fog/fogToolChoices';
 import type { ExploredBrushOptions, ExploredEdit } from '../atlas/lighting/exploredEdits';
 import { FogOfWarRenderer } from '../atlas/pixi/fog/FogOfWarRenderer';
+import { heightMenu } from './heightMenu';
 import { wallBlockingMenu } from './wallBlockingMenu';
 import { showDoorMenu, showLightMenu, showWallMenu, wallMenuAt, type LightingMenuContext } from '../atlas/pixi/lighting/lightingMenus';
 import { watchClick } from '../atlas/pixi/utils/clickRelease';
@@ -294,30 +294,14 @@ export class SceneTools {
     else if (tool === 'memory') atlas.setLightingTool({ mode: 'explored-memory' });
     atlas.setActiveTool(tool === 'fog' ? (this.fogErases ? 'eraser' : 'fog') : tool === 'measure' ? 'measure' : tool === 'draw' ? 'draw' : tool === 'pin' ? 'note-pin' : tool === 'move' ? 'move' : tool === 'laser' ? 'laser-pointer' : 'wall');
     const editing = tool !== 'move';
-    this.applyPan();
     this.deps.setTokensInteractive(!editing);
     // El láser esconde el cursor él mismo (`LaserPointerRenderer`): dibuja su punto en su lugar.
     if (tool !== 'laser') this.deps.app.canvas.style.cursor = editing ? 'crosshair' : '';
     this.syncLayers();
   }
 
-  /**
-   * Con qué botón se desplaza el mapa. Como en Atlas, el narrador lo hace con el derecho
-   * (`MouseDrag`): el izquierdo es de la herramienta, y con Mover dibuja el recuadro que elige
-   * tokens. Un jugador, con cualquiera.
-   */
-  private applyPan(): void {
-    const buttons = this.current !== 'move' ? 'middle-right' : this.deps.canEdit() ? 'right' : 'all';
-    if (buttons === this.panButtons) return;
-    this.panButtons = buttons;
-    this.deps.viewport.plugins.add('drag', new MouseDrag(this.deps.viewport, { mouseButtons: buttons, pressDrag: true }));
-  }
-
-  private panButtons: string | null = null;
-
   /** Cambió quién mira o qué puede hacer. */
   refresh(): void {
-    this.applyPan();
     this.syncLayers();
     for (const listener of this.audienceListeners) listener();
   }
@@ -465,6 +449,8 @@ export class SceneTools {
     return { x: point.x, y: point.y };
   }
 
+  get doorsInReach(): ReadonlySet<string> { return this.doorIds; }
+
   /** Solo las puertas comunes que un PJ propio ve ahora y tiene a mano. */
   showPlayerDoors(seen: ReadonlySet<string> | null): void {
     if (this.deps.canEdit()) return;
@@ -484,10 +470,18 @@ export class SceneTools {
     event.stopPropagation();
     this.stopDoorClick?.();
     this.stopDoorClick = watchClick(this.deps.viewport, event, () => {
-      const token = this.nearby.get(id);
-      if (token && this.doors.playerView.visible) this.deps.askDoor(id, token);
+      this.useDoor(id);
     });
   };
+
+  /** La hoja 3D y el ícono de Atlas respetan el mismo alcance y la misma cerradura. */
+  useDoor(id: string): void {
+    if (this.current !== 'move' || this.deps.store.getState().walls[id]?.type !== 'door') return;
+    if (this.doors.playerView.visible) {
+      const token = this.nearby.get(id);
+      if (token) this.deps.askDoor(id, token);
+    } else if (this.deps.canEdit() && !this.deps.playerView()) this.doors.toggle(id);
+  }
 
   /** Un clic sobre el ícono de una puerta la abre o la cierra. */
   private doorClick(point: Point): boolean {
@@ -531,6 +525,7 @@ export class SceneTools {
       doors: this.editor.doors,
       wallRenderer: this.editor.renderer,
       lightAt: (x, y) => this.lightMarkers.hitTest(x, y),
+      heightMenu: (ids) => heightMenu(this.deps.atlas.store, ids, this.editor.renderer),
       blockingMenu: (ids) => wallBlockingMenu(this.deps.atlas.store, ids, this.editor.renderer),
       duplicateLight: (id) => {
         if (this.deps.playerView() || !this.deps.canEdit()) return;
@@ -578,9 +573,12 @@ export class SceneTools {
    * uno de ellos, y si no para él solo, que pasa a ser el elegido (`targetsOf` de Atlas).
    */
   private tokenMenuAt(at: Point): ((up: FederatedPointerEvent) => void) | null {
+    const id = this.deps.tokenAt(at.x, at.y);
+    return id ? this.tokenMenu(id) : null;
+  }
+
+  tokenMenu(id: string): (up: { clientX: number; clientY: number }) => void {
     const { deps } = this;
-    const id = deps.tokenAt(at.x, at.y);
-    if (!id) return null;
     return (up) => {
       const token = deps.store.getState().tokens[id];
       if (!token) return;

@@ -1,3 +1,8 @@
+import { portraitLayout, readFrames, type PortraitFrames } from './portraitFrames';
+import { DEFAULT_BODY, eyes } from './heights';
+import { ARM } from './animatedPortrait';
+import { computeTokenPixelSize, computeTokenStrokeWidth } from '../atlas/pixi/token-renderer/tokenSizing';
+import { getTokenRingOuterDiameter } from '../atlas/pixi/token-renderer/tokenRingMetrics';
 import { chosenSpeed } from '../atlas/creatures/statblockSpeeds';
 import { unitLabelFor } from '../atlas/grid/measurementFormat';
 import { t } from '../atlas/i18n';
@@ -48,6 +53,12 @@ export interface TokenDialog {
   tokenId: string;
   title: string;
   columns: TokenDialogSection[][];
+  portrait?: {
+    url: string; name: string; color: number; height: number; eye: number; diameter: number;
+    layout: typeof portraitLayout;
+    frames: PortraitFrames;
+    set(frames: PortraitFrames): void;
+  };
   closeLabel: string;
   cancelLabel: string;
   saveLabel: string;
@@ -56,10 +67,14 @@ export interface TokenDialog {
 }
 
 interface Values {
+  frames: PortraitFrames;
   name: string;
   showNameplate: boolean;
   /** Su velocidad propia, en metros, como se escribe; vacío sigue la de su ficha, y si no la del mapa. */
   speed: string;
+  elevation: string;
+  bodyHeight: string;
+  eyeHeight: string;
   /** Como se escriben: en metros y en grados; vacío es sin límite, y todo alrededor. */
   vision: { enabled: boolean; range: string; angle: string };
   /** La luz se guarda aunque esté apagada, así volver a prenderla no pierde nada (`LightForm` de Atlas). */
@@ -97,9 +112,13 @@ export class TokenDialogHost {
     if (!token) return;
     const vision = visionOf(token);
     const initial: Values = {
+      frames: token.portraitFrames ?? {},
       name: token.name,
       showNameplate: token.showNameplate ?? false,
       speed: numberText(token.speed),
+      elevation: numberText(token.elevation),
+      bodyHeight: numberText(token.bodyHeight),
+      eyeHeight: numberText(token.eyeHeight),
       vision: { enabled: vision.enabled, range: numberText(vision.range), angle: numberText(vision.angle) },
       light: { on: token.light !== undefined, emission: token.light ?? emissionOf(defaultLightPreset(this.deps.atlas.lightPresets())) },
     };
@@ -129,8 +148,12 @@ export class TokenDialogHost {
     const current = this.deps.store.getState().tokens[tokenId];
     const changed = <Key extends keyof Values>(key: Key): boolean => JSON.stringify(values[key]) !== JSON.stringify(initial[key]);
     const changes: TokenChanges = {
+      ...(changed('frames') && { portraitFrames: readFrames(values.frames) }),
       ...(changed('name') && { name: values.name.trim() || current?.name }),
       ...(changed('showNameplate') && { showNameplate: values.showNameplate || undefined }),
+      ...(changed('elevation') && { elevation: Number.isFinite(Number(values.elevation)) ? Number(values.elevation) || undefined : undefined }),
+      ...(changed('bodyHeight') && { bodyHeight: positiveNumber(parseNumberText(values.bodyHeight)) }),
+      ...(changed('eyeHeight') && { eyeHeight: positiveNumber(parseNumberText(values.eyeHeight)) }),
       ...(changed('speed') && { speed: positiveNumber(parseNumberText(values.speed)) }),
       ...(changed('vision') && current && { vision: visionFromValues(values.vision, current) }),
       ...(changed('light') && { light: values.light.on ? values.light.emission : undefined }),
@@ -147,6 +170,11 @@ export class TokenDialogHost {
     // Lo que dice el campo mientras el token no tiene velocidad propia: con cuál se mueve y de dónde sale (`inherited` de Atlas).
     const { movement } = this.deps.atlas;
     const drawn = this.deps.store.getState().tokens[tokenId];
+    const height = positiveNumber(parseNumberText(values.bodyHeight)) ?? DEFAULT_BODY;
+    const eyeHeight = positiveNumber(parseNumberText(values.eyeHeight));
+    const grid = this.deps.store.getState().grid;
+    const diameter = getTokenRingOuterDiameter(computeTokenPixelSize(grid.size, drawn?.size ?? 1),
+      computeTokenStrokeWidth(grid.size)) * grid.metersPerCell / grid.size;
     const sheetSpeed = drawn ? chosenSpeed(movement.choicesOf(speedTokenOf(drawn)), drawn.speedKind)?.speed : undefined;
     const defaultSpeed = movement.rules().speed;
     const inherited = sheetSpeed !== undefined
@@ -166,6 +194,23 @@ export class TokenDialogHost {
             id: 'speed', label: unit ? t('vision.withUnit', { label: t('editToken.speed'), unit }) : t('editToken.speed'), text: values.speed,
             placeholder: inherited, resetLabel: sheetSpeed !== undefined ? 'Volver a la de su ficha' : 'Volver a la del mapa', min: 0,
             typed: (speed: string) => this.set({ speed }),
+          }, {
+            id: 'elevation', label: 'Elevación de los pies (m)', text: values.elevation,
+            placeholder: '0', resetLabel: 'Volver al suelo', min: -100000,
+            typed: (elevation) => this.set({ elevation }),
+          }],
+        },
+        {
+          type: 'numbers', id: 'heights',
+          fields: [{
+            id: 'bodyHeight', label: 'Estatura (m)', text: values.bodyHeight,
+            placeholder: '1,80', resetLabel: 'Usar estatura inicial', min: 0,
+            typed: (bodyHeight) => this.set({ bodyHeight }),
+          }, {
+            id: 'eyeHeight', label: 'Ojos desde los pies (m)', text: values.eyeHeight,
+            placeholder: '93 % de la estatura', resetLabel: 'Calcular según estatura', min: 0,
+            hint: 'La mirada y la luz de la ficha usan esta altura, hasta el máximo de su estatura.',
+            typed: (eyeHeight) => this.set({ eyeHeight }),
           }],
         },
       ],
@@ -215,6 +260,13 @@ export class TokenDialogHost {
       tokenId,
       title: t('editToken.title'),
       columns: [[token, sight], [carried]],
+      ...(drawn && drawn.imageUrl !== ARM && drawn.resource?.kind !== 'decor' && {
+        portrait: {
+          url: drawn.imageUrl ?? '', name: values.name, color: drawn.color, height, diameter,
+          eye: eyes({bodyHeight: height, ...(eyeHeight && {eyeHeight})}), layout: portraitLayout,
+          frames: values.frames, set: (frames: PortraitFrames) => this.set({frames: readFrames(frames) ?? {}}),
+        },
+      }),
       closeLabel: t('common.close'),
       cancelLabel: t('common.cancel'),
       saveLabel: t('common.save'),

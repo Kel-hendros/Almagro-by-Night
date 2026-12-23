@@ -143,28 +143,29 @@
                                     </span>
                                 </div>
                                 <div id="map-scene-scene-menu" class="atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--right hidden">
-                                    <div class="atlas-dropdown-section">
+                                    <div class="atlas-dropdown-section" data-grid-flat>
                                         <button id="map-scene-background-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-atlas-icon="image"></i><span>Imagen de fondo</span></button>
                                         <button id="map-scene-align-button" type="button" class="btn btn--ghost btn--sm atlas-dropdown-menu-item atlas-dropdown-menu-item--flush"><i data-atlas-icon="grid"></i><span>Alinear grilla</span></button>
                                         <input id="map-scene-background-file" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
                                     </div>
                                     <div class="atlas-dropdown-section">
-                                        <label class="atlas-dropdown-toggle-row">
+                                        <label class="atlas-dropdown-toggle-row" data-grid-flat>
                                             <span class="atlas-dropdown-toggle-row__label">Metros por casilla</span>
                                             <input id="map-scene-grid-meters" class="map-scene__number" type="text" inputmode="decimal" autocomplete="off">
                                         </label>
                                         <label class="atlas-dropdown-toggle-row">
-                                            <span class="atlas-dropdown-toggle-row__label">Casilla (px)</span>
+                                            <span class="atlas-dropdown-toggle-row__label" id="map-scene-grid-size-label">Casilla (px)</span>
                                             <input id="map-scene-grid-size" class="map-scene__number" type="number" min="10" max="500" step="any">
                                         </label>
-                                        <label class="atlas-dropdown-toggle-row">
+                                        <label class="atlas-dropdown-toggle-row" data-grid-flat>
                                             <span class="atlas-dropdown-toggle-row__label">Corrimiento X</span>
                                             <input id="map-scene-grid-offset-x" class="map-scene__number" type="number" step="any">
                                         </label>
-                                        <label class="atlas-dropdown-toggle-row">
+                                        <label class="atlas-dropdown-toggle-row" data-grid-flat>
                                             <span class="atlas-dropdown-toggle-row__label">Corrimiento Y</span>
                                             <input id="map-scene-grid-offset-y" class="map-scene__number" type="number" step="any">
                                         </label>
+                                        <div id="map-scene-grid-scale-hint" class="atlas-dropdown-label hidden"></div>
                                         <div class="atlas-dropdown-slider-row">
                                             <div class="atlas-dropdown-slider-row__head">
                                                 <span class="atlas-dropdown-label">Visibilidad de la grilla</span>
@@ -211,6 +212,7 @@
 <script src="features/map-scene/toolbar-catalog.js"></script>
 <script src="features/map-scene/atlas-controls.js"></script>
 <script src="features/map-scene/light-panel.js"></script>
+<script src="features/map-scene/token-portraits.js"></script>
 <script src="features/map-scene/token-dialog.js"></script>
 <script src="features/map-scene/lighting-settings.js"></script>
 <script src="features/map-scene/pin-note.js?v=20261222c"></script>

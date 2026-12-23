@@ -1,0 +1,45 @@
+.scenario-import.app-modal {
+  width: min(790px, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: clamp(16px, 3vw, 26px);
+  color: var(--theme-text-primary);
+  font-family: var(--app-font-body);
+  overflow-y: auto;
+}
+.scenario-import::backdrop {
+  background: color-mix(in srgb, var(--theme-bg-base) 65%, transparent);
+  backdrop-filter: blur(4px);
+}
+.scenario-import form { display: grid; gap: 18px; }
+.scenario-import .scenario-details:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(240px, 1fr);
+  gap: 24px;
+  align-items: center;
+}
+.scenario-import figure { margin: 0; min-width: 0; text-align: center; }
+.scenario-import canvas {
+  display: block;
+  width: 100%;
+  max-height: 42dvh;
+  object-fit: contain;
+  border-radius: 10px;
+  background: var(--theme-bg-base);
+}
+.scenario-import figcaption, .scenario-import .scenario-message, .scenario-import .scenario-library p {
+  font-size: .87rem;
+  line-height: 1.4;
+  color: var(--theme-text-secondary);
+  overflow-wrap: anywhere;
+}
+.scenario-import figcaption { margin-top: 8px; }
+.scenario-import dl { display: grid; grid-template-columns: 1fr auto; gap: 5px; font-size: .94rem; }
+.scenario-import dd { font-variant-numeric: tabular-nums; }
+.scenario-import .scenario-library { padding-top: 12px; border-top: 1px solid var(--theme-border-divider); }
+.scenario-import .scenario-library p { margin: 4px 0 0; }
+.scenario-import .app-modal-actions { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .scenario-import .scenario-details:not([hidden]) { grid-template-columns: 1fr; gap: 14px; }
+  .scenario-import canvas { max-height: 25dvh; }
+}

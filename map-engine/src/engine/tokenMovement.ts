@@ -10,8 +10,8 @@ interface PlayerLimits {
 }
 
 /** El narrador coloca libremente. Las paredes del jugador valen incluso sin iluminación. */
-export function movementLimits(canEdit: boolean, walls: SceneState['walls'], map: MapSize | null): PlayerLimits | null {
-  return canEdit ? null : { walls: movementBarriers(walls, map), map };
+export function movementLimits(canEdit: boolean, walls: SceneState['walls'], map: MapSize | null, body?: import('./heights').Body): PlayerLimits | null {
+  return canEdit ? null : { walls: movementBarriers(walls, map, body), map };
 }
 
 function inside(point: Point, map: MapSize | null): boolean {

@@ -403,9 +403,13 @@
     return null;
   }
 
+  function usesSpatialRuler(tool) {
+    return tool === "measure" && (playerPreview || picked.measureMode === "ruler");
+  }
+
   /** Pasa al motor lo elegido en la barra y la muestra. */
   function applyTool() {
-    if (!current) return;
+    if (!current || current.freeCamera) return;
     const tool = engineTool();
     if (LIGHT_KINDS.includes(picked.lightKind)) current.view.setLightKind(picked.lightKind);
     if (tool === "wall") current.view.setWallDraw(picked.wallDraw === "freeform" ? "freeform" : "point-to-point");
@@ -415,6 +419,7 @@
     if (tool === "memory") current.view.setMemoryChoice(memoryChoice());
     if (tool === "measure" && !playerPreview) current.view.setMeasureMode(picked.measureMode);
     if (tool === "draw") current.view.setDrawTool({ mode: picked.drawMode });
+    if (tool && tool !== "move" && !usesSpatialRuler(tool)) current.flatCamera?.();
     current.view.setTool(tool || "move");
     toolbar?.refresh();
     let hint = PENDING_HINT;
@@ -431,6 +436,9 @@
     else if (tool === "draw") hint = { line: TOOL_HINTS.drawLine, text: TOOL_HINTS.drawText, stamp: TOOL_HINTS.drawStamp, cells: TOOL_HINTS.drawCells, eraser: TOOL_HINTS.drawEraser }[picked.drawMode] ?? TOOL_HINTS.draw;
     else if (tool) hint = TOOL_HINTS[tool];
     else if (picked.tool === "lighting" && picked.lightingMode === "explored-memory") hint = TOOL_HINTS.memoryNeeded;
+    if (tool === "move" && current.hasVolume) {
+      hint = "Arrastrá con el derecho para desplazar el tablero. Mayús + derecho orbita. Con la rueda te acercás hasta entrar en primera persona. WASD desplaza la cámara, Q baja, E sube y Escape vuelve al tablero.";
+    }
     toolHint = current.scene?.role === "narrator" ? hint : "";
   }
 
@@ -758,6 +766,7 @@
 
   function menuAction(id) {
     if (playerPreview || current?.scene?.role !== "narrator") {
+      if (id === "fit" || id === "center") current?.spatial?.reset();
       if (id === "fit") current?.view.fit();
       if (id === "center" && !current?.centerCharacter?.(playerPreview ? el("map-preview-player").value : undefined)) {
         setMessage("El personaje no está visible en este mapa.");
@@ -876,6 +885,20 @@
 
   function showGrid() {
     const { grid } = current.view.store.getState();
+    const spatial = !!current.hasVolume;
+    for (const node of el("map-scene-scene-menu").querySelectorAll("[data-grid-flat]")) {
+      node.classList.toggle("hidden", spatial);
+    }
+    el("map-scene-grid-size-label").textContent = spatial ? "Tamaño de casilla (%)" : "Casilla (px)";
+    const field = el("map-scene-grid-size");
+    field.step = spatial ? "5" : "any";
+    const hint = el("map-scene-grid-scale-hint");
+    hint.classList.toggle("hidden", !spatial);
+    if (spatial) {
+      const span = (grid.size / 100).toLocaleString("es-AR");
+      hint.textContent = `1 m de juego = ${span} m en Blender`;
+      field.setAttribute("aria-describedby", hint.id);
+    } else field.removeAttribute("aria-describedby");
     el("map-scene-grid-meters").value = String(grid.metersPerCell ?? 1).replace(".", ",");
     el("map-scene-grid-size").value = String(grid.size);
     el("map-scene-grid-offset-x").value = String(grid.offsetX);
@@ -891,21 +914,22 @@
   async function changeGrid() {
     const open = current;
     if (open?.scene?.role !== "narrator") return;
-    const metersPerCell = readMeters(el("map-scene-grid-meters"));
+    const metersPerCell = open.hasVolume ? 1 : readMeters(el("map-scene-grid-meters"));
     if (metersPerCell === null) {
       showGrid();
       setMessage("Ingresá una distancia mayor que cero en metros.", true);
       return;
     }
     const size = Number(el("map-scene-grid-size").value);
-    const offsetX = Number(el("map-scene-grid-offset-x").value);
-    const offsetY = Number(el("map-scene-grid-offset-y").value);
+    const stored = open.view.store.getState().grid;
+    const offsetX = open.hasVolume ? stored.offsetX : Number(el("map-scene-grid-offset-x").value);
+    const offsetY = open.hasVolume ? stored.offsetY : Number(el("map-scene-grid-offset-y").value);
     if (!(size >= 10 && size <= 500) || !Number.isFinite(offsetX) || !Number.isFinite(offsetY)) {
       showGrid();
       return;
     }
     try {
-      const grid = { ...open.view.store.getState().grid, size, metersPerCell, offsetX, offsetY };
+      const grid = { ...stored, size, metersPerCell, offsetX, offsetY };
       await open.scene.updateScene({ grid });
       if (open === current) setMessage("Grilla guardada.");
     } catch (error) {
@@ -951,6 +975,7 @@
     setMessage("");
     el("map-scene-align").classList.remove("hidden");
     el("map-scene-reference-meters").value = "1";
+    current.flatCamera?.();
     alignment = current.view.startGridAlignment(showAlignment);
   }
 
@@ -1056,6 +1081,7 @@
   }
 
   function onKey(event) {
+    if (current?.freeCamera) return;
     if (!current || current.forgetting || !el("map-scene-toolbar") || el("map-library")?.open) return;
     // Con el diálogo de un token abierto, las teclas son suyas aunque el foco haya quedado afuera.
     if (ns.tokenDialog.isOpen() || ns.lightingSettings.isOpen() || ns.pinNote.isOpen()) return;
@@ -1283,6 +1309,64 @@
     } });
   }
 
+  // La cámara es local a esta pantalla. Cambiarla conserva la partida y el turno. Las herramientas de plano se usan en Cenital.
+  function bindCamera(opening, container) {
+    const source = opening.scene.scene.volume;
+    if (source?.format !== "babn.room/1" || !/^[a-z0-9_-]+\/[a-f0-9]{64}\.json$/.test(source.manifest)) return;
+
+    opening.hasVolume = true;
+    // El escenario 3D empieza con colocación libre. Mover → Ajustar rige las dos cámaras.
+    opening.view.setSelectSnap(false);
+    let layer, stopped = false;
+    function firstPerson(free) {
+      container.classList.toggle("is-free-camera", free);
+      opening.freeCamera = free;
+      if (current !== opening || stopped) return;
+      if (free) {
+        closeContextMenu();
+        opening.view.setTool("move");
+      }
+      else applyTool();
+    }
+    const canvas = document.createElement("canvas");
+    canvas.className = "mesa-volume";
+    const notice = document.createElement("div");
+    notice.className = "mesa-volume-loading";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Cargando la sala 3D…";
+    container.append(notice);
+    function failure(error) {
+      if (stopped) return;
+      console.error("Vista 3D", error);
+      layer?.destroy();
+      opening.spatial = layer = null;
+      notice.textContent = "No se pudo cargar la sala 3D. Recargá la página para reintentar.";
+      container.append(notice);
+    }
+    opening.flatCamera = () => layer?.reset();
+    opening.closeCamera = () => {
+      stopped = true;
+      opening.spatial = null;
+      layer?.destroy();
+      notice.remove();
+      container.classList.remove("is-free-camera");
+    };
+    async function start() {
+      const module = await import(new URL("map-engine/dist/abn-volume.js", document.baseURI).href);
+      if (stopped) return;
+      const url = global.ABN_SUPABASE_URL + "/storage/v1/object/public/encounter-assets/" + source.manifest;
+      const ownCharacter = token => !!token.characterSheetId &&
+        (playerPreview ? token.characterSheetId === el("map-preview-player").value : opening.scene.ownsSheet(token.characterSheetId));
+      const mounted = await module.mount(canvas, opening.view, failure, source, url, firstPerson, ownCharacter);
+      if (stopped) { mounted.destroy(); return; }
+      opening.spatial = layer = mounted;
+      container.insertBefore(canvas, container.querySelector("canvas"));
+      layer.show();
+      notice.remove();
+    }
+    start().catch(failure);
+  }
+
   async function closeCurrent() {
     closeAlignment();
     closeContextMenu();
@@ -1293,6 +1377,7 @@
     const open = current;
     current = null;
     if (!open) return;
+    open.closeCamera?.();
     open.closeLibrary?.();
     open.doorPrompts?.forEach((prompt) => prompt.remove());
     open.stopWatching?.();
@@ -1366,7 +1451,7 @@
         const copies = ns.numberCopies(tokens, opening.view.store.getState().tokens);
         return (await opening.scene.addTokens(copies)).map((token) => token.id);
       },
-      onTokenDialog: (dialog) => ns.tokenDialog.show(dialog),
+      onTokenDialog: (dialog) => ns.tokenDialog.show(dialog, opening.scene?.scene.volume, opening.spatial?.preview),
       onForgetExplored: forgetAll,
       onLightingSettings: (settings) => ns.lightingSettings.show(settings),
       // Los enlaces de la nota se buscan en la crónica de la escena.
@@ -1375,6 +1460,7 @@
     try {
       opening.scene = await engine.openScene({
         client: global.supabase,
+        localApi: typeof ABN_LOCAL_SUPABASE !== "undefined" ? ABN_LOCAL_SUPABASE?.url ?? null : null,
         sceneId,
         view: opening.view,
         onError: (message, error) => {
@@ -1414,6 +1500,7 @@
       return;
     }
     current = opening;
+    bindCamera(opening, canvas);
     opening.encounterId = sceneRow.encounter_id;
     if (opening.scene.role === "narrator") {
       opening.playerPreview = ns.bindPlayerPreview(opening, () => setPlayerPreview(false), setMessage);

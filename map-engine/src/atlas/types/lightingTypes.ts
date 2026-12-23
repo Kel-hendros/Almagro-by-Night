@@ -99,6 +99,7 @@ export interface LightEmission {
 
 /** A light placed on the map. */
 export interface LightSource extends OnLevels {
+  elevation?: number;
   id: string;
   kind: 'light';
   x: number;

@@ -25,6 +25,8 @@ export interface WallSegment extends OnLevels {
    */
   blocks?: WallBlocks | undefined;
   passable?: boolean | undefined;
+  elevation?: number | undefined;
+  wallHeight?: number | undefined;
   /**
    * A hedge, a low wall, a fence: sight and light pass the first limited wall on their way and
    * stop at the second, so what stands at it or right behind it is seen, and nothing through

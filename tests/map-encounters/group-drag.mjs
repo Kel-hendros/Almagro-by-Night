@@ -23,6 +23,8 @@ try {
     const writes = [], remote = {}, screen = {}, changes = [];
     // El segundo cliente escucha lo que publica el primero.
     const listeners = {};
+    const releases = [];
+    let delayed = false, changed;
     function client(receiver) {
       return {
         realtime: { async setAuth() {} },
@@ -33,12 +35,16 @@ try {
           };
         },
         rpc(name, args) {
-          if (name === "move_map_token") writes.push([args.p_token_id,args.p_x,args.p_y]);
+          if (name === "move_map_token") {
+            writes.push([args.p_token_id,args.p_x,args.p_y]);
+            if (delayed) return new Promise(resolve => releases.push(resolve));
+          }
           return { data: name === "map_scene_role" ? (receiver ? "player" : "narrator") : [] };
         },
         channel() {
           return {
             on(type, filter, handler) {
+              if (!receiver && type === "postgres_changes" && filter.table === "map_tokens" && filter.event === "UPDATE") changed = handler;
               if (receiver && type === "broadcast") listeners[filter.event] = handler;
               return this;
             },
@@ -65,6 +71,55 @@ try {
       return [id,x,y];
     });
     view.store.subscribe((s,prev) => { if (s.tokens !== prev.tokens) changes.push(positions()); });
+    window.races = async () => {
+      delayed = true;
+      const move = (x) => {
+        view.store.getState().moveToken("d",x,275);
+        return scene.dropToken("d",x,275);
+      };
+      const echo = (x, n) => changed({new:{...tokens[3], x, y:275, name:"Corregido",
+        updated_at: new Date(n*1000).toISOString()}});
+      const d = () => view.store.getState().tokens.d;
+      const trace = [];
+      const first = move(775);
+      const second = move(725);
+      await Promise.resolve();
+      echo(775, 1);
+      trace.push([d().x,d().name,releases.length]);
+      releases.shift()({data:null});
+      await first;
+      await Promise.resolve();
+      trace.push(d().x);
+      releases.shift()({data:null});
+      await second;
+      echo(725, 2);
+      echo(775, 1);
+      trace.push(d().x);
+      echo(675, 3);
+      trace.push(d().x);
+      const failed = move(625);
+      const next = move(575);
+      await Promise.resolve();
+      releases.shift()({error:"rechazado"});
+      await failed;
+      await Promise.resolve();
+      trace.push(d().x);
+      releases.shift()({error:"rechazado"});
+      await next;
+      trace.push(d().x);
+      // Las dos respuestas HTTP pueden ganarle al primer aviso de Realtime.
+      for (const x of [525,475]) {
+        const done = move(x);
+        releases.shift()({data:null});
+        await done;
+      }
+      echo(525,4);
+      trace.push(d().x);
+      echo(475,5);
+      echo(525,6); // ahora sí, otra persona vuelve al destino anterior.
+      trace.push(d().x);
+      return trace;
+    };
     window.fly = (ids) => view.setFlyingTokens(new Set(ids));
     window.snapshot = () => ({ screen, selected: view.selectedTokens, positions: positions(), writes, remote, changes });
   });
@@ -127,6 +182,8 @@ try {
   assert.deepEqual(landed.positions, flown.positions);
   assert.deepEqual(landed.writes, flown.writes);
   console.log("OK: vuelo, arrastre desde el retrato y aterrizaje sin desplazar la casilla");
+  assert.deepEqual(await page.evaluate(()=>window.races()), [[725,"Corregido",1],725,725,675,575,675,475,525]);
+  console.log("OK: dos destinos seguidos, eco tardío, cambio ajeno y rechazo del servidor");
   assert.deepEqual(errors, []);
   console.log("OK: arrastre conjunto, selección, guardado y movimiento remoto");
 } finally {

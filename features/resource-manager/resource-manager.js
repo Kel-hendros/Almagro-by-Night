@@ -719,7 +719,7 @@
         </div>
         <div class="ct-decor-info">
           <h3>${escapeHtml(asset.name)}</h3>
-          ${asset.length_meters > 0 ? `<p class="ct-decor-measure">Lado mayor · ${asset.length_meters.toLocaleString("es-AR", { maximumFractionDigits: 11 })} m</p>` : ""}
+          ${asset.length_meters > 0 ? `<p class="ct-decor-measure">Lado mayor · ${asset.length_meters.toLocaleString("es-AR", { maximumFractionDigits: asset.length_meters < 0.01 ? 4 : 2 })} m</p>` : ""}
           <div class="ct-decor-tags">${tagsHtml}</div>
         </div>
         ${isOwner ? `<div class="ct-card-actions">
@@ -771,7 +771,8 @@
       form.querySelector("#decor-title").textContent = asset ? "Editar decorado" : "Subir decorado";
       name.value = asset ? asset.name : file.name.replace(/\.[a-z0-9]+$/i, "");
       lengthInput.setCustomValidity("");
-      lengthInput.value = asset?.length_meters == null ? "" : asset.length_meters.toLocaleString("es-AR", { useGrouping: false, maximumFractionDigits: 11 });
+      lengthInput.value = asset?.length_meters == null ? "" : asset.length_meters.toLocaleString("es-AR", { useGrouping: false, maximumFractionDigits: asset.length_meters < 0.01 ? 4 : 2 });
+      lengthInput.defaultValue = lengthInput.value;
       state.decorEditTags = asset ? [...(asset.tags || [])] : ["decoracion", "mapa"];
       state.decorEditTagComposerOpen = false;
       renderDecorEditTags();
@@ -797,7 +798,9 @@
       event.preventDefault();
       if (saving || !name.value.trim()) return;
       const raw = lengthInput.value.trim().replace(",", ".");
-      const lengthMeters = raw ? Number(raw) : null;
+      // Cambiar el nombre o recortar no debe redondear la medida del original.
+      const lengthMeters = asset && lengthInput.value === lengthInput.defaultValue
+        ? asset.length_meters : raw ? Number(raw) : null;
       if (raw && (!/^(?:[0-9]+[.]?[0-9]*|[.][0-9]+)$/.test(raw) || !Number.isFinite(lengthMeters) || lengthMeters <= 0)) {
         lengthInput.setCustomValidity("Ingresá una medida mayor que cero en metros o dejá el campo vacío.");
         lengthInput.reportValidity();

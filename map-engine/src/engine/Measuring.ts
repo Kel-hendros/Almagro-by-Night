@@ -1,6 +1,7 @@
-import type { FederatedPointerEvent } from 'pixi.js';
+import { FederatedPointerEvent } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import type { GridSystem } from '../atlas/grid/GridSystem';
+import { levelObjects } from '../atlas/levels/levelObjects';
 import { measureList } from '../atlas/measure/keptMeasures';
 import { followerMoves } from '../atlas/measure/measureFollowers';
 import type { KeptMeasure, MeasureMode as AtlasMeasureMode, MeasureToolOptions } from '../atlas/measure/measureTypes';
@@ -9,7 +10,8 @@ import type { MeasurePlayersView } from '../atlas/pixi/measurePartsVisibility';
 import { isHandled, markHandled } from '../atlas/pixi/utils/handledEvents';
 import { isPrimaryPress } from '../atlas/pixi/utils/pointerButtons';
 import type { ViewAtlasState } from '../atlas/storeFactory';
-import { tokenFootprints } from '../atlas/vision/measureOrigin';
+import { measureDistance, legDistances } from '../atlas/pixi/measure/measureDistances';
+import { playersSeeMeasure, tokenFootprints } from '../atlas/vision/measureOrigin';
 import type { AtlasStore } from './atlasStore';
 
 /** Qué hace la regla con un clic: mide con una forma, o muestra los alcances alrededor de un token o un punto. */
@@ -164,6 +166,41 @@ export class Measuring {
     this.renderer.destroy();
     this.listeners.clear();
     this.audienceListeners.clear();
+  }
+
+  /** La cámara resuelve el suelo. Atlas conserva el gesto, el ajuste y la edición. */
+  projectPointer(event: PointerEvent, point: { x: number; y: number }): void {
+    const { viewport, canvas } = this.deps;
+    const e = new FederatedPointerEvent(viewport.options.events.rootBoundary);
+    const box = canvas.getBoundingClientRect();
+    e.global.set(event.clientX - box.left, event.clientY - box.top);
+    Object.assign(e, { nativeEvent: event, type: event.type, pointerId: event.pointerId,
+      pointerType: event.pointerType, button: event.button, altKey: event.altKey, shiftKey: event.shiftKey });
+    this.renderer.input.projected(e, point);
+    this.deps.requestRender();
+  }
+
+  /** La misma fuente de medidas, visibilidad y distancias que el plano. */
+  spatialRulers() {
+    const source = this.renderer.measurements.get();
+    const live = source.live;
+    // La fuente compartida descarta las medidas privadas del narrador.
+    const kept = measureList(levelObjects(this.state()).measures);
+    if (!live && !kept.length) return [];
+    const seen = this.renderer.playersView?.seenOnCanvas();
+    const rulers = kept.filter(m => m.shape === 'ruler' && (!seen || playersSeeMeasure(m, seen)));
+    const all = live?.shape === 'ruler' && !(seen && live.hidden) ? [...rulers, live] : rulers;
+    if (!all.length) return [];
+    const grid = this.deps.grid.getOptions();
+    const settings = this.renderer.measurementSettingsProvider!();
+    return all.map(m => ({
+      points: m.points, color: m.color, text: measureDistance(grid, m, settings),
+      legs: legDistances(grid, m.points, settings),
+    }));
+  }
+
+  cancelProjected(): void {
+    this.renderer.input.cancel();
   }
 
   /** Lo conservado se mueve, se cambia y se borra en la vista del narrador. */

@@ -1,3 +1,4 @@
+import { readFrames, type PortraitFrames } from './portraitFrames';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GridType } from '../atlas/grid/GridSystem';
 import { runUntracked } from '../atlas/stores/history';
@@ -10,6 +11,7 @@ import { fogLookForFile, readFogLook, type FogLook } from '../atlas/fog/fogLook'
 import { DEFAULT_GRID_ALPHA } from './sceneStore';
 import type { DrawingStroke, FogOperation, KeptMeasure, LightEmission, LightZone, MapLight, MapPin, MapToken, MapWall, SceneGrid, SceneLight, SheetSpeed, TextElement, TokenChanges, TokenVision } from './sceneStore';
 import { readMeasure } from '../atlas/measure/keptMeasures';
+import { sceneAssetUrl } from './sceneAssets';
 import { dragPositions, tokenDragSender } from './tokenDragSync';
 
 /** Sin noticias de un arrastre ajeno por este tiempo, el token vuelve a su lugar guardado. */
@@ -28,6 +30,7 @@ export interface SceneInfo {
   name: string;
   status: SceneStatus;
   backgroundUrl: string | null;
+  volume?: Record<string, unknown>;
 }
 
 export interface NewToken {
@@ -45,6 +48,9 @@ export interface NewToken {
   hidden?: boolean;
   showNameplate?: boolean;
   elevation?: number;
+  portraitFrames?: PortraitFrames;
+  bodyHeight?: number;
+  eyeHeight?: number;
   rotation?: number;
   speed?: number;
   speedKind?: string;
@@ -77,6 +83,7 @@ export interface ScenePing {
 }
 
 export interface OpenSceneOptions {
+  localApi?: string | null;
   client: SupabaseClient;
   sceneId: string;
   view: MapView;
@@ -137,6 +144,7 @@ interface SceneRow {
   grid_offset_x: number;
   grid_offset_y: number;
   background_url: string | null;
+  volume?: Record<string, unknown> | null;
   /** Cómo se ve la niebla, como lo guarda Atlas en su archivo (`fogLookForFile`); null, lisa. */
   fog_look?: unknown;
   lighting_enabled: boolean;
@@ -150,6 +158,8 @@ interface SceneRow {
 }
 
 interface WallRow {
+  elevation?: number | null;
+  wall_height?: number | null;
   id: string;
   scene_id: string;
   x1: number;
@@ -169,6 +179,7 @@ interface WallRow {
 }
 
 interface LightRow {
+  elevation?: number | null;
   id: string;
   scene_id: string;
   x: number;
@@ -217,6 +228,7 @@ interface ExploredRow {
 
 interface TokenRow {
   id: string;
+  updated_at?: string;
   scene_id: string;
   name: string;
   x: number;
@@ -234,6 +246,9 @@ interface TokenRow {
   show_nameplate: boolean;
   /** Altura sobre el piso, en metros; null es en el piso. */
   elevation: number | null;
+  portrait_frames?: PortraitFrames | null;
+  body_height?: number | null;
+  eye_height?: number | null;
   /** Giro, en grados; null es sin girar. */
   rotation: number | null;
   /** Las velocidades que calculó su ficha ([{ name, speed }], en metros): las pone la base de datos, acá no se escriben. */
@@ -253,12 +268,13 @@ function speedsFromRow(raw: unknown): SheetSpeed[] | undefined {
   });
 }
 
-const sceneFromRow = (row: SceneRow): SceneInfo => ({
+const readSceneRow = (row: SceneRow, assetUrl: ReturnType<typeof sceneAssetUrl>): SceneInfo => ({
   id: row.id,
   chronicleId: row.chronicle_id,
   name: row.name,
   status: row.status,
-  backgroundUrl: row.background_url,
+  backgroundUrl: assetUrl(row.background_url),
+  ...(row.volume ? { volume: row.volume } : {}),
 });
 
 const gridFromRow = (row: SceneRow): SceneGrid => ({
@@ -270,14 +286,19 @@ const gridFromRow = (row: SceneRow): SceneGrid => ({
   offsetY: row.grid_offset_y,
 });
 
-const tokenFromRow = (row: TokenRow): MapToken => ({
+const tokenFrames = (row: TokenRow) => {
+  const portraitFrames = readFrames(row.portrait_frames);
+  return portraitFrames ? { portraitFrames } : {};
+};
+
+const readTokenRow = (row: TokenRow, assetUrl: ReturnType<typeof sceneAssetUrl>): MapToken => ({
   id: row.id,
   name: row.name,
   x: row.x,
   y: row.y,
   size: row.size,
   color: row.color,
-  imageUrl: row.image_url,
+  imageUrl: assetUrl(row.image_url),
   characterSheetId: row.character_sheet_id,
   ...(row.resource && { resource: row.resource }),
   ...(row.vision && { vision: row.vision }),
@@ -285,6 +306,9 @@ const tokenFromRow = (row: TokenRow): MapToken => ({
   ...(row.hidden && { hidden: true }),
   ...(row.show_nameplate && { showNameplate: true }),
   ...(typeof row.elevation === 'number' && row.elevation !== 0 && { elevation: row.elevation }),
+  ...tokenFrames(row),
+  ...(row.body_height != null && { bodyHeight: row.body_height }),
+  ...(row.eye_height != null && { eyeHeight: row.eye_height }),
   ...(typeof row.rotation === 'number' && { rotation: row.rotation }),
   ...(speedsFromRow(row.speeds) && { speeds: speedsFromRow(row.speeds)! }),
   ...(typeof row.speed === 'number' && row.speed > 0 && { speed: row.speed }),
@@ -307,6 +331,9 @@ const tokenRowOf = (sceneId: string, token: NewToken): Omit<TokenRow, 'id'> => (
   hidden: !!token.hidden,
   show_nameplate: !!token.showNameplate,
   elevation: token.elevation ?? null,
+  ...(token.portraitFrames && { portrait_frames: token.portraitFrames }),
+  ...(token.bodyHeight !== undefined && { body_height: token.bodyHeight }),
+  ...(token.eyeHeight !== undefined && { eye_height: token.eyeHeight }),
   rotation: token.rotation ?? null,
   speed: token.speed ?? null,
   speed_kind: token.speedKind ?? null,
@@ -324,6 +351,9 @@ function tokenRowChanges(changes: TokenChanges): Partial<TokenRow> {
   if ('hidden' in changes) row.hidden = !!changes.hidden;
   if ('showNameplate' in changes) row.show_nameplate = !!changes.showNameplate;
   if ('elevation' in changes) row.elevation = changes.elevation ?? null;
+  if ('portraitFrames' in changes) row.portrait_frames = changes.portraitFrames ?? null;
+  if ('bodyHeight' in changes) row.body_height = changes.bodyHeight ?? null;
+  if ('eyeHeight' in changes) row.eye_height = changes.eyeHeight ?? null;
   if ('rotation' in changes) row.rotation = changes.rotation ?? null;
   if ('speed' in changes) row.speed = changes.speed ?? null;
   if ('speedKind' in changes) row.speed_kind = changes.speedKind ?? null;
@@ -359,6 +389,8 @@ const sameWeather = (a: SceneWeather | null, b: SceneWeather | null): boolean =>
   a === b || (!!a && !!b && a.kind === b.kind && a.direction === b.direction && a.speed === b.speed && a.density === b.density);
 
 const wallFromRow = (row: WallRow): MapWall => ({
+  ...(row.elevation != null && { elevation: row.elevation }),
+  ...(row.wall_height != null && { wallHeight: row.wall_height }),
   id: row.id,
   x1: row.x1,
   y1: row.y1,
@@ -376,7 +408,9 @@ const wallFromRow = (row: WallRow): MapWall => ({
   ...(row.floor != null && { floor: row.floor }),
 });
 
-const wallToRow = (wall: MapWall, sceneId: string): WallRow => ({
+const wallToRow = (wall: MapWall, sceneId: string, previous?: MapWall): WallRow => ({
+  ...((wall.elevation !== undefined || previous?.elevation !== undefined) && { elevation: wall.elevation ?? null }),
+  ...((wall.wallHeight !== undefined || previous?.wallHeight !== undefined) && { wall_height: wall.wallHeight ?? null }),
   id: wall.id,
   scene_id: sceneId,
   x1: wall.x1,
@@ -396,6 +430,7 @@ const wallToRow = (wall: MapWall, sceneId: string): WallRow => ({
 });
 
 const lightFromRow = (row: LightRow): MapLight => ({
+  ...(row.elevation != null && { elevation: row.elevation }),
   id: row.id,
   x: row.x,
   y: row.y,
@@ -416,7 +451,8 @@ const lightFromRow = (row: LightRow): MapLight => ({
   ...(row.active_below_ambient != null && { activeBelowAmbient: row.active_below_ambient }),
 });
 
-const lightToRow = (light: MapLight, sceneId: string): LightRow => ({
+const lightToRow = (light: MapLight, sceneId: string, previous?: MapLight): LightRow => ({
+  ...((light.elevation !== undefined || previous?.elevation !== undefined) && { elevation: light.elevation ?? null }),
   id: light.id,
   scene_id: sceneId,
   x: light.x,
@@ -545,7 +581,7 @@ function syncedRows<T extends { id: string }, R extends { id: string }>(deps: {
   client: SupabaseClient;
   table: string;
   fromRow(row: R): T;
-  toRow(item: T): object;
+  toRow(item: T, previous: T | undefined): object;
   current(): Record<string, T>;
   put(item: T): void;
   remove(id: string): void;
@@ -597,7 +633,7 @@ function syncedRows<T extends { id: string }, R extends { id: string }>(deps: {
       if (!changed.length && !removed.length) return null;
       for (const item of changed) expectEcho(item.id, 1);
       const [upserted, deleted] = await Promise.all([
-        changed.length ? deps.client.from(deps.table).upsert(changed.map(deps.toRow)) : { error: null },
+        changed.length ? deps.client.from(deps.table).upsert(changed.map(item => deps.toRow(item, saved.get(item.id)))) : { error: null },
         (async (): Promise<{ error: unknown }> => {
           for (let from = 0; from < removed.length; from += DELETE_BATCH) {
             const { error } = await deps.client.from(deps.table).delete().in('id', removed.slice(from, from + DELETE_BATCH));
@@ -626,6 +662,9 @@ function syncedRows<T extends { id: string }, R extends { id: string }>(deps: {
  */
 export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   const { client, sceneId, view } = options;
+  const assetUrl = sceneAssetUrl(options.localApi);
+  const sceneFromRow = (row: SceneRow) => readSceneRow(row, assetUrl);
+  const tokenFromRow = (row: TokenRow) => readTokenRow(row, assetUrl);
   const store = view.store;
 
   const [sceneResult, roleResult, tokensResult, sheetsResult, wallsResult, lightsResult, fogResult, personalResult, manualResult, zonesResult, measuresResult, annotationsResult, pinsResult] = await Promise.all([
@@ -659,6 +698,39 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   let tokenWriteQueue: Promise<void> = Promise.resolve();
   /** Dónde está cada token según lo guardado: a donde vuelve si un movimiento se rechaza. */
   const saved = new Map<string, { x: number; y: number }>();
+  // El último destino local se muestra mientras los guardados de esa ficha se
+  // completan en orden. Otras fichas (incluido un arrastre grupal) son independientes.
+  type Move = { x: number; y: number; done: Promise<unknown> };
+  const pending = new Map<string, Move>();
+  // El RPC puede terminar antes del aviso de Postgres. Conservar los destinos
+  // confirmados aún sin eco para reconocer A cuando ya se guardó B.
+  type Receipt = { x: number; y: number; until: number };
+  const receipts = new Map<string, Receipt[]>();
+  const samePoint = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.abs(a.x - b.x) < 1e-7 && Math.abs(a.y - b.y) < 1e-7;
+  const outstanding = (id: string) => receipts.get(id)?.filter(r => r.until > performance.now()) ?? [];
+  const reconcile = (token: MapToken) => {
+    const list = outstanding(token.id);
+    const index = list.findIndex(r => samePoint(r, token));
+    if (index >= 0 && index < list.length - 1) {
+      receipts.set(token.id, list.slice(index + 1));
+      return { ...token, ...saved.get(token.id) };
+    }
+    receipts.delete(token.id);
+    saved.set(token.id, { x: token.x, y: token.y });
+    return token;
+  };
+  const versions = new Map<string, number>();
+  const version = (row: TokenRow) => {
+    if (!row.updated_at) return 0;
+    // Postgres conserva microsegundos. Dos avisos pueden compartir el mismo milisegundo.
+    const fraction = row.updated_at.match(/\.(\d+)/)?.[1] ?? '';
+    return Date.parse(row.updated_at) * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
+  };
+  const withDestination = (token: MapToken) => {
+    const dest = pending.get(token.id);
+    return dest ? { ...token, x: dest.x, y: dest.y } : token;
+  };
   const remoteDragTimers = new Map<string, number>();
   let subscribedBefore = false;
   let closed = false;
@@ -667,7 +739,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client,
     table: 'map_walls',
     fromRow: wallFromRow,
-    toRow: (wall) => wallToRow(wall, sceneId),
+    toRow: (wall, previous) => wallToRow(wall, sceneId, previous),
     current: () => store.getState().walls,
     put: (wall) => runUntracked(store, () => store.getState().putWall(wall)),
     remove: (id) => runUntracked(store, () => store.getState().removeWall(id)),
@@ -676,7 +748,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     client,
     table: 'map_lights',
     fromRow: lightFromRow,
-    toRow: (light) => lightToRow(light, sceneId),
+    toRow: (light, previous) => lightToRow(light, sceneId, previous),
     current: () => store.getState().lights,
     put: (light) => runUntracked(store, () => store.getState().putLight(light)),
     remove: (id) => runUntracked(store, () => store.getState().removeLight(id)),
@@ -760,12 +832,23 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
   let savedWeather = weatherFromRow(sceneRow);
 
   const loadRows = (tokenRows: TokenRow[], wallRows: WallRow[], lightRows: LightRow[], fogRows: FogRow[], zoneRows: LightZoneRow[], measureRows: MeasureRow[], annotationRows: AnnotationRow[], pinRows: PinRow[]): void => {
-    saved.clear();
-    for (const row of tokenRows) saved.set(row.id, { x: row.x, y: row.y });
+    const tokens = tokenRows.map(row => {
+      const current = store.getState().tokens[row.id];
+      const stamp = version(row);
+      if (current && stamp && stamp <= (versions.get(row.id) ?? 0)) return current;
+      versions.set(row.id, stamp);
+      return withDestination(reconcile(tokenFromRow(row)));
+    });
+    const present = new Set(tokenRows.map(row => row.id));
+    for (const id of saved.keys()) if (!present.has(id)) {
+      saved.delete(id);
+      versions.delete(id);
+      receipts.delete(id);
+    }
     // Lo que llega de la escena guardada no es un paso de quien edita: no se deshace.
     runUntracked(store, () => store.getState().replaceScene({
       grid: store.getState().grid,
-      tokens: tokenRows.map(tokenFromRow),
+      tokens,
       walls: walls.load(wallRows),
       lights: lights.load(lightRows),
       fog: fog.load(fogRows),
@@ -1037,7 +1120,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     .on('broadcast', { event: 'door-dismiss' }, ({ payload }) => doors.dismiss(payload))
     .on('broadcast', { event: 'drag' }, ({ payload }) => {
       for (const { id, x, y } of dragPositions(payload)) {
-        if (!store.getState().tokens[id]) continue;
+        if (!store.getState().tokens[id] || pending.has(id)) continue;
         view.showRemoteDrag(id, x, y);
         window.clearTimeout(remoteDragTimers.get(id));
         remoteDragTimers.set(id, window.setTimeout(() => endRemoteDrag(id), REMOTE_DRAG_TIMEOUT_MS));
@@ -1059,15 +1142,18 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_tokens', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
       const token = tokenFromRow(row as TokenRow);
       saved.set(token.id, { x: token.x, y: token.y });
+      versions.set(token.id, version(row as TokenRow));
       store.getState().putToken(token);
     })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_tokens', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
-      const token = tokenFromRow(row as TokenRow);
-      saved.set(token.id, { x: token.x, y: token.y });
+      const stamp = version(row as TokenRow);
+      if (stamp < (versions.get(row.id) ?? 0)) return;
+      versions.set(row.id, stamp);
+      const token = reconcile(tokenFromRow(row as TokenRow));
       // Con un cambio de acá todavía guardándose, lo que llega puede ser de uno anterior: del token
       // solo se toma dónde está, y lo demás queda como se lo dejó acá.
       const mine = tokenWrites.has(token.id) ? store.getState().tokens[token.id] : undefined;
-      store.getState().putToken(mine ? { ...mine, x: token.x, y: token.y } : token);
+      store.getState().putToken(withDestination(mine ? { ...mine, x: token.x, y: token.y } : token));
       endRemoteDrag(token.id);
       options.onTokenSaved?.(token.id);
     })
@@ -1076,6 +1162,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       const id = (old as { id?: string }).id;
       if (!id || !saved.has(id)) return;
       saved.delete(id);
+      versions.delete(id);
+      receipts.delete(id);
       store.getState().removeToken(id);
     })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'map_walls', filter: `scene_id=eq.${sceneId}` }, ({ new: row }) => {
@@ -1211,7 +1299,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
           if (error) throw error;
           // Realtime también confirma la operación. Respetar una posición más
           // reciente si llegó mientras se esperaba la respuesta de la mesa.
-          if (!closed && before && saved.get(id) === before) {
+          const current = saved.get(id);
+          if (!closed && before && current && samePoint(current, before)) {
             saved.set(id, { x, y });
             store.getState().moveToken(id, x, y);
           }
@@ -1221,16 +1310,31 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
           if (!closed) endRemoteDrag(id);
         }
       }
-      const { data, error } = travel
-        ? await client.rpc('map_turn_travel', { ...args, ...travel, p_op: 'move' })
-        : await client.rpc('move_map_token', args);
-      if (!error) {
-        saved.set(id, { x, y });
-        return data;
-      }
-      const back = saved.get(id);
-      if (back) store.getState().moveToken(id, back.x, back.y);
-      options.onError?.('No se pudo mover el token.', error);
+      const previous = pending.get(id);
+      const move: Move = { x, y, done: Promise.resolve() };
+      pending.set(id, move);
+      const write = async () => {
+        try {
+          const { data, error } = travel
+            ? await client.rpc('map_turn_travel', { ...args, ...travel, p_op: 'move' })
+            : await client.rpc('move_map_token', args);
+          if (error) throw error;
+          const confirmed = saved.get(id);
+          if (confirmed && !samePoint(confirmed, move)) {
+            receipts.set(id, [...outstanding(id), { x, y, until: performance.now() + REMOTE_DRAG_TIMEOUT_MS }]);
+            saved.set(id, { x, y });
+          }
+          return data;
+        } catch (error) {
+          const back = saved.get(id);
+          if (!closed && back && pending.get(id) === move) store.getState().moveToken(id, back.x, back.y);
+          if (!closed) options.onError?.('No se pudo mover el token.', error);
+        } finally {
+          if (pending.get(id) === move) pending.delete(id);
+        }
+      };
+      move.done = previous ? previous.done.then(write, write) : write();
+      return move.done;
     },
     async addToken(token) {
       const { data, error } = await client.from('map_tokens').insert(tokenRowOf(sceneId, token)).select().single();
@@ -1258,6 +1362,8 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
       const { error } = await client.from('map_tokens').delete().eq('id', id);
       if (error) throw error;
       saved.delete(id);
+      versions.delete(id);
+      receipts.delete(id);
       store.getState().removeToken(id);
     },
     async updateTokens(ids, changes) {
@@ -1317,6 +1423,7 @@ export async function openScene(options: OpenSceneOptions): Promise<OpenScene> {
         window.clearTimeout(saveTimer);
         saving = save();
       }
+      await Promise.allSettled([...pending.values()].map(move => move.done));
       await saving;
       if (saveAgain) await save();
       closed = true;

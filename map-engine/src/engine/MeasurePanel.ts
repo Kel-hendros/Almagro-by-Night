@@ -194,7 +194,7 @@ export class MeasurePanelHost {
     const zoom = viewport.scale.x;
     const map = canvas.getBoundingClientRect();
     const at = viewport.toScreen(spot.x, spot.y);
-    const anchor = { x: map.left + at.x, y: map.top + at.y };
+    const anchor = { x: map.left + at.x, y: map.top + at.y * map.height / viewport.screenHeight };
     const input = {
       anchor,
       markerClearance: MEASURE_HANDLE_RADIUS * mapMarkerScale(zoom) * zoom + GAP,

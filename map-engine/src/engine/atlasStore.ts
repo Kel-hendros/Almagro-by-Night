@@ -101,6 +101,7 @@ function toLightSource(light: MapLight, metersPerCell: number): LightSource {
       },
       ...(light.hidden && { hidden: true }),
       ...(light.rotation !== undefined && { rotation: light.rotation }),
+      ...(light.elevation !== undefined && { elevation: light.elevation }),
       ...(light.activeBelowAmbient !== undefined && { activeBelowAmbient: light.activeBelowAmbient }),
     };
     cached = { metersPerCell, value: source };
@@ -133,6 +134,7 @@ function fromLightSource(id: string, light: LightInput, metersPerCell: number): 
     ...(emission.sourceRadius !== undefined && { sourceRadius: Math.max(0, emission.sourceRadius) / metersPerCell }),
     ...(emission.darkness && { darkness: true }),
     ...(emission.priority !== undefined && { priority: emission.priority }),
+    ...(light.elevation !== undefined && { elevation: light.elevation }),
     ...(light.activeBelowAmbient !== undefined && { activeBelowAmbient: light.activeBelowAmbient }),
   };
 }

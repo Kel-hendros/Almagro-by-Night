@@ -4,3 +4,5 @@ dist/*
 !dist/abn-map-engine.js
 !dist/abn-map-engine.css
 !dist/abn-decor.js
+
+!dist/abn-volume.js

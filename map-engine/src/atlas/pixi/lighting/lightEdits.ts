@@ -16,7 +16,7 @@ export interface LightEdits {
   /** The light's emission became `next` by an edit of `fields`: the others take those fields. */
   emission: (next: LightEmission, fields: EmissionFields) => void;
   /** Sets the same fields on every light; a light glowing from an area takes no direction. */
-  set: (changes: Pick<LightChanges, 'hidden' | 'activeBelowAmbient' | 'rotation'>) => void;
+  set: (changes: Pick<LightChanges, 'hidden' | 'activeBelowAmbient' | 'rotation' | 'elevation'>) => void;
   remove: () => void;
 }
 

@@ -41,6 +41,11 @@ create publication supabase_realtime;
 grant usage on schema auth, realtime to authenticated;
 `);
 await run(fs.readFileSync("sql/map_scenes.sql", "utf8"));
+await run(fs.readFileSync("sql/map_walls_lights.sql", "utf8"));
+await run(fs.readFileSync("sql/map_tokens_elevation_rotation.sql", "utf8"));
+const heights = fs.readFileSync("sql/map_heights.sql", "utf8");
+await run(heights);
+await run(heights);
 const memories = fs.readFileSync("sql/map_explored.sql", "utf8");
 await run(memories);
 await run(memories);
@@ -83,6 +88,14 @@ const update = (e, status) => q(`select public.set_map_encounter_status('${e.id}
 const count = async (table) => (await q("select * from " + table)).length;
 const first = await create(" Castelar ");
 const second = await create("Estación");
+const wallAt = height => q(`insert into map_walls(scene_id,x1,y1,x2,y2,wall_height)
+  values ('${first.scene_id}',0,0,100,0,${height}) returning elevation,wall_height`);
+assert.deepEqual(await wallAt("null"), [{elevation:null,wall_height:null}]);
+assert.deepEqual(await wallAt(1.2), [{elevation:null,wall_height:1.2}]);
+await assert.rejects(wallAt(0), /map_walls_wall_height_check/);
+await assert.rejects(wallAt("'Infinity'"), /map_walls_wall_height_check/);
+assert.deepEqual(await q(`insert into map_lights(scene_id,x,y,bright,dim,elevation)
+  values ('${first.scene_id}',0,0,2,3,1.8) returning elevation`), [{elevation:1.8}]);
 const opacity = async (scene) => (await q("select grid_opacity from map_scenes where id='" + scene + "'"))[0].grid_opacity;
 const setOpacity = (value) => q("update map_scenes set grid_opacity=" + value + " where id='" + first.scene_id + "'");
 for (const value of [33, 67, 100, 0]) {

@@ -25,6 +25,7 @@ export interface MapPin extends NotePin {
 
 /** Un token sobre el mapa. `x`, `y` son su centro, en unidades de mundo (píxeles de la imagen). */
 export interface MapToken {
+  portraitFrames?: import('./portraitFrames').PortraitFrames;
   id: string;
   name: string;
   x: number;
@@ -51,6 +52,8 @@ export interface MapToken {
   showNameplate?: boolean;
   /** A qué altura del piso está, en metros (`elevation` de Atlas): un volador, o bajo 0 uno en un pozo. Sin dato, en el piso. */
   elevation?: number;
+  bodyHeight?: number;
+  eyeHeight?: number;
   /** Hacia dónde está girado, en grados (`rotation` de Atlas): su arte gira con él, y su cono de visión y su haz de luz miran hacia ahí. */
   rotation?: number;
   /**
@@ -76,7 +79,7 @@ export interface SheetSpeed {
 export type TokenCopy = Omit<MapToken, 'id'>;
 
 /** Lo que se le puede cambiar a un token desde su menú o su diálogo; un campo dado como `undefined` se quita. */
-export type TokenChanges = { [Field in 'resource' | 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'rotation' | 'speed' | 'speedKind']?: MapToken[Field] | undefined };
+export type TokenChanges = { [Field in 'resource' | 'name' | 'size' | 'color' | 'vision' | 'light' | 'hidden' | 'showNameplate' | 'elevation' | 'bodyHeight' | 'eyeHeight' | 'portraitFrames' | 'rotation' | 'speed' | 'speedKind']?: MapToken[Field] | undefined };
 
 /** Cómo ve el token: lo que tiene dicho, o que ve si representa una ficha. */
 export function visionOf(token: MapToken): TokenVision {
@@ -85,6 +88,8 @@ export function visionOf(token: MapToken): TokenVision {
 
 /** Una pared: corta la luz y la vista de un extremo al otro. Coordenadas en unidades de mundo. */
 export interface MapWall {
+  elevation?: number;
+  wallHeight?: number;
   id: string;
   x1: number;
   y1: number;
@@ -113,6 +118,7 @@ export interface MapWall {
 
 /** Una luz puesta en el mapa. Los radios se cuentan en celdas. */
 export interface MapLight {
+  elevation?: number;
   id: string;
   x: number;
   y: number;

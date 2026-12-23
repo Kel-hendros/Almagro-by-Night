@@ -23,8 +23,10 @@ import { GM_SIGHT_POLICY, ownPolicy, sceneHasVision, type SightPolicy } from '..
 import type { TokenEntity } from '../atlas/types';
 import { lightSourcesOf, tokensOf } from './atlasStore';
 import type { MapPin, MapToken, SceneState, SceneStore } from './sceneStore';
+import { playerOpenings } from './windowIcons';
 import { doorsInSight, mapShownAt } from '../atlas/vision/doorSight';
 import { blockingWalls, isDecor, lightingBarriers } from './decor';
+import { eyes as eyeLevel, section } from './heights';
 import { wallSegments } from './wallSegments';
 
 /** El parpadeo de las luces se mira en lo que se ve más la mitad de su tamaño hacia cada lado, como en Atlas. */
@@ -85,11 +87,14 @@ function placedTokens(tokens: SceneState['tokens'], held: ReadonlyMap<string, { 
  * ambiente que decide si una luz se prende es la de la zona de luz donde está, o la de la escena.
  * Las que llevan los tokens van con ellos. Una luz sin tamaño de llama propio tiene la de siempre.
  */
-function engineLights(lights: SceneState['lights'], tokens: Record<string, TokenEntity>, grid: SceneState['grid'], ambient: AmbientLight): EngineLight[] {
+function engineLights(scene: SceneState, tokens: Record<string, TokenEntity>, grid: SceneState['grid'], ambient: AmbientLight): EngineLight[] {
+  const { lights } = scene;
   const { size: cellSize, metersPerCell: unitDistance } = grid;
   const scale = { unitDistance, cellSize };
   return activeLights(lightSourcesOf(lights, unitDistance), tokens, ambient).map((light) => {
     const made = engineLight(light, scale);
+    const token = light.key.startsWith('token:') ? scene.tokens[light.key.slice(6)] : undefined;
+    made.elevation = token ? eyeLevel(token) : lights[light.key.slice(6)]?.elevation ?? 0;
     return light.emission.sourceRadius === undefined ? { ...made, flame: Math.max(FLAME_CELLS * cellSize, made.dim * MIN_SOFTNESS) } : made;
   });
 }
@@ -148,6 +153,18 @@ export class Lighting {
   private ambient: { level: number; zones: SceneState['lightZones']; light: AmbientLight } | null = null;
   private zones: { from: SceneState['lightZones']; cellSize: number; list: readonly EngineZone[] } | null = null;
   private dirty = true;
+  private spatial = false;
+
+  /** En cenital Atlas compone las herramientas sobre Three. La visión sigue calculándose. */
+  useSpatialMap(on: boolean): void {
+    this.spatial = on;
+    this.engine.setEnabled(false);
+    this.refresh();
+  }
+  // La vista espacial usa el mismo corte que la niebla, incluso durante el arrastre.
+  // No usar onSight para esto: dispara descubrimientos al confirmar la posición.
+  projection: { player: boolean; openings: ReturnType<typeof playerOpenings>; visible: (point: { x: number; y: number }) => boolean;
+    lights: readonly EngineLight[]; level: (point: { x: number; y: number }) => string } | null = null;
   private shrouds: readonly ShroudLight[] = [];
 
   // Las fuentes del encuentro usan el motor de Atlas sin entrar en el historial
@@ -285,6 +302,9 @@ export class Lighting {
     const dynamic = state.lighting.enabled;
     const hasDarkness = this.shrouds.some(light => !light.exempt);
     if ((!dynamic && !hasDarkness) || !bounds || this.engine.failed) {
+      this.projection = { player: this.deps.playerView(), visible: () => !dynamic && !hasDarkness,
+        openings: this.spatial && this.deps.playerView() && !dynamic && !hasDarkness ? playerOpenings(state.walls) : [],
+        lights: [], level: () => 'bright' };
       this.engine.setEnabled(false);
       // Ocultar un token es una decisión del narrador, incluso en escenas sin iluminación.
       const hidden = new Set<string>();
@@ -299,7 +319,7 @@ export class Lighting {
       }
       return;
     }
-    this.engine.setEnabled(true);
+    this.engine.setEnabled(!this.spatial);
     const playerView = this.deps.playerView();
     this.engine.setMode(playerView ? 'player' : 'gm');
 
@@ -314,7 +334,7 @@ export class Lighting {
     }
     const tokens = this.placedTokens(state.tokens);
     if (this.lights?.from !== state.lights || this.lights.tokens !== tokens || this.lights.grid !== state.grid || this.lights.ambient !== ambient) {
-      this.lights = { from: state.lights, tokens, grid: state.grid, ambient, list: engineLights(state.lights, tokens, state.grid, ambient) };
+      this.lights = { from: state.lights, tokens, grid: state.grid, ambient, list: engineLights(state, tokens, state.grid, ambient) };
     }
     // Las paredes se sellan en sus uniones para que la luz no se cuele; mismo arreglo mientras no cambien.
     const barriers = blockingWalls(state);
@@ -340,18 +360,24 @@ export class Lighting {
     let sight: Sight;
     if (!dynamic && (!hasDarkness || !eyes.length)) {
       sight = SEES_ALL;
-    } else if (!shadow || !eyes.length) {
+    } else if (!eyes.length || (!shadow && !walls.some(w => w.wallHeight !== undefined || w.elevation !== undefined))) {
       sight = computeSight(sourcesInDarkness(eyes, ambient, reaches), walls, this.sightCache, sceneHasVision(tokens));
     } else {
       const regions = eyes.flatMap(eye => {
-        const areas = shadow.all.filter((_, i) => this.shrouds[i]!.casterId !== eye.tokenId);
-        const sources = sourcesInDarkness([eye], ambient, [...ordinary, ...areas]);
-        return computeSight(sources, shadow.wallsFor(areas), this.sightCache).regions;
+        const areas = shadow?.all.filter((_, i) => this.shrouds[i]!.casterId !== eye.tokenId) ?? [];
+        const sources = sourcesInDarkness([eye], ambient, shadow ? [...ordinary, ...areas] : ordinary);
+        const slice = section(shadow?.wallsFor(areas) ?? walls, eyeLevel(state.tokens[eye.tokenId]!));
+        return computeSight(sources, slice, this.sightCache).regions;
       });
       sight = { all: false, regions };
     }
 
-    if (playerView) this.deps.onDoors(doorsInSight(segments, sight, ambient, reaches));
+    const doors = playerView ? doorsInSight(segments, sight, ambient, reaches) : undefined;
+    if (doors) this.deps.onDoors(doors);
+    // Una ventana no es una puerta que se pueda pedir abrir. Solo se marca
+    // cuando su centro está a la vista con la luz y los sentidos actuales.
+    const openings = doors && this.spatial
+      ? playerOpenings(state.walls, doors, mapShownAt(sight, ambient, reaches)) : [];
     if (dynamic) this.memory.sync(bounds, state.exploredMask);
     const explored = exploredShapes(sight, ambient, reaches);
     if (dynamic && explored && !this.manualOnly && playerView && state.lighting.exploredMemory !== false) {
@@ -374,6 +400,7 @@ export class Lighting {
     this.hide(hidden);
     if (playerView && !this.held.size) this.deps.onSight?.(visible, this.pinSight(state, sight, ambient, reaches));
 
+    this.projection = { player: playerView, openings, visible, lights, level: point => lightLevelAt(point, ambient, reaches) };
     this.engine.update({
       bounds,
       albedo: this.deps.albedo(),
